@@ -1,0 +1,19 @@
+import { expect, test } from "@playwright/test";
+
+test("the queue lists the claims and opens one", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Claims queue" }),
+  ).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(25);
+  await page.getByRole("link", { name: "CLM-1001" }).click();
+  await expect(page).toHaveURL("/claims/CLM-1001");
+  await expect(page.getByText(/My flight home from Rome/)).toBeVisible();
+});
+
+test("the header opens the instructions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Instructions" }).click();
+  await expect(page).toHaveURL("/instructions");
+  await expect(page.getByText(/How we work out your payment/)).toBeVisible();
+});

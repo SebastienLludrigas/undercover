@@ -1,20 +1,74 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { stubApi } from "./fixtures";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-it("shows that the backend is up", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
-  render(<App />);
-  expect(await screen.findByText("Backend: up")).toBeDefined();
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+it("shows the queue with counts by status", async () => {
+  stubApi();
+  renderAt("/");
+  expect(await screen.findByText("Suitcase lost")).toBeDefined();
+  expect(screen.getAllByRole("row")).toHaveLength(3);
+  const counts = screen.getByRole("list", { name: "Claims by status" });
+  expect(counts.textContent).toBe(
+    "Waiting1In progress0Waiting for sign-off0Decided1",
+  );
+  expect(screen.getAllByText("$420.00")).toHaveLength(2);
+  expect(screen.getByText("Approved")).toBeDefined();
+  expect(screen.getByText("Jun 24, 2026")).toBeDefined();
 });
 
-it("shows that the backend is down", async () => {
+it("opens a claim from the queue", async () => {
+  stubApi();
+  renderAt("/");
+  fireEvent.click(await screen.findByRole("link", { name: "CLM-1002" }));
+  expect(await screen.findByText(/The airline lost my suitcase/)).toBeDefined();
+});
+
+it("shows a claim with its items, documents, policy and history", async () => {
+  stubApi();
+  renderAt("/claims/CLM-1002");
+  expect(await screen.findByText("$1,150.00")).toBeDefined();
+  expect(screen.getByText("Bag not delivered.")).toBeDefined();
+  expect(await screen.findByText("Electronics plus")).toBeDefined();
+  expect(screen.getByText("Tom Reyes, Ana Reyes")).toBeDefined();
+  expect(screen.getByText("$2,400.00")).toBeDefined();
+  expect(await screen.findByText("CLM-0300")).toBeDefined();
+  expect(screen.getByText(/Train delayed overnight/)).toBeDefined();
+});
+
+it("says when a claim does not exist", async () => {
+  stubApi();
+  renderAt("/claims/CLM-9999");
+  expect(await screen.findByText("Claim not found")).toBeDefined();
+});
+
+it("shows the instructions read only", async () => {
+  stubApi();
+  renderAt("/");
+  fireEvent.click(screen.getByRole("link", { name: "Instructions" }));
+  expect(await screen.findByText(/Decide claims\./)).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("says when the backend can't be reached", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-  render(<App />);
-  expect(await screen.findByText("Backend: down")).toBeDefined();
+  renderAt("/");
+  expect(
+    await screen.findByText("The backend could not be reached."),
+  ).toBeDefined();
 });

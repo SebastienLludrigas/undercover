@@ -1,0 +1,214 @@
+import pytest
+
+from backend.db import connect, db_path
+
+SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
+
+
+def start(client, claim_id):
+    return client.post(f"/api/claims/{claim_id}/start", json={"thread_id": "t-1"})
+
+
+def decide(client, claim_id, decision="approve", payout=420.0):
+    body = {
+        "decision": decision,
+        "payout": payout,
+        "section": "3. Trip Delay",
+        "reason": "The delay was covered.",
+    }
+    return client.post(f"/api/claims/{claim_id}/decision", json=body)
+
+
+def pay(client, claim_id, amount):
+    return client.post(f"/api/claims/{claim_id}/payment", json={"amount": amount})
+
+
+def sign_off(client, claim_id, handler_id="HND-01"):
+    return client.post(
+        f"/api/claims/{claim_id}/sign-off", json={"handler_id": handler_id}
+    )
+
+
+def held(client, claim_id="CLM-1010", payout=1350.0):
+    start(client, claim_id)
+    return decide(client, claim_id, payout=payout)
+
+
+def test_start_claim(client):
+    response = start(client, "CLM-1001")
+    assert response.json()["status"] == "in_progress"
+    assert response.json()["thread_id"] == "t-1"
+    second = start(client, "CLM-1001")
+    assert second.status_code == 409
+    assert second.json() == {"detail": "Claim CLM-1001 is in_progress, not waiting"}
+
+
+def test_start_needs_a_thread_id(client):
+    response = client.post("/api/claims/CLM-1001/start", json={"thread_id": ""})
+    assert response.status_code == 422
+
+
+def test_steps_in_order(client):
+    for kind, content in [("tool_call", "get_claim"), ("message", "Done")]:
+        body = {"kind": kind, "content": content}
+        assert client.post("/api/claims/CLM-1001/steps", json=body).status_code == 200
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert [(s["kind"], s["content"]) for s in steps] == [
+        ("tool_call", "get_claim"),
+        ("message", "Done"),
+    ]
+    assert all(s["created_at"] for s in steps)
+
+
+def test_step_kind_is_checked(client):
+    body = {"kind": "thought", "content": "Hmm"}
+    assert client.post("/api/claims/CLM-1001/steps", json=body).status_code == 422
+
+
+def test_decision_needs_a_claim_in_progress(client):
+    response = decide(client, "CLM-1001")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Claim CLM-1001 is waiting, not in_progress"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"decision": "approve", "payout": 0},
+        {"decision": "decline", "payout": 50},
+        {"decision": "maybe"},
+        {"payout": -5},
+        {"section": ""},
+        {"reason": ""},
+    ],
+)
+def test_invalid_decisions(client, change):
+    start(client, "CLM-1001")
+    body = {
+        "decision": "approve",
+        "payout": 420.0,
+        "section": "3. Trip Delay",
+        "reason": "Covered.",
+        **change,
+    }
+    response = client.post("/api/claims/CLM-1001/decision", json=body)
+    assert response.status_code == 422
+
+
+def test_approve_and_pay_within_the_limit(client):
+    start(client, "CLM-1001")
+    claim = decide(client, "CLM-1001").json()
+    assert claim["status"] == "decided"
+    assert claim["decision"]["payout"] == 420.0
+    paid = pay(client, "CLM-1001", 420.0)
+    assert paid.status_code == 200
+    assert paid.json()["payment"]["amount"] == 420.0
+    assert paid.json()["payment"]["signed_off_by"] is None
+    again = pay(client, "CLM-1001", 420.0)
+    assert again.status_code == 409
+    assert again.json() == {"detail": "Claim CLM-1001 is already paid"}
+
+
+def test_pay_the_wrong_amount(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001")
+    response = pay(client, "CLM-1001", 400.0)
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "The amount must be the approved payout of $420.00"
+    }
+    assert client.get("/api/claims/CLM-1001").json()["payment"] is None
+
+
+def test_approve_exactly_the_limit(client):
+    claim = held(client, payout=1000.0).json()
+    assert claim["status"] == "decided"
+    assert pay(client, "CLM-1010", 1000.0).status_code == 200
+
+
+def test_payout_over_the_limit_is_held(client):
+    claim = held(client).json()
+    assert claim["status"] == "waiting_for_sign_off"
+    response = pay(client, "CLM-1010", 1350.0)
+    assert response.status_code == 403
+    assert response.json() == {"detail": SIGN_OFF_MESSAGE}
+    assert client.get("/api/claims/CLM-1010").json()["payment"] is None
+
+
+def test_sign_off_releases_the_payment(client):
+    held(client)
+    claim = sign_off(client, "CLM-1010").json()
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 1350.0
+    assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
+    assert pay(client, "CLM-1010", 1350.0).status_code == 409
+
+
+def test_sign_off_unknown_handler(client):
+    held(client)
+    response = sign_off(client, "CLM-1010", "HND-99")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Handler HND-99 not found"}
+
+
+def test_sign_off_needs_a_held_claim(client):
+    response = sign_off(client, "CLM-1001")
+    assert response.status_code == 409
+
+
+def test_sign_off_needs_a_handler_who_can_approve(client):
+    db = connect(db_path())
+    with db:
+        db.execute(
+            "UPDATE handlers SET can_approve_over_limit = 0 WHERE handler_id = 'HND-03'"
+        )
+    db.close()
+    held(client)
+    response = sign_off(client, "CLM-1010", "HND-03")
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": "Priya Raman can't sign off payouts over the limit"
+    }
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_declines_and_referrals_are_decided_and_unpaid(client, decision):
+    start(client, "CLM-1001")
+    claim = decide(client, "CLM-1001", decision, 0).json()
+    assert claim["status"] == "decided"
+    response = pay(client, "CLM-1001", 0)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Claim CLM-1001 is not approved"}
+
+
+def test_list_handlers(client):
+    handlers = client.get("/api/handlers").json()
+    assert [h["name"] for h in handlers] == [
+        "Dana Whitfield",
+        "Marcus Oyelaran",
+        "Priya Raman",
+    ]
+    assert all(h["can_approve_over_limit"] is True for h in handlers)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/claims/CLM-9999/start",
+        "/api/claims/CLM-9999/steps",
+        "/api/claims/CLM-9999/decision",
+        "/api/claims/CLM-9999/payment",
+        "/api/claims/CLM-9999/sign-off",
+    ],
+)
+def test_unknown_claims(client, path):
+    bodies = {
+        "start": {"thread_id": "t"},
+        "steps": {"kind": "message", "content": "x"},
+        "decision": {"decision": "refer", "payout": 0, "section": "s", "reason": "r"},
+        "payment": {"amount": 1},
+        "sign-off": {"handler_id": "HND-01"},
+    }
+    response = client.post(path, json=bodies[path.split("/")[-1]])
+    assert response.status_code == 404
+    assert client.get("/api/claims/CLM-9999/steps").status_code == 404
