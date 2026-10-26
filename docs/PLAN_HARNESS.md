@@ -188,17 +188,17 @@ Write `backend/instructions/queue.md` and `backend/instructions/claim.md`, and c
 
 Build the queue agent with `list_claims`, `update_todos` and `work_claim`, `ModelRetryMiddleware` and the missed-claims check. Record its final reply as the run's summary. Add `--cap` to `uv run -m agent`.
 
-- [ ] A pytest test checks that the queue agent's tools are `list_claims`, `update_todos` and `work_claim`, and that the first two are backend operations
-- [ ] Stub model test: the queue agent's system prompt is `queue` from `get_instructions`, and its first message names the cap
-- [ ] Stub model test, the whole queue: with three claims waiting, the queue stub plans three to-do items, works each claim through the claim stub and ticks each off, then finishes. Each claim is decided once, the run holds three items marked done and the summary, and the command line prints three lines and the summary
-- [ ] Stub model test, the cap: with `--cap 2` and four claims waiting, the run works two. A third `work_claim` is refused by the backend, and the other two claims stay `waiting`
-- [ ] Stub model test, a failed claim doesn't stop the run: the claim stub fails on `CLM-1002`, and the claims after it are still decided
-- [ ] Stub model test, tried again: the queue stub works `CLM-1002` again after its failure and it is decided. Its to-do item went from in progress back to to do, then to done
-- [ ] Stub model test, failing twice: `CLM-1002` fails on both attempts and is `left_for_handler`, its to-do item is left for a handler, and the run finishes
-- [ ] Stub model test, the check for missed claims: the queue stub tries to finish after one of two claims. The check adds a message naming the other claim, the stub works it, and the run finishes with nothing remaining
-- [ ] Live: on a fresh database with `npm run dev` running, `uv run -m agent --cap 2` prints two lines and a summary
-- [ ] Live: `curl -s localhost:8000/api/claims` then shows 2 claims that are not `waiting`, none `in_progress`, and 23 `waiting`. `curl -s localhost:8000/api/runs/latest` shows two items, each done or left for a handler, the summary, and an empty `remaining`
-- [ ] `npm run check` passes
+- [x] A pytest test checks that the queue agent's tools are `list_claims`, `update_todos` and `work_claim`, and that the first two are backend operations
+- [x] Stub model test: the queue agent's system prompt is `queue` from `get_instructions`, and its first message names the cap
+- [x] Stub model test, the whole queue: with three claims waiting, the queue stub plans three to-do items, works each claim through the claim stub and ticks each off, then finishes. Each claim is decided once, the run holds three items marked done and the summary, and the command line prints three lines and the summary
+- [x] Stub model test, the cap: with `--cap 2` and four claims waiting, the run works two. A third `work_claim` is refused by the backend, and the other two claims stay `waiting`
+- [x] Stub model test, a failed claim doesn't stop the run: the claim stub fails on `CLM-1002`, and the claims after it are still decided
+- [x] Stub model test, tried again: the queue stub works `CLM-1002` again after its failure and it is decided. Its to-do item went from in progress back to to do, then to done
+- [x] Stub model test, failing twice: `CLM-1002` fails on both attempts and is `left_for_handler`, its to-do item is left for a handler, and the run finishes
+- [x] Stub model test, the check for missed claims: the queue stub tries to finish after one of two claims. The check adds a message naming the other claim, the stub works it, and the run finishes with nothing remaining
+- [x] Live: on a fresh database with `npm run dev` running, `uv run -m agent --cap 2` prints two lines and a summary
+- [x] Live: `curl -s localhost:8000/api/claims` then shows 2 claims that are not `waiting`, none `in_progress`, and 23 `waiting`. `curl -s localhost:8000/api/runs/latest` shows two items, each done or left for a handler, the summary, and an empty `remaining`
+- [x] `npm run check` passes
 
 ## Phase 5: Dashboard: the run, and what the agent read
 

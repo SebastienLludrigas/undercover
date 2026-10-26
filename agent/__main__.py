@@ -1,13 +1,14 @@
 """Work claims from the command line.
 
-`uv run -m agent CLM-1001` works one claim in a run of its own.
-`uv run -m agent` works every waiting claim in queue order, in one run.
+`uv run -m agent` works every waiting claim, and `uv run -m agent --cap 5` works
+at most five. `uv run -m agent CLM-1001` works one claim.
 """
 
+import argparse
 import sys
 import uuid
 
-from agent import api
+from agent import api, queue
 from agent.claim import work_claim
 
 
@@ -24,20 +25,29 @@ def waiting() -> list[str]:
     return [c["claim_id"] for c in claims if c["status"] == "waiting"]
 
 
-def work_queue() -> None:
-    """Work each waiting claim in one run, and print one line per claim."""
-    claim_ids = waiting()
-    run_id = open_run(len(claim_ids))
-    for claim_id in claim_ids:
-        print(work_claim(claim_id, run_id), flush=True)
+def work_one(claim_id: str) -> None:
+    """Work one claim in a run of its own, and print its line."""
+    run_id = open_run(1)
+    line = work_claim(claim_id, run_id)
+    api.post(f"/api/runs/{run_id}/finish", {"summary": line}).raise_for_status()
+    print(line)
 
 
 def main(args: list[str]) -> None:
-    """Work the claim named in args, or the whole queue when there is none."""
-    if args:
-        print(work_claim(args[0], open_run(1)))
-    else:
-        work_queue()
+    """Work the claim named in args, or the waiting claims up to the cap."""
+    parser = argparse.ArgumentParser(prog="agent", description=__doc__)
+    parser.add_argument("claim_id", nargs="?", help="work only this claim")
+    parser.add_argument("--cap", type=int, help="work at most this many claims")
+    options = parser.parse_args(args)
+    if options.claim_id:
+        work_one(options.claim_id)
+        return
+    count = len(waiting())
+    if not count:
+        print("No claims are waiting.")
+        return
+    for line in queue.work_queue(open_run(options.cap or count)):
+        print(line, flush=True)
 
 
 if __name__ == "__main__":

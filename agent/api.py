@@ -22,3 +22,9 @@ def post(path: str, body: dict[str, Any]) -> httpx.Response:
     """Send a POST request with a JSON body to the backend."""
     with client() as http:
         return http.post(path, json=body)
+
+
+def put(path: str, body: dict[str, Any]) -> httpx.Response:
+    """Send a PUT request with a JSON body to the backend."""
+    with client() as http:
+        return http.put(path, json=body)
