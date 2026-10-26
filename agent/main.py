@@ -58,8 +58,9 @@ def record(claim_id: str, message: AnyMessage) -> None:
 
 def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
     """Work one claim, recording each step as it happens, and return the final reply."""
+    api.post("/api/runs", {"run_id": thread_id, "cap": 1}).raise_for_status()
     api.post(
-        f"/api/claims/{claim_id}/start", {"thread_id": thread_id}
+        f"/api/claims/{claim_id}/start", {"thread_id": thread_id, "run_id": thread_id}
     ).raise_for_status()
     agent = create_agent(
         llm or model(),

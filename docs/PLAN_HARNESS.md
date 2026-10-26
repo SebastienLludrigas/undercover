@@ -151,18 +151,18 @@ Seed the claims manual, and add `list_sections` and `read_section`.
 
 Add the `runs` table, `attempts` and `run_id` on claims, the `left_for_handler` state, `start_run`, `get_latest_run`, `get_run`, `update_todos`, `finish_run` and `fail_claim`, and the cap in `start_claim`. The e2e tests open a run before they start a claim.
 
-- [ ] pytest covers every new rule in the design, including each 404, 409 and 422
-- [ ] On a fresh database, `curl -s localhost:8000/api/runs/latest` returns `null`
-- [ ] Walked through with curl: `start_run` with `{"run_id": "run-1", "cap": 2}`, then `get_latest_run` returns `run-1` with an empty to-do list, no summary, and `remaining` of `CLM-1001` and `CLM-1002`
-- [ ] `update_todos` with two items, then `get_run`, returns both in order with their statuses. An item with status `maybe` returns 422
-- [ ] `start_claim` on `CLM-1001` and `CLM-1002` in `run-1` succeeds. `CLM-1003` returns 409 with "has reached its cap of 2 claims", and `remaining` is empty
-- [ ] `fail_claim` on `CLM-1001` gives status `waiting`, `attempts` 1 and an `error` step, and `remaining` is `CLM-1001`. Starting it again in `run-1` succeeds despite the cap. A second `fail_claim` gives `left_for_handler` and `attempts` 2
-- [ ] `fail_claim` on a decided claim and on a waiting claim each return 409
-- [ ] `finish_run` with a summary, then `get_latest_run`, shows the summary and a finish time
-- [ ] `curl -s localhost:8000/api/claims` shows `CLM-1001` as `left_for_handler`
-- [ ] The OpenAPI test passes with the new operations
-- [ ] `npm run e2e` passes while `npm run dev` is running
-- [ ] `npm run check` passes
+- [x] pytest covers every new rule in the design, including each 404, 409 and 422
+- [x] On a fresh database, `curl -s localhost:8000/api/runs/latest` returns `null`
+- [x] Walked through with curl: `start_run` with `{"run_id": "run-1", "cap": 2}`, then `get_latest_run` returns `run-1` with an empty to-do list, no summary, and `remaining` of `CLM-1001` and `CLM-1002`
+- [x] `update_todos` with two items, then `get_run`, returns both in order with their statuses. An item with status `maybe` returns 422
+- [x] `start_claim` on `CLM-1001` and `CLM-1002` in `run-1` succeeds. `CLM-1003` returns 409 with "has reached its cap of 2 claims", and `remaining` is empty
+- [x] `fail_claim` on `CLM-1001` gives status `waiting`, `attempts` 1 and an `error` step, and `remaining` is `CLM-1001`. Starting it again in `run-1` succeeds despite the cap. A second `fail_claim` gives `left_for_handler` and `attempts` 2
+- [x] `fail_claim` on a decided claim and on a waiting claim each return 409
+- [x] `finish_run` with a summary, then `get_latest_run`, shows the summary and a finish time
+- [x] `curl -s localhost:8000/api/claims` shows `CLM-1001` as `left_for_handler`
+- [x] The OpenAPI test passes with the new operations
+- [x] `npm run e2e` passes while `npm run dev` is running
+- [x] `npm run check` passes
 
 ## Phase 3: The instructions and the claim agent
 

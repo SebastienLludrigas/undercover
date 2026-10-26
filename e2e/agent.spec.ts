@@ -1,4 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+/** Open a run and start a claim in it, as the agent does. */
+async function start(
+  request: APIRequestContext,
+  claimId: string,
+  runId: string,
+) {
+  await request.post("/api/runs", { data: { run_id: runId, cap: 1 } });
+  await request.post(`/api/claims/${claimId}/start`, {
+    data: { thread_id: `${runId}-thread`, run_id: runId },
+  });
+}
 
 const decision = (payout: number) => ({
   decision: "approve",
@@ -12,7 +24,7 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
   await expect(page.getByText("No decision yet.")).toBeVisible();
 
   const api = "/api/claims/CLM-1003";
-  await request.post(`${api}/start`, { data: { thread_id: "e2e-1" } });
+  await start(request, "CLM-1003", "e2e-1");
   await request.post(`${api}/steps`, {
     data: {
       kind: "tool_call",
@@ -39,7 +51,7 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
 
 test("a handler signs off a held payout", async ({ page, request }) => {
   const api = "/api/claims/CLM-1020";
-  await request.post(`${api}/start`, { data: { thread_id: "e2e-2" } });
+  await start(request, "CLM-1020", "e2e-2");
   await request.post(`${api}/decision`, { data: decision(1350) });
   const payment = await request.post(`${api}/payment`, {
     data: { amount: 1350 },

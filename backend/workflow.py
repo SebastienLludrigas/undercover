@@ -1,4 +1,5 @@
-"""Write operations: the agent's work on a claim, its decision, payment and sign-off."""
+"""Write operations: the agent's work on a claim, its failures, decision, payment
+and sign-off."""
 
 import sqlite3
 from typing import Any
@@ -7,9 +8,12 @@ from fastapi import APIRouter, HTTPException
 
 from backend.claims import find_claim
 from backend.db import DB, now, setting
-from backend.models import Decision, Payment, SignOff, StartClaim, Step
+from backend.models import Decision, Failure, Payment, SignOff, StartClaim, Step
+from backend.runs import find_run, started
 
 router = APIRouter(prefix="/api/claims/{claim_id}")
+
+MAX_ATTEMPTS = 2
 
 
 def require_status(claim: dict[str, Any], status: str) -> None:
@@ -30,15 +34,55 @@ def set_status(db: sqlite3.Connection, claim_id: str, status: str) -> None:
     db.execute("UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id))
 
 
+def add_step(
+    db: sqlite3.Connection, claim_id: str, kind: str, content: str
+) -> dict[str, Any]:
+    """Add a step to a claim and return it."""
+    cursor = db.execute(
+        "INSERT INTO steps (claim_id, kind, content, created_at) "
+        "VALUES (?, ?, ?, ?) RETURNING *",
+        (claim_id, kind, content, now()),
+    )
+    return dict(cursor.fetchone())
+
+
+def require_room(db: sqlite3.Connection, run_id: str) -> None:
+    """Raise a 409 when the run has already started as many claims as its cap."""
+    cap = find_run(db, run_id)["cap"]
+    if started(db, run_id) >= cap:
+        raise HTTPException(409, f"Run {run_id} has reached its cap of {cap} claims")
+
+
 @router.post("/start", operation_id="start_claim")
 def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
-    """Start the agent's work on a waiting claim, under the given thread id."""
-    require_status(find_claim(db, claim_id), "waiting")
+    """Start the agent's work on a waiting claim, within the run's cap."""
+    find_run(db, body.run_id)
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        claim = find_claim(db, claim_id)
+        require_status(claim, "waiting")
+        if claim["run_id"] != body.run_id:
+            require_room(db, body.run_id)
         db.execute(
-            "UPDATE claims SET status = 'in_progress', thread_id = ? "
+            "UPDATE claims SET status = 'in_progress', thread_id = ?, run_id = ? "
             "WHERE claim_id = ?",
-            (body.thread_id, claim_id),
+            (body.thread_id, body.run_id, claim_id),
+        )
+    return find_claim(db, claim_id)
+
+
+@router.post("/failure", operation_id="fail_claim")
+def fail_claim(claim_id: str, body: Failure, db: DB) -> dict[str, Any]:
+    """Send a failed claim back to the queue, or to a handler when it fails twice."""
+    claim = find_claim(db, claim_id)
+    require_status(claim, "in_progress")
+    attempts = claim["attempts"] + 1
+    status = "left_for_handler" if attempts >= MAX_ATTEMPTS else "waiting"
+    with db:
+        add_step(db, claim_id, "error", body.error)
+        db.execute(
+            "UPDATE claims SET status = ?, attempts = ? WHERE claim_id = ?",
+            (status, attempts, claim_id),
         )
     return find_claim(db, claim_id)
 
@@ -48,12 +92,7 @@ def record_step(claim_id: str, body: Step, db: DB) -> dict[str, Any]:
     """Record one step of the agent's work on a claim."""
     find_claim(db, claim_id)
     with db:
-        cursor = db.execute(
-            "INSERT INTO steps (claim_id, kind, content, created_at) "
-            "VALUES (?, ?, ?, ?) RETURNING *",
-            (claim_id, body.kind, body.content, now()),
-        )
-        return dict(cursor.fetchone())
+        return add_step(db, claim_id, body.kind, body.content)
 
 
 @router.get("/steps", operation_id="list_steps")

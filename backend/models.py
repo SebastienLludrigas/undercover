@@ -5,13 +5,36 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 
+class StartRun(BaseModel):
+    run_id: str = Field(min_length=1)
+    cap: int = Field(ge=1)
+
+
+class Todo(BaseModel):
+    content: str = Field(min_length=1)
+    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
+
+
+class Todos(BaseModel):
+    todos: list[Todo]
+
+
+class FinishRun(BaseModel):
+    summary: str
+
+
 class StartClaim(BaseModel):
     thread_id: str = Field(min_length=1)
+    run_id: str = Field(min_length=1)
 
 
 class Step(BaseModel):
     kind: Literal["tool_call", "tool_result", "message"]
     content: str
+
+
+class Failure(BaseModel):
+    error: str
 
 
 class Decision(BaseModel):

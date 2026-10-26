@@ -56,7 +56,17 @@ CREATE TABLE claims (
     amount_claimed REAL NOT NULL,
     documents TEXT NOT NULL,
     status TEXT NOT NULL,
-    thread_id TEXT
+    thread_id TEXT,
+    run_id TEXT REFERENCES runs,
+    attempts INTEGER NOT NULL
+);
+CREATE TABLE runs (
+    run_id TEXT PRIMARY KEY,
+    cap INTEGER NOT NULL,
+    todos TEXT NOT NULL,
+    summary TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
 );
 CREATE TABLE decisions (
     claim_id TEXT PRIMARY KEY REFERENCES claims,
@@ -89,6 +99,7 @@ JSON_COLUMNS = {
     "travelers",
     "items",
     "documents",
+    "todos",
 }
 
 

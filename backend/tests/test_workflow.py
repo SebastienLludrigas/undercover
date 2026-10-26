@@ -5,8 +5,15 @@ from backend.db import connect, db_path
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
 
+@pytest.fixture(autouse=True)
+def run(client):
+    """Open a run with room for every claim."""
+    client.post("/api/runs", json={"run_id": "run-1", "cap": 25})
+
+
 def start(client, claim_id):
-    return client.post(f"/api/claims/{claim_id}/start", json={"thread_id": "t-1"})
+    body = {"thread_id": "t-1", "run_id": "run-1"}
+    return client.post(f"/api/claims/{claim_id}/start", json=body)
 
 
 def decide(client, claim_id, decision="approve", payout=420.0):
@@ -43,8 +50,11 @@ def test_start_claim(client):
     assert second.json() == {"detail": "Claim CLM-1001 is in_progress, not waiting"}
 
 
-def test_start_needs_a_thread_id(client):
-    response = client.post("/api/claims/CLM-1001/start", json={"thread_id": ""})
+@pytest.mark.parametrize(
+    "body", [{"thread_id": "", "run_id": "run-1"}, {"thread_id": "t-1", "run_id": ""}]
+)
+def test_start_needs_a_thread_id_and_a_run_id(client, body):
+    response = client.post("/api/claims/CLM-1001/start", json=body)
     assert response.status_code == 422
 
 
@@ -199,11 +209,13 @@ def test_list_handlers(client):
         "/api/claims/CLM-9999/decision",
         "/api/claims/CLM-9999/payment",
         "/api/claims/CLM-9999/sign-off",
+        "/api/claims/CLM-9999/failure",
     ],
 )
 def test_unknown_claims(client, path):
     bodies = {
-        "start": {"thread_id": "t"},
+        "start": {"thread_id": "t", "run_id": "run-1"},
+        "failure": {"error": "e"},
         "steps": {"kind": "message", "content": "x"},
         "decision": {"decision": "refer", "payout": 0, "section": "s", "reason": "r"},
         "payment": {"amount": 1},

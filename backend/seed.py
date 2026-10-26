@@ -17,7 +17,8 @@ INSERTS = {
     ":add_ons, :purchased_on, :sold_through, :trip, :travelers, :status)",
     "claims": "INSERT INTO claims VALUES (:claim_id, :policy_id, :customer_id, "
     ":claim_type, :submitted_on, :incident_date, :incident_location, :summary, "
-    ":story, :items, :amount_claimed, :documents, :status, :thread_id)",
+    ":story, :items, :amount_claimed, :documents, :status, :thread_id, :run_id, "
+    ":attempts)",
 }
 
 CLAIM_STATUS = {"open": "waiting"}
@@ -31,7 +32,13 @@ def load(name: str) -> Any:
 def records() -> dict[str, list[dict[str, Any]]]:
     """Read the handlers, customers, policies and claims, ready for the queue."""
     claims = [
-        {**claim, "status": CLAIM_STATUS[claim["status"]], "thread_id": None}
+        {
+            **claim,
+            "status": CLAIM_STATUS[claim["status"]],
+            "thread_id": None,
+            "run_id": None,
+            "attempts": 0,
+        }
         for claim in load("claims.json")
     ]
     return {
