@@ -25,6 +25,7 @@ def test_seed_settings(tmp_path):
     db = connect(path)
     assert setting(db, "payout_approval_limit") == 1000.0
     assert setting(db, "policy_wording").startswith("# UnderCover Travel Insurance")
+    assert setting(db, "claims_manual").startswith("# UnderCover Claims Handling")
     db.close()
 
 

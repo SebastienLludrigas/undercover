@@ -43,10 +43,12 @@ def records() -> dict[str, list[dict[str, Any]]]:
 
 
 def settings() -> list[dict[str, str]]:
-    """Read the company settings and the policy wording as key and JSON value."""
+    """Read the company settings, the policy wording and the claims manual as key
+    and JSON value."""
     values = {
         **load("company.json"),
         "policy_wording": (DATA / "policy_wording.md").read_text(encoding="utf-8"),
+        "claims_manual": (DATA / "claims_manual.md").read_text(encoding="utf-8"),
     }
     return [{"key": key, "value": json.dumps(value)} for key, value in values.items()]
 

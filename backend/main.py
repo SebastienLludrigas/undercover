@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from backend import claims, workflow
+from backend import claims, documents, workflow
 from backend.db import DB, db_path, setting
 from backend.seed import seed
 
@@ -23,6 +23,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(claims.router)
+app.include_router(documents.router)
 app.include_router(workflow.router)
 
 
