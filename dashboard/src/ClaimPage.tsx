@@ -1,8 +1,9 @@
 import { useParams } from "react-router";
-import type { Claim, ClaimHistory, Policy } from "./api";
+import type { Claim, ClaimHistory, Policy, Step } from "./api";
 import { Pending, StatusBadge } from "./components";
 import { DecisionPanel } from "./DecisionPanel";
 import { date, label, money } from "./format";
+import { SectionsRead } from "./SectionsRead";
 import { Steps } from "./Steps";
 import { useResource } from "./useResource";
 
@@ -126,6 +127,7 @@ function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
 }
 
 function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
+  const steps = useResource<Step[]>(`/claims/${claim.claim_id}/steps`, true);
   return (
     <>
       <h1>
@@ -136,12 +138,13 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
       <div className="columns">
         <div className="stack">
           <DecisionPanel claim={claim} />
-          <Steps claimId={claim.claim_id} />
+          <Steps steps={steps} />
           <Story claim={claim} />
           <Items claim={claim} />
           <Documents claim={claim} />
         </div>
         <div className="stack">
+          <SectionsRead steps={steps} />
           <HistoryPanel customerId={claim.customer_id} />
           <PolicyPanel policyId={claim.policy_id} />
         </div>

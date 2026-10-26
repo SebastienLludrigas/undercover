@@ -1,5 +1,9 @@
 export type Status =
-  "waiting" | "in_progress" | "waiting_for_sign_off" | "decided";
+  | "waiting"
+  | "in_progress"
+  | "waiting_for_sign_off"
+  | "decided"
+  | "left_for_handler";
 
 export type DecisionKind = "approve" | "decline" | "refer";
 
@@ -56,6 +60,8 @@ export interface Claim {
   documents: ClaimDocument[];
   status: Status;
   thread_id: string | null;
+  run_id: string | null;
+  attempts: number;
   decision: Decision | null;
   payment: Payment | null;
 }
@@ -99,9 +105,26 @@ export interface Handler {
 
 export interface Step {
   step_id: number;
-  kind: "tool_call" | "tool_result" | "message";
+  kind: "tool_call" | "tool_result" | "message" | "error";
   content: string;
   created_at: string;
+}
+
+export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
+
+export interface Todo {
+  content: string;
+  status: TodoStatus;
+}
+
+export interface Run {
+  run_id: string;
+  cap: number;
+  todos: Todo[];
+  summary: string | null;
+  started_at: string;
+  finished_at: string | null;
+  remaining: string[];
 }
 
 export class NotFound extends Error {}

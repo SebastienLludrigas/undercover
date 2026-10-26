@@ -204,14 +204,14 @@ Build the queue agent with `list_claims`, `update_todos` and `work_claim`, `Mode
 
 Add the "Current run" panel to the queue page, the Left for a handler state and count, the "What the agent read" panel and error steps on the claim page.
 
-- [ ] vitest covers the run panel with no run, with an item in each status, and finished with a summary; the Left for a handler badge and count; the sections read, in order and once each; and an error step
-- [ ] e2e, the queue page follows a run: the test opens a run and writes three to-do items through the API. Without a reload, the page shows them as To do. After the test updates their statuses and finishes the run, the page shows the new badges and the summary, again without a reload
-- [ ] e2e, a claim page: the test starts a claim and records `read_section` steps through the API. The page lists the sections read. After two failures, the page shows "Failed: " with the error, and Left for a handler
-- [ ] Browser, `/`: the counts include Left for a handler, and the "Current run" panel is above the table
-- [ ] Browser, with `browser_evaluate`: each to-do badge and the Left for a handler badge have the background color from the design
-- [ ] Browser: screenshots of the queue and a claim in light and dark mode show rounded panels with no outlines, no one-edge borders and no gradients
-- [ ] Browser: `browser_console_messages` shows no errors on any page
-- [ ] `npm run check` passes
+- [x] vitest covers the run panel with no run, with an item in each status, and finished with a summary; the Left for a handler badge and count; the sections read, in order and once each; and an error step
+- [x] e2e, the queue page follows a run: the test opens a run and writes three to-do items through the API. Without a reload, the page shows them as To do. After the test updates their statuses and finishes the run, the page shows the new badges and the summary, again without a reload
+- [x] e2e, a claim page: the test starts a claim and records `read_section` steps through the API. The page lists the sections read. After two failures, the page shows "Failed: " with the error, and Left for a handler
+- [x] Browser, `/`: the counts include Left for a handler, and the "Current run" panel is above the table
+- [x] Browser, with `browser_evaluate`: each to-do badge and the Left for a handler badge have the background color from the design
+- [x] Browser: screenshots of the queue and a claim in light and dark mode show rounded panels with no outlines, no one-edge borders and no gradients
+- [x] Browser: `browser_console_messages` shows no errors on any page
+- [x] `npm run check` passes
 
 ## Phase 6: The live run and the documents
 

@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { QueueRow, Status } from "./api";
 import { DecisionBadge, Pending, StatusBadge } from "./components";
 import { date, label, money } from "./format";
+import { RunPanel } from "./RunPanel";
 import { useResource } from "./useResource";
 
 const ORDER: Status[] = [
@@ -9,6 +10,7 @@ const ORDER: Status[] = [
   "in_progress",
   "waiting_for_sign_off",
   "decided",
+  "left_for_handler",
 ];
 
 function Counts({ claims }: Readonly<{ claims: QueueRow[] }>) {
@@ -55,6 +57,7 @@ export function QueuePage() {
     <>
       <h1>Claims queue</h1>
       <Counts claims={queue.data} />
+      <RunPanel />
       <div className="panel table-panel">
         <table>
           <thead>

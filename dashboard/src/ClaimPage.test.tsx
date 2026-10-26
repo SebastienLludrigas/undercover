@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -210,5 +211,77 @@ it("shows the backend's reason when a sign-off is refused", async () => {
   expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
     "disabled",
     false,
+  );
+});
+
+function result(stepId: number, name: string, content: string): Step {
+  return {
+    step_id: stepId,
+    kind: "tool_result",
+    content: JSON.stringify({ name, content }),
+    created_at: "2026-10-22T10:00:00+00:00",
+  };
+}
+
+function read(stepId: number, document: string, number: number, title: string) {
+  const section = { document, number, title, text: "The text." };
+  return result(stepId, "read_section", JSON.stringify(section));
+}
+
+async function sectionsPanel() {
+  const heading = await screen.findByRole("heading", {
+    name: "What the agent read",
+  });
+  const panel = heading.closest("section");
+  if (!panel) throw new Error("The heading is not in a panel");
+  return within(panel);
+}
+
+it("lists the sections the agent read, in order and once each", async () => {
+  stubApi(
+    routes({ status: "in_progress" }, [
+      read(1, "policy_wording", 5, "Baggage and Personal Effects"),
+      read(2, "claims_manual", 7, "Interpretation notes"),
+      read(3, "policy_wording", 5, "Baggage and Personal Effects"),
+      result(
+        4,
+        "read_section",
+        '{"detail":"Section 99 of policy_wording not found"}',
+      ),
+      result(5, "read_section", "Error invoking tool read_section"),
+      result(6, "get_claim", '{"claim_id":"CLM-1002","title":"Not a section"}'),
+    ]),
+  );
+  renderClaim();
+  const panel = await sectionsPanel();
+  const items = await panel.findAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Policy wording 5. Baggage and Personal Effects",
+    "Claims manual 7. Interpretation notes",
+  ]);
+});
+
+it("says when the agent has read nothing yet", async () => {
+  stubApi(routes({ status: "waiting" }));
+  renderClaim();
+  const panel = await sectionsPanel();
+  expect(await panel.findByText("Nothing read yet.")).toBeDefined();
+});
+
+it("shows a failure and a claim left for a handler", async () => {
+  const failure: Step = {
+    step_id: 1,
+    kind: "error",
+    content: "the agent finished without a decision",
+    created_at: "2026-10-22T10:00:00+00:00",
+  };
+  stubApi(routes({ status: "left_for_handler", attempts: 2 }, [failure]));
+  renderClaim();
+  expect(
+    await screen.findByText("Failed: the agent finished without a decision"),
+  ).toBeDefined();
+  const heading = screen.getByRole("heading", { level: 1 });
+  expect(within(heading).getByText("Left for a handler").className).toBe(
+    "badge status-left_for_handler",
   );
 });

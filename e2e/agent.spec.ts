@@ -69,3 +69,79 @@ test("a handler signs off a held payout", async ({ page, request }) => {
     page.getByText("Paid $1,350.00, signed off by Dana Whitfield"),
   ).toBeVisible();
 });
+
+test("the queue page follows a run", async ({ page, request }) => {
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: "Current run" });
+  await expect(panel).toBeVisible();
+
+  const todos = (statuses: string[]) => ({
+    todos: ["CLM-1005", "CLM-1006", "CLM-1007"].map((claimId, index) => ({
+      content: claimId,
+      status: statuses[index],
+    })),
+  });
+  await request.post("/api/runs", { data: { run_id: "e2e-queue", cap: 3 } });
+  await request.put("/api/runs/e2e-queue/todos", {
+    data: todos(["to_do", "to_do", "to_do"]),
+  });
+  await expect(panel.getByText("To do")).toHaveCount(3);
+
+  await request.put("/api/runs/e2e-queue/todos", {
+    data: todos(["done", "in_progress", "left_for_handler"]),
+  });
+  await request.post("/api/runs/e2e-queue/finish", {
+    data: { summary: "One claim decided, one left for a handler." },
+  });
+  await expect(panel.getByText("Done", { exact: true })).toBeVisible();
+  await expect(panel.getByText("In progress", { exact: true })).toBeVisible();
+  await expect(
+    panel.getByText("Left for a handler", { exact: true }),
+  ).toBeVisible();
+  await expect(panel.getByText("To do")).toHaveCount(0);
+  await expect(
+    panel.getByText("One claim decided, one left for a handler."),
+  ).toBeVisible();
+});
+
+test("a claim page shows what the agent read and its failures", async ({
+  page,
+  request,
+}) => {
+  const api = "/api/claims/CLM-1005";
+  await start(request, "CLM-1005", "e2e-3");
+  for (const [document, number, title] of [
+    ["policy_wording", 5, "Baggage and Personal Effects"],
+    ["claims_manual", 7, "Interpretation notes"],
+  ]) {
+    const section = { document, number, title, text: "The text." };
+    await request.post(`${api}/steps`, {
+      data: {
+        kind: "tool_result",
+        content: JSON.stringify({
+          name: "read_section",
+          content: JSON.stringify(section),
+        }),
+      },
+    });
+  }
+  await page.goto("/claims/CLM-1005");
+  const read = page.locator("section", {
+    has: page.getByRole("heading", { name: "What the agent read" }),
+  });
+  await expect(read.getByRole("listitem")).toHaveText([
+    "Policy wording 5. Baggage and Personal Effects",
+    "Claims manual 7. Interpretation notes",
+  ]);
+
+  const error = "the agent finished without a decision";
+  await request.post(`${api}/failure`, { data: { error } });
+  await request.post(`${api}/start`, {
+    data: { thread_id: "e2e-3-again", run_id: "e2e-3" },
+  });
+  await request.post(`${api}/failure`, { data: { error } });
+  await expect(page.getByText(`Failed: ${error}`)).toHaveCount(2);
+  await expect(
+    page.locator("h1").getByText("Left for a handler"),
+  ).toBeVisible();
+});

@@ -1,14 +1,14 @@
 import { Fragment } from "react";
 import type { Step } from "./api";
 import { Pending } from "./components";
-import { useResource } from "./useResource";
+import type { Resource } from "./useResource";
 
 interface ToolCall {
   name: string;
   args: Record<string, unknown>;
 }
 
-interface ToolResult {
+export interface ToolResult {
   name: string;
   content: string;
 }
@@ -31,6 +31,9 @@ function show(value: unknown): string {
 function StepBody({ step }: Readonly<{ step: Step }>) {
   if (step.kind === "message") {
     return <p className="step-message">{step.content}</p>;
+  }
+  if (step.kind === "error") {
+    return <p className="step-error">Failed: {step.content}</p>;
   }
   if (step.kind === "tool_call") {
     const call = JSON.parse(step.content) as ToolCall;
@@ -61,8 +64,7 @@ function StepBody({ step }: Readonly<{ step: Step }>) {
   );
 }
 
-export function Steps({ claimId }: Readonly<{ claimId: string }>) {
-  const steps = useResource<Step[]>(`/claims/${claimId}/steps`, true);
+export function Steps({ steps }: Readonly<{ steps: Resource<Step[]> }>) {
   return (
     <section className="panel">
       <h2>The agent's work</h2>

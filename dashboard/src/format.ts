@@ -1,4 +1,4 @@
-import type { DecisionKind, Status } from "./api";
+import type { DecisionKind, Status, TodoStatus } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -20,6 +20,16 @@ export function date(iso: string): string {
   return days.format(new Date(iso));
 }
 
+const moments = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/** Format an ISO timestamp in local time, such as Oct 26, 2026, 9:05 PM. */
+export function moment(iso: string): string {
+  return moments.format(new Date(iso));
+}
+
 /** Turn a code such as trip_delay into a label such as Trip delay. */
 export function label(code: string): string {
   const words = code.replaceAll("_", " ");
@@ -31,6 +41,14 @@ export const STATUSES: Record<Status, string> = {
   in_progress: "In progress",
   waiting_for_sign_off: "Waiting for sign-off",
   decided: "Decided",
+  left_for_handler: "Left for a handler",
+};
+
+export const TODO_STATUSES: Record<TodoStatus, string> = {
+  to_do: "To do",
+  in_progress: "In progress",
+  done: "Done",
+  left_for_handler: "Left for a handler",
 };
 
 export const DECISIONS: Record<DecisionKind, string> = {

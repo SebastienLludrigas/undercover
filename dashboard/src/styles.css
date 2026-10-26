@@ -226,12 +226,14 @@ td.mono,
 }
 
 .status-decided,
-.decision-approve {
+.decision-approve,
+.todo-done {
   background: var(--sea-green);
 }
 
 .status-in_progress,
-.decision-refer {
+.decision-refer,
+.todo-in_progress {
   background: var(--marigold);
 }
 
@@ -240,9 +242,48 @@ td.mono,
   background: var(--coral);
 }
 
-.status-waiting {
+.status-waiting,
+.todo-to_do {
   background: var(--cerulean);
   color: #ffffff;
+}
+
+.status-left_for_handler,
+.todo-left_for_handler {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+.run {
+  margin-bottom: 24px;
+}
+
+.todos,
+.sections-read {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.todo .badge {
+  min-width: 136px;
+  text-align: center;
+}
+
+.run-summary {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  white-space: pre-wrap;
 }
 
 .columns {
@@ -386,6 +427,11 @@ td.mono,
 
 .step-message {
   white-space: pre-wrap;
+}
+
+.step-error {
+  color: var(--raspberry);
+  font-weight: 600;
 }
 
 .args {
