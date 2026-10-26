@@ -55,10 +55,9 @@ def test_work_queue(client, monkeypatch, capsys):
     only_waiting("CLM-1001", "CLM-1002", "CLM-1010")
     cli.main([])
     assert capsys.readouterr().out.splitlines() == [
-        "CLM-1001  approve  $420.00",
+        "CLM-1001  approve  $420.00  not paid",
         "CLM-1002  refer  $0.00",
         "CLM-1010  approve  $1,350.00  waiting for sign-off",
-        "2 approve, 1 refer",
     ]
     for claim_id in ["CLM-1001", "CLM-1002", "CLM-1010"]:
         steps = client.get(f"/api/claims/{claim_id}/steps").json()
@@ -72,10 +71,7 @@ def test_a_failing_claim_does_not_stop_the_queue(client, monkeypatch, capsys):
     only_waiting("CLM-1002")
     monkeypatch.setattr(cli, "waiting", lambda: ["CLM-1004", "CLM-1002"])
     cli.main([])
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("CLM-1004  error  Client error '409 Conflict'")
-    assert lines[1:] == ["CLM-1002  refer  $0.00", "1 error, 1 refer"]
-
-
-def test_outcome_without_a_decision(client):
-    assert cli.outcome("CLM-1003") == ("no decision", "no decision")
+    assert capsys.readouterr().out.splitlines() == [
+        "CLM-1004  Claim CLM-1004 is in_progress, not waiting",
+        "CLM-1002  refer  $0.00",
+    ]

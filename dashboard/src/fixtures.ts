@@ -90,7 +90,10 @@ export const ROUTES: Record<string, unknown> = {
   "/claims/CLM-1002": CLAIM,
   "/policies/POL-2002": POLICY,
   "/customers/CUS-3002/claims": HISTORY,
-  "/instructions": { instructions: "# The UnderCover Agent\n\nDecide claims." },
+  "/instructions": {
+    queue: "Plan the run, then hand each claim to work_claim.",
+    claim: "Decide the claim from the sections you read.",
+  },
 };
 
 /**

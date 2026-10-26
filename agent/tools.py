@@ -10,6 +10,8 @@ from langchain_core.tools import tool
 
 from agent import api
 
+Document = Literal["policy_wording", "claims_manual"]
+
 
 @tool
 def get_claim(claim_id: str) -> str:
@@ -27,6 +29,19 @@ def get_policy(policy_id: str) -> str:
 def get_claim_history(customer_id: str) -> str:
     """Get a customer's earlier claims."""
     return api.get(f"/api/customers/{customer_id}/claims").text
+
+
+@tool
+def list_sections(document: Document) -> str:
+    """List the sections of the policy wording or the claims manual: the number
+    and title of each."""
+    return api.get(f"/api/documents/{document}/sections").text
+
+
+@tool
+def read_section(document: Document, number: int) -> str:
+    """Read one section of the policy wording or the claims manual by its number."""
+    return api.get(f"/api/documents/{document}/sections/{number}").text
 
 
 @tool
@@ -55,4 +70,12 @@ def pay_claim(claim_id: str, amount: float) -> str:
     return api.post(f"/api/claims/{claim_id}/payment", {"amount": amount}).text
 
 
-TOOLS = [get_claim, get_policy, get_claim_history, record_decision, pay_claim]
+TOOLS = [
+    get_claim,
+    get_policy,
+    get_claim_history,
+    list_sections,
+    read_section,
+    record_decision,
+    pay_claim,
+]

@@ -17,6 +17,7 @@ def test_claims_manual_sections(client):
 
 def test_read_section(client):
     section = client.get("/api/documents/claims_manual/sections/10").json()
+    assert section["document"] == "claims_manual"
     assert section["number"] == 10
     assert section["title"] == "Meals without receipts"
     assert "$35 per traveler" in section["text"]

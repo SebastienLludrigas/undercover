@@ -1,6 +1,11 @@
-def test_instructions_then_policy_wording(client):
-    text = client.get("/api/instructions").json()["instructions"]
-    assert text.startswith("# The UnderCover Agent")
-    wording = text.index("# UnderCover Travel Insurance: Policy Wording")
-    assert text.index("## How to work a claim") < wording
-    assert "## 10. How we work out your payment" in text[wording:]
+def test_instructions_for_the_queue_and_a_claim(client):
+    instructions = client.get("/api/instructions").json()
+    assert set(instructions) == {"queue", "claim"}
+    assert "`work_claim`" in instructions["queue"]
+    assert "`list_sections`" in instructions["claim"]
+    assert "`read_section`" in instructions["claim"]
+
+
+def test_instructions_leave_out_the_policy_wording(client):
+    for text in client.get("/api/instructions").json().values():
+        assert "## 10. How we work out your payment" not in text

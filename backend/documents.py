@@ -42,5 +42,5 @@ def read_section(document: Document, number: int, db: DB) -> dict[str, Any]:
     """Read one section of a document: its number, title and text."""
     for section in sections(setting(db, document)):
         if section["number"] == number:
-            return section
+            return {"document": document, **section}
     raise HTTPException(404, f"Section {number} of {document} not found")

@@ -7,10 +7,10 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from backend import claims, documents, runs, workflow
-from backend.db import DB, db_path, setting
+from backend.db import db_path
 from backend.seed import seed
 
-INSTRUCTIONS = Path(__file__).parent / "instructions.md"
+INSTRUCTIONS = Path(__file__).parent / "instructions"
 
 
 @asynccontextmanager
@@ -35,7 +35,9 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions(db: DB) -> dict[str, str]:
-    """Get the agent's instructions, followed by the policy wording."""
-    instructions = INSTRUCTIONS.read_text(encoding="utf-8")
-    return {"instructions": f"{instructions}\n{setting(db, 'policy_wording')}"}
+def get_instructions() -> dict[str, str]:
+    """Get the agent's instructions for running the queue and for working a claim."""
+    return {
+        kind: (INSTRUCTIONS / f"{kind}.md").read_text(encoding="utf-8")
+        for kind in ["queue", "claim"]
+    }

@@ -168,21 +168,21 @@ Add the `runs` table, `attempts` and `run_id` on claims, the `left_for_handler` 
 
 Write `backend/instructions/queue.md` and `backend/instructions/claim.md`, and change `get_instructions` and the instructions page to match. Build the claim agent with its seven tools, `ModelRetryMiddleware` and DeepSeek V4.1 Flash, and `work_claim` with its failure handling. `uv run -m agent CLM-1001` works one claim in a run of one.
 
-- [ ] `curl -s localhost:8000/api/instructions` returns `queue` and `claim`. Neither contains `## 10. How we work out your payment`, and `claim` names `list_sections` and `read_section`
-- [ ] Browser, `/instructions`: "Running the queue" and "Working a claim", with no text box, input or edit button in the snapshot
-- [ ] A pytest test checks that the claim agent's tools are exactly the seven in the design, each named after a backend operation
-- [ ] Stub model test: the claim agent's system prompt is `claim` from `get_instructions`
-- [ ] Stub model test, within the limit: the stub calls `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section` (policy wording, section 3), `record_decision` (approve, 420.00) and `pay_claim` (420.00). The claim is `decided` and paid, its steps are recorded in order, and `work_claim` returns `CLM-1001  approve  $420.00`
-- [ ] Stub model tests for an approval over the limit, a decline and a referral give the same outcomes as in the pilot
-- [ ] Stub model test: the model raises an error, then replies on the retry. The claim is decided, with no wait in the test
-- [ ] Stub model test: the claim agent stops without a decision. The claim is `waiting` with `attempts` 1 and an `error` step, and the line ends `back in the queue`
-- [ ] Stub model test: the same claim fails again. It is `left_for_handler`, and the line ends `left for a handler`
-- [ ] Stub model test: `work_claim` on a claim beyond the cap returns the backend's refusal and records no step
-- [ ] `test_model_name`: the default is `deepseek/deepseek-v4.1-flash`, and `MODEL_NAME` overrides it
-- [ ] `grep -rn evals backend agent dashboard/src` and `grep -rn "data/" agent` find nothing
-- [ ] Live: on a fresh database with `npm run dev` running, `uv run -m agent CLM-1001` prints one line for `CLM-1001` with a decision and a payout
-- [ ] Live: `curl -s localhost:8000/api/claims/CLM-1001/steps` shows calls to `list_sections` and `read_section` with their results, and `CLM-1001` is no longer `in_progress`
-- [ ] `npm run check` passes
+- [x] `curl -s localhost:8000/api/instructions` returns `queue` and `claim`. Neither contains `## 10. How we work out your payment`, and `claim` names `list_sections` and `read_section`
+- [x] Browser, `/instructions`: "Running the queue" and "Working a claim", with no text box, input or edit button in the snapshot
+- [x] A pytest test checks that the claim agent's tools are exactly the seven in the design, each named after a backend operation
+- [x] Stub model test: the claim agent's system prompt is `claim` from `get_instructions`
+- [x] Stub model test, within the limit: the stub calls `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section` (policy wording, section 3), `record_decision` (approve, 420.00) and `pay_claim` (420.00). The claim is `decided` and paid, its steps are recorded in order, and `work_claim` returns `CLM-1001  approve  $420.00`
+- [x] Stub model tests for an approval over the limit, a decline and a referral give the same outcomes as in the pilot
+- [x] Stub model test: the model raises an error, then replies on the retry. The claim is decided, with no wait in the test
+- [x] Stub model test: the claim agent stops without a decision. The claim is `waiting` with `attempts` 1 and an `error` step, and the line ends `back in the queue`
+- [x] Stub model test: the same claim fails again. It is `left_for_handler`, and the line ends `left for a handler`
+- [x] Stub model test: `work_claim` on a claim beyond the cap returns the backend's refusal and records no step
+- [x] `test_model_name`: the default is `deepseek/deepseek-v4.1-flash`, and `MODEL_NAME` overrides it
+- [x] `grep -rn evals backend agent dashboard/src` and `grep -rn "data/" agent` find nothing
+- [x] Live: on a fresh database with `npm run dev` running, `uv run -m agent CLM-1001` prints one line for `CLM-1001` with a decision and a payout
+- [x] Live: `curl -s localhost:8000/api/claims/CLM-1001/steps` shows calls to `list_sections` and `read_section` with their results, and `CLM-1001` is no longer `in_progress`
+- [x] `npm run check` passes
 
 ## Phase 4: The queue agent
 
