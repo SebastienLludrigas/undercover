@@ -3,6 +3,7 @@ import json
 import re
 from functools import partial
 
+import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -320,3 +321,11 @@ def test_one_claim_finishes_its_run(client, monkeypatch, capsys):
     run = client.get("/api/runs/latest").json()
     assert run["summary"] == "CLM-1002  refer  $0.00"
     assert run["finished_at"]
+
+
+def test_the_cap_must_be_at_least_one(client, monkeypatch, capsys):
+    monkeypatch.setattr(queue, "work_queue", lambda run_id: iter([run_id]))
+    with pytest.raises(SystemExit):
+        cli.main(["--cap", "0"])
+    assert "the cap must be at least 1" in capsys.readouterr().err
+    assert client.get("/api/runs/latest").json() is None
