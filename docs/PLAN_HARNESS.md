@@ -217,13 +217,13 @@ Add the "Current run" panel to the queue page, the Left for a handler state and 
 
 Run the capped queue with the dashboard open, then bring the product's documents up to date.
 
-- [ ] Live, in the browser: on a fresh database, open `/` and run `uv run -m agent --cap 5`. Snapshots taken during the run show the to-do list filling in, then items moving to In progress and Done
-- [ ] Live, in the browser: at the end, the panel shows five items, each Done or Left for a handler, and the summary. The counts show 20 Waiting and none In progress
-- [ ] Live, in the browser: each of the five claims' pages shows its steps and a "What the agent read" list
-- [ ] `docs/SPEC.md` says decisions follow the policy wording and the claims manual, describes the run, its to-do list and Left for a handler, and no longer lists the manual under "Not for now"
-- [ ] `docs/TECH_STACK.md` describes the two agents, their middleware and DeepSeek V4.1 Flash as the default model
-- [ ] `docs/STATUS.md` describes what's built, how to run a capped run and one claim, and the live run's results
-- [ ] `npm run check` passes
+- [x] Live, in the browser: on a fresh database, open `/` and run `uv run -m agent --cap 5`. Snapshots taken during the run show the to-do list filling in, then items moving to In progress and Done
+- [x] Live, in the browser: at the end, the panel shows five items, each Done or Left for a handler, and the summary. The counts show 20 Waiting and none In progress
+- [x] Live, in the browser: each of the five claims' pages shows its steps and a "What the agent read" list
+- [x] `docs/SPEC.md` says decisions follow the policy wording and the claims manual, describes the run, its to-do list and Left for a handler, and no longer lists the manual under "Not for now"
+- [x] `docs/TECH_STACK.md` describes the two agents, their middleware and DeepSeek V4.1 Flash as the default model
+- [x] `docs/STATUS.md` describes what's built, how to run a capped run and one claim, and the live run's results
+- [x] `npm run check` passes
 
 ## Not in this plan
 
