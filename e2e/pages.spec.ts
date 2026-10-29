@@ -25,3 +25,16 @@ test("the header opens the instructions", async ({ page }) => {
     page.getByText(/`read_section` the text of one section/),
   ).toBeVisible();
 });
+
+test("the header switches between light and dark mode", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  const background = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(await background()).toBe("rgb(240, 244, 245)");
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  expect(await background()).toBe("rgb(4, 35, 46)");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Light mode" })).toBeVisible();
+  expect(await background()).toBe("rgb(4, 35, 46)");
+});

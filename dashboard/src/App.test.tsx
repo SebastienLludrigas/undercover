@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -68,8 +74,9 @@ it("shows the instructions for the queue and a claim, read only", async () => {
     screen.getByRole("heading", { name: "Working a claim" }),
   ).toBeDefined();
   expect(screen.getByText(/from the sections you read/)).toBeDefined();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.queryByRole("button")).toBeNull();
+  const page = within(screen.getByRole("main"));
+  expect(page.queryByRole("textbox")).toBeNull();
+  expect(page.queryByRole("button")).toBeNull();
 });
 
 it("says when the backend can't be reached", async () => {

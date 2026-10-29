@@ -7,12 +7,12 @@
   --midnight: #073b4c;
   --sea-mist: #cdd8db;
 
-  --page: #f0f4f5;
-  --panel: #ffffff;
-  --soft: #f4f7f8;
-  --ink: var(--midnight);
-  --muted: #4b6b75;
-  --link: #047a5d;
+  --page: light-dark(#f0f4f5, #04232e);
+  --panel: light-dark(#ffffff, #000000);
+  --soft: light-dark(#f4f7f8, #0a1c22);
+  --ink: light-dark(var(--midnight), var(--sea-mist));
+  --muted: light-dark(#4b6b75, #8eaab2);
+  --link: light-dark(#047a5d, #5fe7c3);
 
   --sans: "Instrument Sans", system-ui, sans-serif;
   --serif: "Instrument Serif", Georgia, serif;
@@ -21,15 +21,12 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #04232e;
-    --panel: #000000;
-    --soft: #0a1c22;
-    --ink: var(--sea-mist);
-    --muted: #8eaab2;
-    --link: #5fe7c3;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -117,6 +114,16 @@ h3 {
 .header nav a.active {
   background: var(--panel);
   font-weight: 600;
+}
+
+.theme-toggle {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
 }
 
 main {

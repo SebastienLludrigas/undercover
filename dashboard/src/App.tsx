@@ -2,6 +2,7 @@ import { Link, NavLink, Route, Routes } from "react-router";
 import { ClaimPage } from "./ClaimPage";
 import { InstructionsPage } from "./InstructionsPage";
 import { QueuePage } from "./QueuePage";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function App() {
   return (
@@ -17,6 +18,7 @@ export function App() {
           </NavLink>
           <NavLink to="/instructions">Instructions</NavLink>
         </nav>
+        <ThemeToggle />
       </header>
       <main>
         <Routes>
