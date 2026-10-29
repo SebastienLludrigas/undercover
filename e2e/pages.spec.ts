@@ -21,5 +21,7 @@ test("the header opens the instructions", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();
-  await expect(page.getByText(/`read_section` with a document/)).toBeVisible();
+  await expect(
+    page.getByText(/`read_section` the text of one section/),
+  ).toBeVisible();
 });

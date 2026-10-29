@@ -1,16 +1,19 @@
 # Status
 
-The claims pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built: all six phases of each are done.
+The claims pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built: all six phases of each are done. After a code review, the agent was reorganized into an API module, its tools, its harness and its workflow, and its instructions were rewritten as goals rather than scripts (`docs/CODE_STANDARDS.md`, rules 7 to 11).
 
 - `backend/`: FastAPI on SQLite, seeded from `data/` (never `data/evals/`), with the policy wording and the claims manual.
   - Read operations: `list_claims`, `get_claim`, `get_policy`, `get_claim_history`, `list_handlers`, `get_instructions` (for running the queue and for working a claim), and `list_sections` and `read_section` for each document's `## ` sections. A section read names its document
   - Runs: `start_run`, `get_latest_run`, `get_run`, `update_todos` and `finish_run`. A run has a cap, a to-do list, a summary and `remaining`, the claims it should still work
   - Workflow: `start_claim` (within the run's cap), `fail_claim`, `record_step`, `list_steps`, `record_decision`, `pay_claim` and `sign_off_claim`. A claim that fails goes back to `waiting`, and to `left_for_handler` on its second failure. A payout over the limit in `company.json` is held: `pay_claim` refuses it until a handler signs off, and the sign-off releases the payment
-- `backend/instructions/`: `queue.md` and `claim.md`, the agent's instructions, served by `get_instructions`
-- `agent/`: the UnderCover Agent, on DeepSeek V4.1 Flash by default, with `ModelRetryMiddleware` on both agents
-  - `queue.py`: the queue agent, with `list_claims`, `update_todos` and `work_claim`. It plans the run as a to-do list in the backend, hands each claim to `work_claim`, and finishes with a summary recorded on the run. A missed-claims check (`after_model`) sends it back to work while its run still has claims `remaining`
-  - `claim.py`: `work_claim(claim_id, run_id)` starts the claim in the run and works it with a new claim agent on a new thread, which records each step on the claim. Its tools are `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section`, `record_decision` and `pay_claim`. A claim left without a decision, or that fails on a backend error, a provider error or the recursion limit of 60, goes to `fail_claim`. It reports back in a line, such as `CLM-1001  approve  $420.00`
-- `dashboard/`: React Router with three pages in the brand's style, which refresh every two seconds
+- `backend/instructions/`: `queue.md` and `claim.md`, the agent's instructions, served by `get_instructions`. Each gives the agent a goal, what it works with and what its work must meet, not a script of steps. The claim agent takes the business rules from the wording and the manual it looks up
+- `agent/`: the UnderCover Agent, on DeepSeek V4.1 Flash by default
+  - `api.py`: the backend's API, one function per operation, with the base URL. A refusal raises `httpx.HTTPStatusError`
+  - `tools.py`: every tool. The claim agent's `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section`, `record_decision` and `pay_claim`, and the queue agent's `list_claims`, `update_todos` and `work_claim`, which read their run from `RunContext` through `ToolRuntime`
+  - `harness.py`: the model, the middleware and the two agents. `ModelRetryMiddleware` and `RefusalsAsResults`, which gives a refusal from the backend back to the model as the tool's result, on both. On the queue agent, a missed-claims check (`after_model`) sends it back to work while its run still has claims `remaining`. A claim agent stops at 60 steps, and the queue agent at 20 per claim
+  - `claim.py`: `work_claim(claim_id, run_id)` starts the claim in the run and works it with a new claim agent on a new thread, recording each step on the claim. A claim left without a decision, or that fails on a backend error, a provider error or the recursion limit, goes to `fail_claim`. It reports back in a line, such as `CLM-1001  approve  $420.00`
+  - `queue.py`: `work_queue(run_id)` runs the queue agent, which plans the run as a to-do list in the backend, hands each claim to `work_claim` and finishes with a summary recorded on the run
+- `dashboard/`: React Router with three pages in the brand's style, which refresh every two seconds. Every API path is in `api.ts`
   - The queue (`/`): the counts for the five states, the current run with its cap, its to-do list with a badge on each item and its summary once finished, and the claims table
   - A claim (`/claims/:claimId`): the decision and payment, the agent's steps as they happen (a failure as "Failed: " and the error), what the agent read, and a sign-off form for a held payout
   - The instructions (`/instructions`): running the queue and working a claim, read only
@@ -18,7 +21,7 @@ The claims pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md`
 
 ## Last live run
 
-On 2026-10-26, on a fresh database, `uv run -m agent --cap 5` on `deepseek/deepseek-v4.1-flash` worked five claims in a little over two minutes, the five oldest by its own choice: 3 approved, 1 declined and 1 referred. Two approvals were over $1,000 and wait for a sign-off; the other was paid its exact payout. No claim failed. The queue page showed the to-do list filling in and each item going from To do to In progress to Done, then the summary, with 20 claims still waiting. Each claim page lists the 8 to 10 sections the agent read. The decisions have not yet been scored against the handlers' decisions in `data/evals/`.
+On 2026-10-29, after the code review, on a fresh database, `uv run -m agent --cap 5` on `deepseek/deepseek-v4.1-flash` worked five claims in 69 seconds, the five oldest by its own choice: all 5 approved. One approval, CLM-1003 at $3,750.00, was over $1,000 and waits for a sign-off; the other four were paid their exact payouts. No claim failed. Every to-do item ended Done, the summary was recorded on the run, and 20 claims are still waiting. Each claim agent read 8 to 16 sections, always including the plan table, the general exclusions and how the payout is worked out, though its instructions no longer name them. The run before the review, on 2026-10-26 with the scripted instructions, decided the same five claims as 3 approved, 1 declined and 1 referred. Neither run has been scored against the handlers' decisions in `data/evals/`.
 
 ## Running it
 

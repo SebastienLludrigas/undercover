@@ -15,14 +15,13 @@ from agent.claim import work_claim
 def open_run(cap: int) -> str:
     """Open a run capped at a number of claims, and return its id."""
     run_id = str(uuid.uuid4())
-    api.post("/api/runs", {"run_id": run_id, "cap": cap}).raise_for_status()
+    api.start_run(run_id, cap)
     return run_id
 
 
 def waiting() -> list[str]:
     """Return the ids of the waiting claims, in queue order."""
-    claims = api.get("/api/claims").raise_for_status().json()
-    return [c["claim_id"] for c in claims if c["status"] == "waiting"]
+    return [c["claim_id"] for c in api.list_claims() if c["status"] == "waiting"]
 
 
 def at_least_one(value: str) -> int:
@@ -37,7 +36,7 @@ def work_one(claim_id: str) -> None:
     """Work one claim in a run of its own, and print its line."""
     run_id = open_run(1)
     line = work_claim(claim_id, run_id)
-    api.post(f"/api/runs/{run_id}/finish", {"summary": line}).raise_for_status()
+    api.finish_run(run_id, line)
     print(line)
 
 

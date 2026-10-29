@@ -1,47 +1,63 @@
-"""The agent's tools, each named after the backend operation it calls.
+"""The UnderCover Agent's tools: the claim agent's and the queue agent's.
 
-A tool returns the backend's JSON as text. When the backend refuses a request,
-the tool returns its error message, so the model can read it and carry on.
+Each tool is named after the backend operation it calls and returns the backend's
+JSON as text, apart from `work_claim`, which hands a claim to a new claim agent.
+The queue agent's tools work within the run in their RunContext.
 """
 
-from typing import Literal
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
 
-from langchain_core.tools import tool
+from langchain.tools import ToolRuntime, tool
 
 from agent import api
+from agent.api import Document, Todo
 
-Document = Literal["policy_wording", "claims_manual"]
+
+@dataclass
+class RunContext:
+    """The queue agent's run, and how it hands a claim to a new claim agent."""
+
+    run_id: str
+    work_claim: Callable[[str], str]
+
+
+def text(data: Any) -> str:
+    """Write the backend's JSON as text for the model."""
+    return json.dumps(data, ensure_ascii=False)
 
 
 @tool
 def get_claim(claim_id: str) -> str:
     """Get one claim in full: the story, items, documents, status and any decision."""
-    return api.get(f"/api/claims/{claim_id}").text
+    return text(api.get_claim(claim_id))
 
 
 @tool
 def get_policy(policy_id: str) -> str:
     """Get one policy: the plan, add-ons, purchase date, trip and travelers."""
-    return api.get(f"/api/policies/{policy_id}").text
+    return text(api.get_policy(policy_id))
 
 
 @tool
 def get_claim_history(customer_id: str) -> str:
     """Get a customer's earlier claims."""
-    return api.get(f"/api/customers/{customer_id}/claims").text
+    return text(api.get_claim_history(customer_id))
 
 
 @tool
 def list_sections(document: Document) -> str:
     """List the sections of the policy wording or the claims manual: the number
     and title of each."""
-    return api.get(f"/api/documents/{document}/sections").text
+    return text(api.list_sections(document))
 
 
 @tool
 def read_section(document: Document, number: int) -> str:
     """Read one section of the policy wording or the claims manual by its number."""
-    return api.get(f"/api/documents/{document}/sections/{number}").text
+    return text(api.read_section(document, number))
 
 
 @tool
@@ -60,17 +76,37 @@ def record_decision(
         "section": section,
         "reason": reason,
     }
-    return api.post(f"/api/claims/{claim_id}/decision", body).text
+    return text(api.record_decision(claim_id, body))
 
 
 @tool
 def pay_claim(claim_id: str, amount: float) -> str:
     """Pay the approved payout on a claim. A payout over the limit waits for a
     handler's sign-off, and the backend refuses it until then."""
-    return api.post(f"/api/claims/{claim_id}/payment", {"amount": amount}).text
+    return text(api.pay_claim(claim_id, amount))
 
 
-TOOLS = [
+@tool
+def list_claims() -> str:
+    """List the claims queue in id order, with each claim's status and decision."""
+    return text(api.list_claims())
+
+
+@tool
+def update_todos(todos: list[Todo], runtime: ToolRuntime[RunContext]) -> str:
+    """Replace the run's to-do list with these items, each with its content
+    and status."""
+    return text(api.update_todos(runtime.context.run_id, todos))
+
+
+@tool
+def work_claim(claim_id: str, runtime: ToolRuntime[RunContext]) -> str:
+    """Hand one claim to a new claim agent, and get back a line with the
+    decision and payout, or what went wrong."""
+    return runtime.context.work_claim(claim_id)
+
+
+CLAIM_TOOLS = [
     get_claim,
     get_policy,
     get_claim_history,
@@ -79,3 +115,5 @@ TOOLS = [
     record_decision,
     pay_claim,
 ]
+
+QUEUE_TOOLS = [list_claims, update_todos, work_claim]

@@ -1,9 +1,10 @@
+import { paths } from "./api";
 import { Pending } from "./components";
 import { useResource } from "./useResource";
 
 export function InstructionsPage() {
   const page = useResource<{ queue: string; claim: string }>(
-    "/instructions",
+    paths.instructions,
     false,
   );
   if (page.state !== "loaded") return <Pending resource={page} />;

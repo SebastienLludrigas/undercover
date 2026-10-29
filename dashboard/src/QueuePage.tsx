@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import type { QueueRow, Status } from "./api";
+import { paths, type QueueRow, type Status } from "./api";
 import { DecisionBadge, Pending, StatusBadge } from "./components";
 import { date, label, money } from "./format";
 import { RunPanel } from "./RunPanel";
@@ -51,7 +51,7 @@ function Row({ claim }: Readonly<{ claim: QueueRow }>) {
 }
 
 export function QueuePage() {
-  const queue = useResource<QueueRow[]>("/claims", true);
+  const queue = useResource<QueueRow[]>(paths.claims, true);
   if (queue.state !== "loaded") return <Pending resource={queue} />;
   return (
     <>

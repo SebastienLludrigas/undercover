@@ -16,7 +16,8 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 import agent.__main__ as cli
-from agent import main, queue
+from agent import harness, queue
+from agent.tools import QUEUE_TOOLS
 from backend.db import connect, db_path
 
 SUMMARY = "Every claim in the run is worked."
@@ -186,7 +187,7 @@ def test_tools(client):
         for path in client.get("/openapi.json").json()["paths"].values()
         for operation in path.values()
     }
-    names = [t.name for t in queue.tools("run-1", claim_stub())]
+    names = [t.name for t in QUEUE_TOOLS]
     assert names == ["list_claims", "update_todos", "work_claim"]
     assert {"list_claims", "update_todos"} <= operations
     assert "work_claim" not in operations
@@ -315,7 +316,7 @@ def test_no_claims_waiting(client, capsys):
 
 
 def test_one_claim_finishes_its_run(client, monkeypatch, capsys):
-    monkeypatch.setattr(main, "model", claim_stub)
+    monkeypatch.setattr(harness, "model", claim_stub)
     cli.main(["CLM-1002"])
     assert capsys.readouterr().out == "CLM-1002  refer  $0.00\n"
     run = client.get("/api/runs/latest").json()

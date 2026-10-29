@@ -1,5 +1,11 @@
 import { useParams } from "react-router";
-import type { Claim, ClaimHistory, Policy, Step } from "./api";
+import {
+  paths,
+  type Claim,
+  type ClaimHistory,
+  type Policy,
+  type Step,
+} from "./api";
 import { Pending, StatusBadge } from "./components";
 import { DecisionPanel } from "./DecisionPanel";
 import { date, label, money } from "./format";
@@ -69,7 +75,7 @@ function Documents({ claim }: Readonly<{ claim: Claim }>) {
 }
 
 function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
-  const policy = useResource<Policy>(`/policies/${policyId}`, false);
+  const policy = useResource<Policy>(paths.policy(policyId), false);
   if (policy.state !== "loaded") return <Pending resource={policy} />;
   const { plan, add_ons, purchased_on, trip, travelers } = policy.data;
   return (
@@ -99,7 +105,7 @@ function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
 
 function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
   const history = useResource<ClaimHistory>(
-    `/customers/${customerId}/claims`,
+    paths.claimHistory(customerId),
     false,
   );
   if (history.state !== "loaded") return <Pending resource={history} />;
@@ -127,7 +133,7 @@ function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
 }
 
 function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
-  const steps = useResource<Step[]>(`/claims/${claim.claim_id}/steps`, true);
+  const steps = useResource<Step[]>(paths.steps(claim.claim_id), true);
   return (
     <>
       <h1>
@@ -155,7 +161,7 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
 
 export function ClaimPage() {
   const { claimId = "" } = useParams();
-  const claim = useResource<Claim>(`/claims/${claimId}`, true);
+  const claim = useResource<Claim>(paths.claim(claimId), true);
   if (claim.state === "missing") return <h1>Claim not found</h1>;
   if (claim.state !== "loaded") return <Pending resource={claim} />;
   return <ClaimView claim={claim.data} />;

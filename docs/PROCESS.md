@@ -15,6 +15,7 @@ The pre-commit hook runs the format, lint, type and unit test checks on every co
 When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code.
 
 - Split the work into phases, usually 5 or 6, each building on the last.
+- Lay out the code: the modules the work adds or changes and what each one holds, following `docs/CODE_STANDARDS.md`. For an agent's instructions, say what goal and rules they give it, not a list of steps.
 - Give each phase detailed success criteria that you can verify yourself: tests that pass, commands and their output, API calls and their responses, and pages you check in the browser with the Playwright MCP server. Write each one as a checkbox.
 - Then stop and wait until you are asked to implement the plan.
 
@@ -24,16 +25,28 @@ When asked to implement the plan, as in "Please implement the plan for the pilot
 
 1. Build it, with tests.
 2. Check every success criterion and fix whatever fails.
-3. Tick off its criteria in `docs/PLAN.md` and update `docs/STATUS.md`.
-4. Commit. The pre-commit hook runs the checks; if it fails, fix the problem and commit again.
+3. Review its diff, as below, and fix what you find.
+4. Tick off its criteria in `docs/PLAN.md` and update `docs/STATUS.md`.
+5. Commit. The pre-commit hook runs the checks; if it fails, fix the problem and commit again.
 
-When the last phase is done, run `npm run check` and report the results.
+When the last phase is done, run `npm run check`, review the whole build as below, and report the results and what the review found.
+
+## Review
+
+Green checks are not a review: lint, types and coverage all pass on code that is badly organized. Read the diff as a reviewer would, against `docs/CODE_STANDARDS.md`, and look for:
+
+- Code in the wrong module: a module that holds odds and ends, a module that reaches into another, a backend URL or path outside an API module, tools outside `agent/tools.py`, or harness code outside `agent/harness.py`.
+- The same thing done two ways, or done by hand where the framework has a way to do it.
+- A long function that does several jobs.
+- Agent instructions written as a script of steps rather than a goal and the rules the work must meet.
+
+The review is part of the change: fix what it finds before you commit.
 
 ## Rules
 
 - Add tests with each change. Tests never call a model; use a stub model.
 - Outside a plan, commit each change once you have checked it.
-- Run `npm run check` before you hand work over.
+- Run `npm run check` and the review before you hand work over.
 - Never use `git commit --no-verify`.
 - Never lower a threshold, turn off a rule or exclude a file to get a green run. If a rule looks wrong, stop and ask.
 - Keep `docs/STATUS.md` up to date.

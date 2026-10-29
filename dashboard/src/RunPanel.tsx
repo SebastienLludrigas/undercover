@@ -1,4 +1,4 @@
-import type { Run } from "./api";
+import { paths, type Run } from "./api";
 import { Pending, TodoBadge } from "./components";
 import { moment } from "./format";
 import { useResource } from "./useResource";
@@ -27,7 +27,7 @@ function RunView({ run }: Readonly<{ run: Run }>) {
 
 /** The latest run of the agent: its to-do list as it goes, then its summary. */
 export function RunPanel() {
-  const run = useResource<Run | null>("/runs/latest", true);
+  const run = useResource<Run | null>(paths.latestRun, true);
   return (
     <section className="panel run" aria-label="Current run">
       <h2>Current run</h2>

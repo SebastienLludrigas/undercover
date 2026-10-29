@@ -1,11 +1,11 @@
 import { useState, type SubmitEvent } from "react";
-import { signOff, type Claim, type Handler } from "./api";
+import { paths, signOff, type Claim, type Handler } from "./api";
 import { DecisionBadge, Pending } from "./components";
 import { money } from "./format";
 import { useResource } from "./useResource";
 
 function SignOffForm({ claimId }: Readonly<{ claimId: string }>) {
-  const handlers = useResource<Handler[]>("/handlers", false);
+  const handlers = useResource<Handler[]>(paths.handlers, false);
   const [chosen, setChosen] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");

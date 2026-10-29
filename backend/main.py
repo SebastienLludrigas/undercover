@@ -2,15 +2,12 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 
 from backend import claims, documents, runs, workflow
 from backend.db import db_path
 from backend.seed import seed
-
-INSTRUCTIONS = Path(__file__).parent / "instructions"
 
 
 @asynccontextmanager
@@ -32,12 +29,3 @@ app.include_router(workflow.router)
 def health() -> dict[str, str]:
     """Check that the backend is running."""
     return {"status": "ok"}
-
-
-@app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> dict[str, str]:
-    """Get the agent's instructions for running the queue and for working a claim."""
-    return {
-        kind: (INSTRUCTIONS / f"{kind}.md").read_text(encoding="utf-8")
-        for kind in ["queue", "claim"]
-    }

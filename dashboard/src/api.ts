@@ -127,6 +127,20 @@ export interface Run {
   remaining: string[];
 }
 
+const API = "/api";
+
+/** The paths of the backend's operations that the dashboard reads. */
+export const paths = {
+  claims: "/claims",
+  claim: (claimId: string) => `/claims/${claimId}`,
+  steps: (claimId: string) => `/claims/${claimId}/steps`,
+  policy: (policyId: string) => `/policies/${policyId}`,
+  claimHistory: (customerId: string) => `/customers/${customerId}/claims`,
+  handlers: "/handlers",
+  latestRun: "/runs/latest",
+  instructions: "/instructions",
+};
+
 export class NotFound extends Error {}
 
 /** Sign off a held payout as a handler; the error carries the backend's message. */
@@ -134,7 +148,7 @@ export async function signOff(
   claimId: string,
   handlerId: string,
 ): Promise<Claim> {
-  const response = await fetch(`/api/claims/${claimId}/sign-off`, {
+  const response = await fetch(`${API}/claims/${claimId}/sign-off`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ handler_id: handlerId }),
@@ -148,7 +162,7 @@ export async function signOff(
 
 /** Fetch one resource from the backend's API. */
 export async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`/api${path}`);
+  const response = await fetch(`${API}${path}`);
   if (response.status === 404) throw new NotFound(path);
   if (!response.ok)
     throw new Error(`${path} returned ${String(response.status)}`);

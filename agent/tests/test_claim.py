@@ -8,13 +8,13 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from pydantic import Field
 
-from agent import claim, main
+from agent import claim, harness
 from agent.__main__ import main as cli
-from agent.tools import TOOLS
+from agent.tools import CLAIM_TOOLS
 
 FINAL = "Approved for $420.00 under section 3. The delay was covered."
 TIMEOUT = openai.APITimeoutError(
-    request=httpx2.Request("POST", main.OPENROUTER_BASE_URL)
+    request=httpx2.Request("POST", harness.OPENROUTER_BASE_URL)
 )
 
 
@@ -76,7 +76,7 @@ def run_id(client):
 
 @pytest.fixture(autouse=True)
 def no_retry_delay(monkeypatch):
-    monkeypatch.setattr(main, "RETRY_DELAY", 0)
+    monkeypatch.setattr(harness, "RETRY_DELAY", 0)
 
 
 def test_tools_are_backend_operations(client):
@@ -85,7 +85,7 @@ def test_tools_are_backend_operations(client):
         for path in client.get("/openapi.json").json()["paths"].values()
         for operation in path.values()
     }
-    tool_names = [t.name for t in TOOLS]
+    tool_names = [t.name for t in CLAIM_TOOLS]
     assert tool_names == [
         "get_claim",
         "get_policy",
@@ -99,7 +99,7 @@ def test_tools_are_backend_operations(client):
 
 
 def test_read_tools(client):
-    tools = {t.name: t for t in TOOLS}
+    tools = {t.name: t for t in CLAIM_TOOLS}
     found = json.loads(tools["get_claim"].invoke({"claim_id": "CLM-1001"}))
     assert found["claim_id"] == "CLM-1001"
     policy = json.loads(tools["get_policy"].invoke({"policy_id": "POL-2001"}))
@@ -112,10 +112,14 @@ def test_read_tools(client):
     assert json.loads(tools["read_section"].invoke(body))["title"] == "Trip Delay"
 
 
-def test_refusals_go_back_as_text(client):
-    tools = {t.name: t for t in TOOLS}
-    body = {"claim_id": "CLM-1001", "amount": 420.0}
-    assert "is not approved" in tools["pay_claim"].invoke(body)
+def test_refusals_go_back_as_text(client, run_id):
+    model = stub(call("pay_claim", claim_id="CLM-1001", amount=420.0))
+    claim.work_claim("CLM-1001", run_id, model)
+    refusal = model.prompts[1][-1]
+    assert refusal.type == "tool"
+    assert "is not approved" in refusal.text
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert names(steps, "tool_result") == ["pay_claim"]
 
 
 def test_system_prompt_is_the_claim_instructions(client, run_id):
@@ -142,7 +146,7 @@ def test_work_claim_within_the_limit(client, run_id):
     assert found["payment"]["amount"] == 420.0
     steps = client.get("/api/claims/CLM-1001/steps").json()
     assert [s["kind"] for s in steps] == [*["tool_call", "tool_result"] * 7, "message"]
-    assert names(steps) == [t.name for t in TOOLS]
+    assert names(steps) == [t.name for t in CLAIM_TOOLS]
     section = json.loads(json.loads(steps[9]["content"])["content"])
     assert (section["document"], section["title"]) == ("policy_wording", "Trip Delay")
     assert steps[-1]["content"] == FINAL
@@ -248,7 +252,7 @@ def test_message_with_tool_calls_records_both():
 
 
 def test_cli_works_one_claim_in_a_run_of_its_own(client, monkeypatch, capsys):
-    monkeypatch.setattr(main, "model", lambda: stub(*approve_and_pay()))
+    monkeypatch.setattr(harness, "model", lambda: stub(*approve_and_pay()))
     cli(["CLM-1001"])
     assert capsys.readouterr().out == "CLM-1001  approve  $420.00\n"
     run = client.get("/api/runs/latest").json()
@@ -259,10 +263,10 @@ def test_cli_works_one_claim_in_a_run_of_its_own(client, monkeypatch, capsys):
 def test_model(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = main.model()
+    default = harness.model()
     assert default.model_name == "deepseek/deepseek-v4.1-flash"
     assert default.reasoning_effort == "low"
     assert default.request_timeout == 120
     assert default.max_retries == 0
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert main.model().model_name == "openrouter/free"
+    assert harness.model().model_name == "openrouter/free"
