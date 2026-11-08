@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Claim, Step } from "./api";
 import { App } from "./App";
+import { moment } from "./format";
 import { CLAIM, ROUTES, stubApi } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
@@ -51,6 +52,14 @@ const APPROVAL = {
   section: "5. Baggage and Personal Effects",
   reason: "The bag was lost by the carrier.",
   decided_at: "2026-10-22T10:00:02+00:00",
+  signed_off_by: null,
+  signed_off_at: null,
+};
+
+const SIGNED_OFF = {
+  ...APPROVAL,
+  signed_off_by: "Dana Whitfield",
+  signed_off_at: "2026-11-08T21:05:00+00:00",
 };
 
 afterEach(() => {
@@ -124,7 +133,12 @@ it("shows a paid approval", async () => {
     routes({
       status: "decided",
       decision: { ...APPROVAL, payout: 420 },
-      payment: { amount: 420, paid_at: "2026-10-22", signed_off_by: null },
+      payment: {
+        amount: 420,
+        paid_at: "2026-10-22",
+        signed_off_by: null,
+        signed_off_at: null,
+      },
     }),
   );
   renderClaim();
@@ -155,21 +169,35 @@ it("shows a decline without a payment", async () => {
   expect(screen.queryByText(/Paid|Not paid/)).toBeNull();
 });
 
+it("shows a sign-off the agent is still paying", async () => {
+  stubApi(routes({ status: "in_progress", decision: SIGNED_OFF }));
+  renderClaim();
+  expect(
+    await screen.findByText(
+      `Signed off by Dana Whitfield on ${moment(SIGNED_OFF.signed_off_at)}. The agent is paying it.`,
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+});
+
 it("shows a payment signed off by a handler", async () => {
   stubApi(
     routes({
       status: "decided",
-      decision: APPROVAL,
+      decision: SIGNED_OFF,
       payment: {
         amount: 1350,
-        paid_at: "2026-10-22",
+        paid_at: "2026-11-08T21:05:04+00:00",
         signed_off_by: "Dana Whitfield",
+        signed_off_at: SIGNED_OFF.signed_off_at,
       },
     }),
   );
   renderClaim();
   expect(
-    await screen.findByText("Paid $1,350.00, signed off by Dana Whitfield"),
+    await screen.findByText(
+      `Paid $1,350.00, signed off by Dana Whitfield on ${moment(SIGNED_OFF.signed_off_at)}`,
+    ),
   ).toBeDefined();
 });
 

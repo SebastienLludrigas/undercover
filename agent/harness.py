@@ -267,18 +267,11 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
                 yield from (write or {}).get("messages", [])
 
 
-def run_claim_agent(
-    llm: BaseChatModel, claim_id: str, thread_id: str
+def run_claim_graph(
+    llm: BaseChatModel, claim_id: str, thread_id: str, work: ClaimState | Command[Any]
 ) -> Iterator[AnyMessage]:
-    """Run the claim graph on a claim from the start, on the claim's thread."""
-    start = {
-        "messages": [HumanMessage(f"Decide claim {claim_id}.")],
-        "claim_id": claim_id,
-        "model_calls": 0,
-        "decision": {},
-        "status": "in_progress",
-        "signed_off_by": "",
-    }
+    """Run the claim graph on the claim's thread, traced in the claim's session, and
+    yield each new message as it comes."""
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
         "callbacks": tracing(),
@@ -286,9 +279,38 @@ def run_claim_agent(
     }
     context = ClaimContext(llm, api.get_instructions()["claim"])
     updates = claim_graph().stream(
-        start, config, context=context, stream_mode="updates", durability="sync"
+        work, config, context=context, stream_mode="updates", durability="sync"
     )
     return messages(updates)
+
+
+def run_claim_agent(
+    llm: BaseChatModel, claim_id: str, thread_id: str
+) -> Iterator[AnyMessage]:
+    """Run the claim graph on a claim from the start, on the claim's thread."""
+    start: ClaimState = {
+        "messages": [HumanMessage(f"Decide claim {claim_id}.")],
+        "claim_id": claim_id,
+        "model_calls": 0,
+        "decision": {},
+        "status": "in_progress",
+        "signed_off_by": "",
+    }
+    return run_claim_graph(llm, claim_id, thread_id, start)
+
+
+def carry_on_claim_agent(
+    llm: BaseChatModel, claim: dict[str, Any]
+) -> Iterator[AnyMessage]:
+    """Carry the claim graph on past the sign-off, with the sign-off as the backend
+    recorded it on the claim's decision."""
+    decision = claim["decision"]
+    sign_off = {
+        "signed_off_by": decision["signed_off_by"],
+        "signed_off_at": decision["signed_off_at"],
+    }
+    resume = Command(resume=sign_off)
+    return run_claim_graph(llm, claim["claim_id"], claim["thread_id"], resume)
 
 
 def run_queue_agent(

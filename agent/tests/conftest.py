@@ -3,7 +3,8 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api, harness
+from agent import api, harness, service
+from backend import agent_service
 from backend.db import engine
 from backend.main import app
 from backend.seed import seed
@@ -44,15 +45,19 @@ def recorder(monkeypatch):
     return found
 
 
-class BackendTransport(httpx.BaseTransport):
-    """Send the agent's httpx requests to the backend app in the test process.
+class AppTransport(httpx.BaseTransport):
+    """Send httpx requests to an app in the test process: the agent's to the
+    backend, and the backend's to the agent's service.
 
-    Starlette's TestClient is built on httpx2, so the agent keeps a real httpx
-    client, as in production, and only the transport goes through TestClient.
+    Starlette's TestClient is built on httpx2, so the clients stay real httpx
+    clients, as in production, and only the transport goes through TestClient.
     """
 
+    def __init__(self, target):
+        self.target = target
+
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        response = TestClient(app).request(
+        response = TestClient(self.target).request(
             request.method,
             request.url.path,
             content=request.content,
@@ -67,12 +72,20 @@ class BackendTransport(httpx.BaseTransport):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    """Point the agent at the backend on a freshly seeded temporary database."""
+    """Point the agent at the backend on a freshly seeded temporary database, and
+    the backend at the agent's service, both in process."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
     monkeypatch.setattr(
         api,
         "client",
-        lambda: httpx.Client(base_url=api.BACKEND_URL, transport=BackendTransport()),
+        lambda: httpx.Client(base_url=api.BACKEND_URL, transport=AppTransport(app)),
+    )
+    monkeypatch.setattr(
+        agent_service,
+        "client",
+        lambda: httpx.Client(
+            base_url="http://agent", transport=AppTransport(service.app)
+        ),
     )
     return TestClient(app)

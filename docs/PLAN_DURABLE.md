@@ -247,21 +247,21 @@ Build the claim graph with its state, nodes and edges, `record_decision`'s `Comm
 
 A sign-off records who and when on the decision, and the payment copies them. Build the agent's service and `carry_on` for a claim waiting at its sign-off, and have the backend call the service after a sign-off. `npm run dev` starts the service. Show the sign-off on the dashboard.
 
-- [ ] Backend pytest: a sign-off records the handler's name and the time on the decision, moves the claim to `in_progress` and pays nothing. A second sign-off returns 409, an unknown handler 404 and a handler who can't sign off 403. `pay_claim` then pays with `signed_off_by` and `signed_off_at`, and the claim is `decided`
-- [ ] Backend pytest: after a sign-off, the agent's service gets one `resume_claim` for the claim, and the sign-off is already saved when it does: the recorder in place of the service reads the claim at that moment and finds it
-- [ ] Backend pytest: when the service can't be reached, the sign-off still returns 200 and stands, and a warning is logged
-- [ ] pytest, the resume: the stub works `CLM-1003` to the pause. A sign-off through the backend reaches the service in process, which carries the claim on: it is `decided` and paid $3,750.00 once, with the handler and the time, on the same thread, with `attempts` unchanged and no model call after the sign-off. The carry-on is a root run in the claim's session
-- [ ] pytest: a second `resume_claim` returns 409, and the claim still has one payment
-- [ ] pytest: `resume_claim` on a claim waiting for sign-off returns 409 and changes nothing
-- [ ] The OpenAPI rules test covers the agent's service too
-- [ ] `grep -rn "UNDERCOVER_AGENT\|8002" backend --include=*.py` finds them only in `backend/agent_service.py`
-- [ ] vitest: the decision panel signed off and not yet paid, and paid after a sign-off, each with the handler and the time
-- [ ] e2e: the test signs off `CLM-1020` on the dashboard. The page shows In progress and "Signed off by Dana Whitfield", and the stand-in on port 8003 got `POST /claims/CLM-1020/resume`. After the test pays through the API, as the agent would, the page shows "Paid $1,350.00, signed off by Dana Whitfield on" and the time, without a reload
-- [ ] With `npm run dev` running, the backend answers on 8000, the dashboard on 5173, and `curl -s -X POST localhost:8002/claims/CLM-1001/resume` returns 409 for a waiting claim. Stopping `npm run dev` stops all three
-- [ ] Browser: screenshots of a signed-off claim waiting for its payment, in light and dark mode, show rounded panels with no outlines, no one-edge borders and no gradients, and `browser_console_messages` shows no errors
-- [ ] Live, on Supabase after `npm run seed`: `uv run -m agent CLM-1003` waits for a sign-off. Browser: on `/claims/CLM-1003`, sign off as Dana Whitfield. Within five seconds (`browser_wait_for`) the page shows Decided and "Paid", signed off by Dana Whitfield with the time, and the service logs the line
-- [ ] Live: through Langfuse's API, `CLM-1003`'s session has two traces, one from before the sign-off and one from after
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] Backend pytest: a sign-off records the handler's name and the time on the decision, moves the claim to `in_progress` and pays nothing. A second sign-off returns 409, an unknown handler 404 and a handler who can't sign off 403. `pay_claim` then pays with `signed_off_by` and `signed_off_at`, and the claim is `decided`
+- [x] Backend pytest: after a sign-off, the agent's service gets one `resume_claim` for the claim, and the sign-off is already saved when it does: the recorder in place of the service reads the claim at that moment and finds it
+- [x] Backend pytest: when the service can't be reached, the sign-off still returns 200 and stands, and a warning is logged
+- [x] pytest, the resume: the stub works `CLM-1003` to the pause. A sign-off through the backend reaches the service in process, which carries the claim on: it is `decided` and paid $3,750.00 once, with the handler and the time, on the same thread, with `attempts` unchanged and no model call after the sign-off. The carry-on is a root run in the claim's session
+- [x] pytest: a second `resume_claim` returns 409, and the claim still has one payment
+- [x] pytest: `resume_claim` on a claim waiting for sign-off returns 409 and changes nothing
+- [x] The OpenAPI rules test covers the agent's service too
+- [x] `grep -rn "UNDERCOVER_AGENT\|8002" backend --include=*.py` finds them only in `backend/agent_service.py`
+- [x] vitest: the decision panel signed off and not yet paid, and paid after a sign-off, each with the handler and the time
+- [x] e2e: the test signs off `CLM-1020` on the dashboard. The page shows In progress and "Signed off by Dana Whitfield", and the stand-in on port 8003 got `POST /claims/CLM-1020/resume`. After the test pays through the API, as the agent would, the page shows "Paid $1,350.00, signed off by Dana Whitfield on" and the time, without a reload
+- [x] With `npm run dev` running, the backend answers on 8000, the dashboard on 5173, and `curl -s -X POST localhost:8002/claims/CLM-1001/resume` returns 409 for a waiting claim. Stopping `npm run dev` stops all three
+- [x] Browser: screenshots of a signed-off claim waiting for its payment, in light and dark mode, show rounded panels with no outlines, no one-edge borders and no gradients, and `browser_console_messages` shows no errors
+- [x] Live, on Supabase after `npm run seed`: `uv run -m agent CLM-1003` waits for a sign-off. Browser: on `/claims/CLM-1003`, sign off as Dana Whitfield. Within five seconds (`browser_wait_for`) the page shows Decided and "Paid", signed off by Dana Whitfield with the time, and the service logs the line
+- [x] Live: through Langfuse's API, `CLM-1003`'s session has two traces, one from before the sign-off and one from after
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 5: Work survives a restart
 

@@ -1,8 +1,11 @@
+import httpx
 import pytest
 from sqlalchemy import update
 
+from backend import agent_service
 from backend.db import engine
 from backend.tables import handlers
+from backend.tests.conftest import agent_client
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -186,15 +189,62 @@ def test_payout_over_the_limit_is_held(client):
     assert client.get("/api/claims/CLM-1010").json()["payment"] is None
 
 
-def test_sign_off_releases_the_payment(client):
+def test_a_sign_off_is_recorded_and_pays_nothing(client):
     held(client)
     claim = sign_off(client, "CLM-1010").json()
-    assert claim["status"] == "decided"
-    assert claim["payment"]["amount"] == 1350.0
-    assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
-    again = pay(client, "CLM-1010", 1350.0)
-    assert again.status_code == 200
-    assert again.json()["payment"] == claim["payment"]
+    assert claim["status"] == "in_progress"
+    assert claim["decision"]["signed_off_by"] == "Dana Whitfield"
+    assert claim["decision"]["signed_off_at"]
+    assert claim["payment"] is None
+    again = sign_off(client, "CLM-1010")
+    assert again.status_code == 409
+    assert client.get("/api/claims/CLM-1010").json() == claim
+
+
+def test_a_signed_off_payout_is_paid_with_the_sign_off(client):
+    held(client)
+    decision = sign_off(client, "CLM-1010").json()["decision"]
+    paid = pay(client, "CLM-1010", 1350.0)
+    assert paid.status_code == 200
+    assert paid.json()["status"] == "decided"
+    assert paid.json()["payment"] == {
+        "amount": 1350.0,
+        "paid_at": paid.json()["payment"]["paid_at"],
+        "signed_off_by": "Dana Whitfield",
+        "signed_off_at": decision["signed_off_at"],
+    }
+
+
+def test_the_agent_is_told_once_the_sign_off_is_saved(client, monkeypatch):
+    seen = []
+
+    def service(request):
+        claim = client.get("/api/claims/CLM-1010").json()
+        seen.append((request.method, request.url.path, claim["decision"]))
+        return httpx.Response(202)
+
+    monkeypatch.setattr(agent_service, "client", agent_client(service))
+    held(client)
+    sign_off(client, "CLM-1010")
+    assert [(method, path) for method, path, _ in seen] == [
+        ("POST", "/claims/CLM-1010/resume")
+    ]
+    assert seen[0][2]["signed_off_by"] == "Dana Whitfield"
+
+
+def test_the_sign_off_stands_when_the_agent_cannot_be_reached(
+    client, monkeypatch, caplog
+):
+    def unreachable(request):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(agent_service, "client", agent_client(unreachable))
+    held(client)
+    response = sign_off(client, "CLM-1010")
+    assert response.status_code == 200
+    found = client.get("/api/claims/CLM-1010").json()
+    assert found["decision"]["signed_off_by"] == "Dana Whitfield"
+    assert "The agent's service didn't pick up CLM-1010" in caplog.text
 
 
 def test_sign_off_unknown_handler(client):

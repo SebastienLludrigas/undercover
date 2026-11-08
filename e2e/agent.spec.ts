@@ -1,4 +1,26 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { createServer, type Server } from "node:http";
+
+/** The requests the stand-in for the agent's service gets, such as
+ * `POST /claims/CLM-1020/resume`. */
+const agentRequests: string[] = [];
+let agent: Server;
+
+test.beforeAll(async () => {
+  agent = createServer((request, response) => {
+    agentRequests.push(`${request.method ?? ""} ${request.url ?? ""}`);
+    response.writeHead(202).end();
+  });
+  await new Promise<void>((resolve) => {
+    agent.listen(8003, "127.0.0.1", resolve);
+  });
+});
+
+test.afterAll(async () => {
+  await new Promise((resolve) => {
+    agent.close(resolve);
+  });
+});
 
 /** Open a run and start a claim in it, as the agent does. */
 async function start(
@@ -66,9 +88,16 @@ test("a handler signs off a held payout", async ({ page, request }) => {
   ).toBeVisible();
   await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
   await page.getByRole("button", { name: "Sign off" }).click();
+  await expect(page.locator("h1").getByText("In progress")).toBeVisible();
+  await expect(page.getByText("Signed off by Dana Whitfield on")).toBeVisible();
+  await expect
+    .poll(() => agentRequests)
+    .toContain("POST /claims/CLM-1020/resume");
+
+  await request.post(`${api}/payment`, { data: { amount: 1350 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(
-    page.getByText("Paid $1,350.00, signed off by Dana Whitfield"),
+    page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield on .+/),
   ).toBeVisible();
 });
 

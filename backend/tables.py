@@ -100,6 +100,8 @@ decisions = Table(
     Column("section", String, nullable=False),
     Column("reason", String, nullable=False),
     Column("decided_at", String, nullable=False),
+    Column("signed_off_by", String),
+    Column("signed_off_at", String),
 )
 
 payments = Table(
@@ -109,6 +111,7 @@ payments = Table(
     Column("amount", Float, nullable=False),
     Column("paid_at", String, nullable=False),
     Column("signed_off_by", String),
+    Column("signed_off_at", String),
 )
 
 steps = Table(

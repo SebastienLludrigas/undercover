@@ -3,9 +3,10 @@ and sign-off."""
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlalchemy import Connection, insert, select, update
 
+from backend import agent_service
 from backend.claims import find_claim
 from backend.db import DB, all_rows, first_row, now, setting
 from backend.models import Decision, Failure, Payment, SignOff, StartClaim, Step
@@ -144,13 +145,13 @@ def record_decision(claim_id: str, body: Decision, db: DB) -> dict[str, Any]:
 
 
 def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> None:
-    """Raise unless the claim is approved, within the limit and the amount is its
-    payout."""
+    """Raise unless the claim is approved, within the limit or signed off, and the
+    amount is its payout."""
     claim_id, decision = claim["claim_id"], claim["decision"]
     if decision is None or decision["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} is not approved")
     limit = setting(db, "payout_approval_limit")
-    if decision["payout"] > limit:
+    if decision["payout"] > limit and not decision["signed_off_by"]:
         raise HTTPException(
             403, f"A payout over {money(limit)} needs a handler's sign-off"
         )
@@ -170,7 +171,11 @@ def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
             require_payable(db, claim, body.amount)
             db.execute(
                 insert(payments).values(
-                    claim_id=claim_id, amount=claim["decision"]["payout"], paid_at=now()
+                    claim_id=claim_id,
+                    amount=claim["decision"]["payout"],
+                    paid_at=now(),
+                    signed_off_by=claim["decision"]["signed_off_by"],
+                    signed_off_at=claim["decision"]["signed_off_at"],
                 )
             )
             change_claim(db, claim_id, status="decided")
@@ -192,19 +197,18 @@ def find_signer(db: Connection, handler_id: str) -> dict[str, Any]:
 
 
 @router.post("/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(claim_id: str, body: SignOff, db: DB) -> dict[str, Any]:
-    """Sign off a held payout as a handler, which pays it and decides the claim."""
+def sign_off_claim(
+    claim_id: str, body: SignOff, db: DB, background: BackgroundTasks
+) -> dict[str, Any]:
+    """Sign off a held payout as a handler, so the agent picks the claim back up."""
     with db.begin():
-        claim = find_claim(db, claim_id)
-        require_status(claim, "waiting_for_sign_off")
+        require_status(find_claim(db, claim_id), "waiting_for_sign_off")
         handler = find_signer(db, body.handler_id)
         db.execute(
-            insert(payments).values(
-                claim_id=claim_id,
-                amount=claim["decision"]["payout"],
-                paid_at=now(),
-                signed_off_by=handler["name"],
-            )
+            update(decisions)
+            .where(decisions.c.claim_id == claim_id)
+            .values(signed_off_by=handler["name"], signed_off_at=now())
         )
-        change_claim(db, claim_id, status="decided")
+        change_claim(db, claim_id, status="in_progress")
+    background.add_task(agent_service.resume_claim, claim_id)
     return find_claim(db, claim_id)

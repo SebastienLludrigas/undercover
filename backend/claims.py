@@ -33,9 +33,16 @@ DECISION = [
     decisions.c.section,
     decisions.c.reason,
     decisions.c.decided_at,
+    decisions.c.signed_off_by,
+    decisions.c.signed_off_at,
 ]
 
-PAYMENT = [payments.c.amount, payments.c.paid_at, payments.c.signed_off_by]
+PAYMENT = [
+    payments.c.amount,
+    payments.c.paid_at,
+    payments.c.signed_off_by,
+    payments.c.signed_off_at,
+]
 
 
 def find_claim(db: Connection, claim_id: str) -> dict[str, Any]:

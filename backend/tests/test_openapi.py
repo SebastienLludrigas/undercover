@@ -1,47 +1,61 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import app
-
-SCHEMA = TestClient(app).get("/openapi.json").json()
-OPERATIONS = [
-    operation for path in SCHEMA["paths"].values() for operation in path.values()
-]
+from agent import service
+from backend import main
 
 
-def component(ref):
-    return SCHEMA["components"]["schemas"][ref.split("/")[-1]]
+@pytest.fixture(params=[main.app, service.app], ids=["backend", "agent_service"])
+def schema(request):
+    """The OpenAPI schema of the backend, then of the agent's service."""
+    return TestClient(request.param).get("/openapi.json").json()
 
 
-def body_schema(operation):
+def operations(schema):
+    return [
+        operation for path in schema["paths"].values() for operation in path.values()
+    ]
+
+
+def component(schema, ref):
+    return schema["components"]["schemas"][ref.split("/")[-1]]
+
+
+def body_schema(schema, operation):
     content = operation["requestBody"]["content"]["application/json"]
-    return component(content["schema"]["$ref"])
+    return component(schema, content["schema"]["$ref"])
 
 
-def models_in(schema):
+def models_in(schema, model):
     """Yield a body's model and every model nested in its properties."""
-    yield schema
-    for prop in schema["properties"].values():
+    yield model
+    for prop in model["properties"].values():
         ref = prop.get("$ref") or prop.get("items", {}).get("$ref")
         if ref:
-            yield from models_in(component(ref))
+            yield from models_in(schema, component(schema, ref))
 
 
-def test_every_operation_has_an_id_and_a_one_line_description():
-    for operation in OPERATIONS:
+def test_every_operation_has_an_id_and_a_one_line_description(schema):
+    for operation in operations(schema):
         assert operation["operationId"]
         assert operation["description"]
         assert "\n" not in operation["description"]
 
 
-def test_every_parameter_is_required():
-    for operation in OPERATIONS:
+def test_every_parameter_is_required(schema):
+    for operation in operations(schema):
         for parameter in operation.get("parameters", []):
             assert parameter["required"], parameter["name"]
 
 
-def test_every_request_body_property_is_required():
-    for operation in OPERATIONS:
+def test_every_request_body_property_is_required(schema):
+    for operation in operations(schema):
         if "requestBody" in operation:
             assert operation["requestBody"]["required"]
-            for schema in models_in(body_schema(operation)):
-                assert set(schema.get("required", [])) == set(schema["properties"])
+            for model in models_in(schema, body_schema(schema, operation)):
+                assert set(model.get("required", [])) == set(model["properties"])
+
+
+def test_the_agent_service_has_one_operation():
+    schema = TestClient(service.app).get("/openapi.json").json()
+    assert [op["operationId"] for op in operations(schema)] == ["resume_claim"]

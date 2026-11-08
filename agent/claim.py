@@ -1,10 +1,10 @@
 """Working one claim: the claim graph decides it from a clean start on a new
-thread, every step is recorded on the claim, and the work is reported back in a
-line."""
+thread, or carries it on where it stopped. Every step is recorded on the claim,
+and the work is reported back in a line."""
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -55,24 +55,34 @@ def record(claim_id: str, messages: Iterator[AnyMessage]) -> None:
             api.record_step(claim_id, step)
 
 
+def report(claim_id: str, run: Callable[[], Iterator[AnyMessage]]) -> str:
+    """Run the claim graph, recording its messages as steps on the claim, and report
+    back in a line built from the backend's record of the claim. A claim left
+    without a decision is failed; a claim with one never is."""
+    error = NO_DECISION
+    try:
+        harness.in_own_trace(lambda: record(claim_id, run()))
+    except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
+        error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
+    claim = api.get_claim(claim_id)
+    return outcome(claim) if claim["decision"] else fail(claim_id, error)
+
+
 def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> str:
     """Work one claim of a run with the claim graph on a new thread, and report back
-    in a line built from the backend's record of the claim. A claim left without a
-    decision is failed; a claim with one never is."""
+    in a line."""
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
-    error = NO_DECISION
     model = llm or harness.model()
-    try:
-        harness.in_own_trace(
-            lambda: record(
-                claim_id, harness.run_claim_agent(model, claim_id, thread_id)
-            )
-        )
-    except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
-        error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
+    return report(claim_id, lambda: harness.run_claim_agent(model, claim_id, thread_id))
+
+
+def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
+    """Carry a claim in progress on, on its thread and without a new attempt, and
+    report back in a line."""
     claim = api.get_claim(claim_id)
-    return outcome(claim) if claim["decision"] else fail(claim_id, error)
+    model = llm or harness.model()
+    return report(claim_id, lambda: harness.carry_on_claim_agent(model, claim))
