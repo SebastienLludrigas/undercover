@@ -57,5 +57,35 @@ class Payment(BaseModel):
     amount: float
 
 
+Benefit = Literal[
+    "trip_cancellation",
+    "trip_interruption",
+    "trip_delay",
+    "baggage_delay",
+    "baggage",
+    "passport",
+    "emergency_medical",
+]
+
+
+class Line(BaseModel):
+    """One covered item or expense on a claim."""
+
+    description: str
+    amount: float
+    quantity: int = Field(ge=1)
+    kind: Literal[
+        "item", "electronics", "cash", "expense", "hotel", "meals_without_receipts"
+    ]
+    nights: int
+    hours: float
+
+
+class PayoutRequest(BaseModel):
+    benefit: Benefit
+    lines: list[Line]
+    paid_by_others: float
+
+
 class SignOff(BaseModel):
     handler_id: str

@@ -7,15 +7,56 @@ refuses a request, it raises httpx.HTTPStatusError with the backend's message.
 from typing import Any, Literal, TypedDict
 
 import httpx
+from pydantic import BaseModel, Field
 
 BACKEND_URL = "http://localhost:8000"
 
 Document = Literal["policy_wording", "claims_manual"]
 
+Benefit = Literal[
+    "trip_cancellation",
+    "trip_interruption",
+    "trip_delay",
+    "baggage_delay",
+    "baggage",
+    "passport",
+    "emergency_medical",
+]
+
 
 class Todo(TypedDict):
     content: str
     status: Literal["to_do", "in_progress", "done", "left_for_handler"]
+
+
+class Line(BaseModel):
+    """One covered item or expense on a claim."""
+
+    description: str = Field(description="What the item or expense is")
+    amount: float = Field(
+        description="The total claimed for the line in US dollars, before any "
+        "limits. For several items, the total for all of them"
+    )
+    quantity: int = Field(
+        ge=1,
+        description="How many separate items the line holds, such as 3 for three "
+        "shirts. A pair or a set is one item",
+    )
+    kind: Literal[
+        "item", "electronics", "cash", "expense", "hotel", "meals_without_receipts"
+    ] = Field(
+        description="item: a belonging, or a pair or set that counts as one item. "
+        "electronics: only a phone, tablet, laptop, camera or its lens, e-reader or "
+        "smartwatch; any other device is an item. cash: cash that was lost or "
+        "stolen. expense: any other cost with a receipt, such as a medical bill, a "
+        "meal, a taxi, a fee or a prepaid trip cost. hotel: a hotel during a trip "
+        "delay. meals_without_receipts: meals during a trip delay with no receipts."
+    )
+    nights: int = Field(description="For a hotel, the number of nights; otherwise 0")
+    hours: float = Field(
+        description="For meals without receipts, the length of the delay in hours; "
+        "otherwise 0"
+    )
 
 
 def client() -> httpx.Client:
@@ -58,6 +99,18 @@ def list_sections(document: Document) -> list[dict[str, Any]]:
 def read_section(document: Document, number: int) -> dict[str, Any]:
     """Read one section of a document."""
     return request("GET", f"/documents/{document}/sections/{number}")
+
+
+def calculate_payout(
+    policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+) -> dict[str, Any]:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    body = {
+        "benefit": benefit,
+        "lines": [line.model_dump() for line in lines],
+        "paid_by_others": paid_by_others,
+    }
+    return request("POST", f"/policies/{policy_id}/payout", body)
 
 
 def get_instructions() -> dict[str, str]:

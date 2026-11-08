@@ -1,10 +1,31 @@
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api
+from agent import api, harness
 from backend.main import app
 from backend.seed import seed
+
+
+class Recorder(BaseCallbackHandler):
+    """Records the Langfuse session of each root run, in place of Langfuse's
+    handler."""
+
+    def __init__(self):
+        self.roots = []
+
+    def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None, **kw):
+        if parent_run_id is None:
+            self.roots.append(kw["metadata"]["langfuse_session_id"])
+
+
+@pytest.fixture
+def recorder(monkeypatch):
+    """Trace the claim agents' runs with a Recorder."""
+    found = Recorder()
+    monkeypatch.setattr(harness, "tracing", lambda: [found])
+    return found
 
 
 class BackendTransport(httpx.BaseTransport):

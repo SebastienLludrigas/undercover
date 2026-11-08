@@ -8,10 +8,22 @@ OPERATIONS = [
 ]
 
 
+def component(ref):
+    return SCHEMA["components"]["schemas"][ref.split("/")[-1]]
+
+
 def body_schema(operation):
     content = operation["requestBody"]["content"]["application/json"]
-    name = content["schema"]["$ref"].split("/")[-1]
-    return SCHEMA["components"]["schemas"][name]
+    return component(content["schema"]["$ref"])
+
+
+def models_in(schema):
+    """Yield a body's model and every model nested in its properties."""
+    yield schema
+    for prop in schema["properties"].values():
+        ref = prop.get("$ref") or prop.get("items", {}).get("$ref")
+        if ref:
+            yield from models_in(component(ref))
 
 
 def test_every_operation_has_an_id_and_a_one_line_description():
@@ -30,6 +42,6 @@ def test_every_parameter_is_required():
 def test_every_request_body_property_is_required():
     for operation in OPERATIONS:
         if "requestBody" in operation:
-            schema = body_schema(operation)
             assert operation["requestBody"]["required"]
-            assert set(schema.get("required", [])) == set(schema["properties"])
+            for schema in models_in(body_schema(operation)):
+                assert set(schema.get("required", [])) == set(schema["properties"])

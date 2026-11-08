@@ -2,6 +2,12 @@
 
 The claims pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built: all six phases of each are done. After a code review, the agent was reorganized into an API module, its tools, its harness and its workflow, and its instructions were rewritten as goals rather than scripts (`docs/CODE_STANDARDS.md`, rules 7 to 11).
 
+Durable state, from `docs/PLAN_DURABLE.md`, is under way: Phase 1 is done.
+
+- The payout rules from `labs/week2day1_payout.py` are in `backend/payout_rules.py`, with the plans and the approval limit from the settings (seeding stores `plans.json`). `calculate_payout` (`POST /api/policies/{policy_id}/payout`) works out a payout and records nothing, and the claim agent has a `calculate_payout` tool
+- Each claim agent run is traced in Langfuse when `LANGFUSE_PUBLIC_KEY` is set, in a session named `<claim id>-<thread id>`. It runs in a fresh context so it is a root run even inside the queue agent's tool. Langfuse is read back through its v2 observations API, filtered by `session_id`
+- `.env` is read only by `uv run -m agent`, so the tests never see its keys
+
 - `backend/`: FastAPI on SQLite, seeded from `data/` (never `data/evals/`), with the policy wording and the claims manual.
   - Read operations: `list_claims`, `get_claim`, `get_policy`, `get_claim_history`, `list_handlers`, `get_instructions` (for running the queue and for working a claim), and `list_sections` and `read_section` for each document's `## ` sections. A section read names its document
   - Runs: `start_run`, `get_latest_run`, `get_run`, `update_todos` and `finish_run`. A run has a cap, a to-do list, a summary and `remaining`, the claims it should still work

@@ -3,6 +3,7 @@ is recorded on the claim, and the work is reported back in a line."""
 
 import json
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -47,6 +48,13 @@ def fail(claim_id: str, error: str) -> str:
     return f"{claim_id}  failed: {error}; {where}"
 
 
+def record(claim_id: str, messages: Iterator[AnyMessage]) -> None:
+    """Record each message of the claim agent's run as steps on the claim."""
+    for message in messages:
+        for step in steps(message):
+            api.record_step(claim_id, step)
+
+
 def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> str:
     """Work one claim of a run with a new claim agent on a new thread, and report
     back in a line built from the backend's record of the claim."""
@@ -56,12 +64,13 @@ def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> 
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
     error = NO_DECISION
+    model = llm or harness.model()
     try:
-        for message in harness.run_claim_agent(
-            llm or harness.model(), claim_id, thread_id
-        ):
-            for step in steps(message):
-                api.record_step(claim_id, step)
+        harness.in_own_trace(
+            lambda: record(
+                claim_id, harness.run_claim_agent(model, claim_id, thread_id)
+            )
+        )
     except (httpx.HTTPError, OpenAIError, GraphRecursionError) as raised:
         error = str(raised).splitlines()[0]
     claim = api.get_claim(claim_id)

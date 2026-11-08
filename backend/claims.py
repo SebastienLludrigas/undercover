@@ -52,15 +52,20 @@ def get_claim(claim_id: str, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
-@router.get("/policies/{policy_id}", operation_id="get_policy")
-def get_policy(policy_id: str, db: DB) -> dict[str, Any]:
-    """Get one policy: the plan, add-ons, purchase date, trip and travelers."""
+def find_policy(db: sqlite3.Connection, policy_id: str) -> dict[str, Any]:
+    """Return the policy, or raise a 404."""
     row = db.execute(
         "SELECT * FROM policies WHERE policy_id = ?", (policy_id,)
     ).fetchone()
     if row is None:
         raise HTTPException(404, f"Policy {policy_id} not found")
     return decode(row)
+
+
+@router.get("/policies/{policy_id}", operation_id="get_policy")
+def get_policy(policy_id: str, db: DB) -> dict[str, Any]:
+    """Get one policy: the plan, add-ons, purchase date, trip and travelers."""
+    return find_policy(db, policy_id)
 
 
 @router.get("/customers/{customer_id}/claims", operation_id="get_claim_history")

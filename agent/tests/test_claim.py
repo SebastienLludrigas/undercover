@@ -57,6 +57,32 @@ def stub(*replies, errors=0):
     return StubModel(messages=iter([*replies, AIMessage(content=FINAL)]), errors=errors)
 
 
+def line(description, amount, kind="expense", nights=0):
+    return {
+        "description": description,
+        "amount": amount,
+        "quantity": 1,
+        "kind": kind,
+        "nights": nights,
+        "hours": 0,
+    }
+
+
+def work_out_payout():
+    lines = [
+        line("Airport hotel, one night", 245.0, "hotel", 1),
+        line("Dinner and breakfast", 95.0),
+        line("Taxis between the airport and the hotel", 80.0),
+    ]
+    return call(
+        "calculate_payout",
+        policy_id="POL-2001",
+        benefit="trip_delay",
+        lines=lines,
+        paid_by_others=0,
+    )
+
+
 def approve_and_pay():
     return [
         decide("CLM-1001", "approve", 420.0),
@@ -92,6 +118,7 @@ def test_tools_are_backend_operations(client):
         "get_claim_history",
         "list_sections",
         "read_section",
+        "calculate_payout",
         "record_decision",
         "pay_claim",
     ]
@@ -137,6 +164,7 @@ def test_work_claim_within_the_limit(client, run_id):
         call("get_claim_history", customer_id="CUS-3001"),
         call("list_sections", document="policy_wording"),
         call("read_section", document="policy_wording", number=3),
+        work_out_payout(),
         *approve_and_pay(),
     )
     assert claim.work_claim("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
@@ -145,10 +173,12 @@ def test_work_claim_within_the_limit(client, run_id):
     assert found["run_id"] == run_id
     assert found["payment"]["amount"] == 420.0
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == [*["tool_call", "tool_result"] * 7, "message"]
+    assert [s["kind"] for s in steps] == [*["tool_call", "tool_result"] * 8, "message"]
     assert names(steps) == [t.name for t in CLAIM_TOOLS]
     section = json.loads(json.loads(steps[9]["content"])["content"])
     assert (section["document"], section["title"]) == ("policy_wording", "Trip Delay")
+    calculation = json.loads(json.loads(steps[11]["content"])["content"])
+    assert calculation["payout"] == 420.0
     assert steps[-1]["content"] == FINAL
 
 
@@ -270,3 +300,14 @@ def test_model(monkeypatch):
     assert default.max_retries == 0
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert harness.model().model_name == "openrouter/free"
+
+
+def test_a_claim_is_one_root_run_in_its_session(client, run_id, recorder):
+    claim.work_claim("CLM-1001", run_id, stub(*approve_and_pay()))
+    thread_id = client.get("/api/claims/CLM-1001").json()["thread_id"]
+    assert recorder.roots == [f"CLM-1001-{thread_id}"]
+
+
+def test_no_tracing_without_langfuse_keys(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    assert harness.tracing() == []

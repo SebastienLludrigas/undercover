@@ -330,3 +330,13 @@ def test_the_cap_must_be_at_least_one(client, monkeypatch, capsys):
         cli.main(["--cap", "0"])
     assert "the cap must be at least 1" in capsys.readouterr().err
     assert client.get("/api/runs/latest").json() is None
+
+
+def test_each_claim_is_a_root_run_in_its_own_session(client, recorder):
+    only_waiting("CLM-1001", "CLM-1010")
+    work(client, 2)
+    sessions = [
+        f"{claim_id}-{client.get(f'/api/claims/{claim_id}').json()['thread_id']}"
+        for claim_id in ["CLM-1001", "CLM-1010"]
+    ]
+    assert sorted(recorder.roots) == sessions

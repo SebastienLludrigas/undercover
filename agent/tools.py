@@ -13,7 +13,7 @@ from typing import Any, Literal
 from langchain.tools import ToolRuntime, tool
 
 from agent import api
-from agent.api import Document, Todo
+from agent.api import Benefit, Document, Line, Todo
 
 
 @dataclass
@@ -58,6 +58,26 @@ def list_sections(document: Document) -> str:
 def read_section(document: Document, number: int) -> str:
     """Read one section of the policy wording or the claims manual by its number."""
     return text(api.read_section(document, number))
+
+
+@tool(parse_docstring=True)
+def calculate_payout(
+    policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+) -> str:
+    """Work out the payout on an approved claim with UnderCover's payout rules.
+
+    Args:
+        policy_id: The customer's policy id
+        benefit: The benefit the claim is paid under
+        lines: The covered items and expenses, one for each line of the claim, with
+            any excluded ones left out. A pair or a set counts as one item
+        paid_by_others: Anything a carrier, hotel or other party has paid or
+            refunded for the same loss, or 0
+
+    Returns:
+        The calculation, the payout and whether it needs a handler's sign-off
+    """
+    return text(api.calculate_payout(policy_id, benefit, lines, paid_by_others))
 
 
 @tool
@@ -112,6 +132,7 @@ CLAIM_TOOLS = [
     get_claim_history,
     list_sections,
     read_section,
+    calculate_payout,
     record_decision,
     pay_claim,
 ]

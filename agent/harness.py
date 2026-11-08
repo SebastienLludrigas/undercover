@@ -1,12 +1,12 @@
 """The UnderCover Agent's harness: the model, the middleware, and the claim agent
 and queue agent built and run on them."""
 
+import contextvars
 import os
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
-from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -15,10 +15,12 @@ from langchain.agents.middleware import (
     ToolCallRequest,
     after_model,
 )
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
+from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
@@ -27,8 +29,6 @@ from pydantic import SecretStr
 
 from agent import api
 from agent.tools import CLAIM_TOOLS, QUEUE_TOOLS, RunContext
-
-load_dotenv(override=True)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
@@ -103,6 +103,22 @@ def check_missed_claims(
     return {"messages": [HumanMessage(reminder)], "jump_to": "model"}
 
 
+def tracing() -> list[BaseCallbackHandler]:
+    """Return Langfuse's handler when its keys are in the environment."""
+    return [CallbackHandler()] if os.getenv("LANGFUSE_PUBLIC_KEY") else []
+
+
+def session(claim_id: str, thread_id: str) -> str:
+    """Name the Langfuse session for a claim's work on one thread."""
+    return f"{claim_id}-{thread_id}"
+
+
+def in_own_trace[T](work: Callable[[], T]) -> T:
+    """Do work in a fresh context, so a claim agent run inside the queue agent's
+    tool is a root run, which is where Langfuse sets the session."""
+    return contextvars.Context().run(work)
+
+
 def stream(
     agent: Agent,
     task: str,
@@ -134,6 +150,8 @@ def run_claim_agent(
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
         "recursion_limit": CLAIM_STEPS,
+        "callbacks": tracing(),
+        "metadata": {"langfuse_session_id": session(claim_id, thread_id)},
     }
     return stream(agent, f"Decide claim {claim_id}.", config)
 
