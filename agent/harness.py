@@ -268,10 +268,14 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
 
 
 def run_claim_graph(
-    llm: BaseChatModel, claim_id: str, thread_id: str, work: ClaimState | Command[Any]
+    llm: BaseChatModel,
+    claim_id: str,
+    thread_id: str,
+    work: ClaimState | Command[Any] | None,
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on the claim's thread, traced in the claim's session, and
-    yield each new message as it comes."""
+    yield each new message as it comes. With no work, it goes on from the last
+    saved step."""
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
         "callbacks": tracing(),
@@ -284,11 +288,9 @@ def run_claim_graph(
     return messages(updates)
 
 
-def run_claim_agent(
-    llm: BaseChatModel, claim_id: str, thread_id: str
-) -> Iterator[AnyMessage]:
-    """Run the claim graph on a claim from the start, on the claim's thread."""
-    start: ClaimState = {
+def start(claim_id: str) -> ClaimState:
+    """The claim graph's state before its first step on a claim."""
+    return {
         "messages": [HumanMessage(f"Decide claim {claim_id}.")],
         "claim_id": claim_id,
         "model_calls": 0,
@@ -296,21 +298,32 @@ def run_claim_agent(
         "status": "in_progress",
         "signed_off_by": "",
     }
-    return run_claim_graph(llm, claim_id, thread_id, start)
+
+
+def run_claim_agent(
+    llm: BaseChatModel, claim_id: str, thread_id: str
+) -> Iterator[AnyMessage]:
+    """Run the claim graph on a claim from the start, on the claim's thread."""
+    return run_claim_graph(llm, claim_id, thread_id, start(claim_id))
 
 
 def carry_on_claim_agent(
     llm: BaseChatModel, claim: dict[str, Any]
 ) -> Iterator[AnyMessage]:
-    """Carry the claim graph on past the sign-off, with the sign-off as the backend
-    recorded it on the claim's decision."""
+    """Carry the claim graph on where it stopped, on the claim's thread: past the
+    sign-off, with the sign-off the backend recorded on the decision; from the
+    start when nothing was saved and there is no decision; otherwise from the last
+    saved step."""
+    claim_id, thread_id = claim["claim_id"], claim["thread_id"]
     decision = claim["decision"]
-    sign_off = {
-        "signed_off_by": decision["signed_off_by"],
-        "signed_off_at": decision["signed_off_at"],
-    }
-    resume = Command(resume=sign_off)
-    return run_claim_graph(llm, claim["claim_id"], claim["thread_id"], resume)
+    saved = claim_graph().get_state({"configurable": {"thread_id": thread_id}})
+    work: ClaimState | Command[Any] | None = None
+    if saved.interrupts:
+        sign_off = {k: decision[k] for k in ("signed_off_by", "signed_off_at")}
+        work = Command(resume=sign_off)
+    elif saved.created_at is None and not decision:
+        work = start(claim_id)
+    return run_claim_graph(llm, claim_id, thread_id, work)
 
 
 def run_queue_agent(

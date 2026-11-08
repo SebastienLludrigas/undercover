@@ -123,6 +123,11 @@ def start_run(run_id: str, cap: int) -> dict[str, Any]:
     return request("POST", "/runs", {"run_id": run_id, "cap": cap})
 
 
+def get_latest_run() -> dict[str, Any] | None:
+    """Get the latest run, or None before the first."""
+    return request("GET", "/runs/latest")
+
+
 def get_run(run_id: str) -> dict[str, Any]:
     """Get a run with its cap, to-do list and the claims it should still work."""
     return request("GET", f"/runs/{run_id}")

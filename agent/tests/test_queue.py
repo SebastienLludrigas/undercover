@@ -3,6 +3,7 @@ import json
 import re
 from functools import partial
 
+import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import (
@@ -17,8 +18,10 @@ from pydantic import Field
 from sqlalchemy import update
 
 import agent.__main__ as cli
-from agent import api, harness, queue
+from agent import api, claim, harness, queue
+from agent.tests.test_claim import decide, stop, stub
 from agent.tools import QUEUE_TOOLS
+from backend import agent_service
 from backend.db import engine
 from backend.tables import claims
 
@@ -313,6 +316,70 @@ def test_no_claims_waiting(client, capsys):
     cli.main([])
     assert capsys.readouterr().out == "No claims are waiting.\n"
     assert client.get("/api/runs/latest").json() is None
+
+
+def service_away():
+    """A client for the agent's service while it isn't running."""
+
+    def refuse(request):
+        raise httpx.ConnectError("Connection refused")
+
+    return httpx.Client(base_url="http://agent", transport=httpx.MockTransport(refuse))
+
+
+def test_the_next_run_carries_on_first_outside_the_cap(client, monkeypatch, capsys):
+    only_waiting("CLM-1001", "CLM-1002", "CLM-1004", "CLM-1010")
+    open_run(client, 2)
+    stop("CLM-1001", "run-1", call("get_claim", claim_id="CLM-1001"))
+    claim.work_claim("CLM-1010", "run-1", stub(decide("approve", 1350.0)))
+    monkeypatch.setattr(agent_service, "client", service_away)
+    client.post("/api/claims/CLM-1010/sign-off", json={"handler_id": "HND-01"})
+    assert status(client, "CLM-1010") == "in_progress"
+    monkeypatch.setattr(harness, "model", lambda: stub(decide("approve", 420.0)))
+    monkeypatch.setattr(
+        queue,
+        "work_queue",
+        partial(queue.work_queue, llm=queue_stub(), claim_llm=claim_stub()),
+    )
+    cli.main(["--cap", "1"])
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "CLM-1001  approve  $420.00",
+        "CLM-1010  approve  $1,350.00",
+        "CLM-1002  refer  $0.00",
+    ]
+    payment = client.get("/api/claims/CLM-1010").json()["payment"]
+    assert payment["signed_off_by"] == "Dana Whitfield"
+    assert status(client, "CLM-1004") == "waiting"
+
+
+def test_a_stopped_run_is_finished_first(client, monkeypatch, capsys):
+    only_waiting("CLM-1002")
+    open_run(client, 1)
+    monkeypatch.setattr(
+        queue,
+        "work_queue",
+        partial(queue.work_queue, llm=queue_stub(), claim_llm=claim_stub()),
+    )
+    cli.main([])
+    stopped = client.get("/api/runs/run-1").json()
+    assert stopped["summary"] == "The run stopped before it finished."
+    assert stopped["finished_at"]
+    latest = client.get("/api/runs/latest").json()
+    assert latest["run_id"] != "run-1"
+    assert latest["summary"] == SUMMARY
+
+
+def test_with_nothing_waiting_a_claim_in_progress_is_carried_on(
+    client, monkeypatch, capsys
+):
+    only_waiting("CLM-1001")
+    open_run(client, 1)
+    stop("CLM-1001", "run-1", call("get_claim", claim_id="CLM-1001"))
+    monkeypatch.setattr(harness, "model", lambda: stub(decide("approve", 420.0)))
+    cli.main([])
+    assert capsys.readouterr().out == (
+        "CLM-1001  approve  $420.00\nNo claims are waiting.\n"
+    )
 
 
 def test_one_claim_finishes_its_run(client, monkeypatch, capsys):

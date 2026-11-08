@@ -1,5 +1,6 @@
 """Working the queue: the queue agent plans the run as a to-do list, hands each
-claim to a new claim agent, and finishes with a summary for the handlers."""
+claim to a new claim agent, and finishes with a summary for the handlers. Before
+that, the work a stop left behind is caught up."""
 
 from collections.abc import Iterator
 
@@ -8,6 +9,19 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from agent import api, claim, harness
 from agent.tools import RunContext
+
+STOPPED = "The run stopped before it finished."
+
+
+def catch_up(llm: BaseChatModel | None = None) -> Iterator[str]:
+    """Finish the latest run if it was stopped, then carry on every claim in
+    progress, yielding each claim's line."""
+    latest = api.get_latest_run()
+    if latest and not latest["finished_at"]:
+        api.finish_run(latest["run_id"], STOPPED)
+    for found in api.list_claims():
+        if found["status"] == "in_progress":
+            yield claim.carry_on(found["claim_id"], llm)
 
 
 def work_queue(

@@ -1,7 +1,8 @@
 """Work claims from the command line.
 
 `uv run -m agent` works every waiting claim, and `uv run -m agent --cap 5` works
-at most five. `uv run -m agent CLM-1001` works one claim.
+at most five. `uv run -m agent CLM-1001` works one claim. Each first finishes a run
+that was stopped and carries on the claims in progress, outside the cap.
 """
 
 import argparse
@@ -50,6 +51,8 @@ def main(args: list[str]) -> None:
         "--cap", type=at_least_one, help="work at most this many claims"
     )
     options = parser.parse_args(args)
+    for line in queue.catch_up():
+        print(line, flush=True)
     if options.claim_id:
         work_one(options.claim_id)
         return

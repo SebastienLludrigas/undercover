@@ -26,16 +26,20 @@ TIMEOUT = openai.APITimeoutError(
 
 class StubModel(GenericFakeChatModel):
     """A chat model that gives scripted replies in place of a real model, after
-    timing out `errors` times."""
+    timing out `errors` times. At call number `stop_at` it is stopped, as Ctrl-C
+    would stop it."""
 
     prompts: list[list[BaseMessage]] = Field(default_factory=list)
     errors: int = 0
+    stop_at: int = 0
 
     def bind_tools(self, tools, **kwargs):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.prompts.append(messages)
+        if len(self.prompts) == self.stop_at:
+            raise KeyboardInterrupt
         if self.errors:
             self.errors -= 1
             raise TIMEOUT
@@ -63,6 +67,18 @@ def stub(*replies, errors=0):
     return StubModel(
         messages=iter([*replies, AIMessage(content=NO_DECISION)]), errors=errors
     )
+
+
+def stop(claim_id, run_id, *replies):
+    """Work a claim with a stub that gives the replies, then is stopped at its next
+    call, as Ctrl-C would stop it."""
+    model = StubModel(messages=iter(replies), stop_at=len(replies) + 1)
+    with pytest.raises(KeyboardInterrupt):
+        claim.work_claim(claim_id, run_id, model)
+
+
+def backend_claim(client, claim_id):
+    return client.get(f"/api/claims/{claim_id}").json()
 
 
 def line(description, amount, kind="expense", nights=0):
@@ -338,6 +354,110 @@ def test_a_failed_payment_keeps_the_decision(client, run_id, monkeypatch):
     assert found["attempts"] == 0
     steps = client.get("/api/claims/CLM-1001/steps").json()
     assert "error" not in [s["kind"] for s in steps]
+
+
+def test_a_claim_stopped_partway_carries_on(client, run_id):
+    stop(
+        "CLM-1001",
+        run_id,
+        call("get_claim", claim_id="CLM-1001"),
+        call("get_policy", policy_id="POL-2001"),
+    )
+    stopped = backend_claim(client, "CLM-1001")
+    assert stopped["status"] == "in_progress"
+    model = stub(decide("approve", 420.0))
+    assert claim.carry_on("CLM-1001", model) == "CLM-1001  approve  $420.00"
+    found = backend_claim(client, "CLM-1001")
+    assert found["thread_id"] == stopped["thread_id"]
+    assert found["attempts"] == 0
+    assert found["payment"]["amount"] == 420.0
+    results = [m.name for m in model.prompts[0] if isinstance(m, ToolMessage)]
+    assert results == ["get_claim", "get_policy"]
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert names(steps) == ["get_claim", "get_policy", "record_decision"]
+    assert names(steps, "tool_result") == names(steps)
+
+
+def test_a_claim_stopped_after_its_decision_is_paid_once(client, run_id, monkeypatch):
+    record_decision, pay_claim, payments = api.record_decision, api.pay_claim, []
+
+    def recorded_then_stopped(claim_id, body):
+        record_decision(claim_id, body)
+        raise KeyboardInterrupt
+
+    def paying(claim_id, amount):
+        payments.append(amount)
+        return pay_claim(claim_id, amount)
+
+    monkeypatch.setattr(api, "record_decision", recorded_then_stopped)
+    monkeypatch.setattr(api, "pay_claim", paying)
+    with pytest.raises(KeyboardInterrupt):
+        claim.work_claim("CLM-1001", run_id, stub(decide("approve", 420.0)))
+    assert backend_claim(client, "CLM-1001")["payment"] is None
+    monkeypatch.setattr(api, "record_decision", record_decision)
+    model = stub()
+    assert claim.carry_on("CLM-1001", model) == "CLM-1001  approve  $420.00"
+    assert model.prompts == []
+    assert payments == [420.0]
+    assert backend_claim(client, "CLM-1001")["status"] == "decided"
+
+
+def test_a_claim_stopped_after_its_payment_pays_again_once(client, run_id, monkeypatch):
+    pay_claim, payments = api.pay_claim, []
+
+    def paid_then_stopped(claim_id, amount):
+        payments.append(amount)
+        found = pay_claim(claim_id, amount)
+        if len(payments) == 1:
+            raise KeyboardInterrupt
+        return found
+
+    monkeypatch.setattr(api, "pay_claim", paid_then_stopped)
+    with pytest.raises(KeyboardInterrupt):
+        claim.work_claim("CLM-1001", run_id, stub(decide("approve", 420.0)))
+    paid = backend_claim(client, "CLM-1001")["payment"]
+    assert claim.carry_on("CLM-1001", stub()) == "CLM-1001  approve  $420.00"
+    assert payments == [420.0, 420.0]
+    assert backend_claim(client, "CLM-1001")["payment"] == paid
+
+
+def test_a_claim_with_nothing_saved_starts_on_its_thread(client, run_id):
+    body = {"thread_id": "nothing-saved", "run_id": run_id}
+    client.post("/api/claims/CLM-1001/start", json=body)
+    model = stub(decide("approve", 420.0))
+    assert claim.carry_on("CLM-1001", model) == "CLM-1001  approve  $420.00"
+    found = backend_claim(client, "CLM-1001")
+    assert found["thread_id"] == "nothing-saved"
+    assert found["attempts"] == 0
+    assert model.prompts[0][1].text == "Decide claim CLM-1001."
+    state = harness.claim_graph().get_state(thread(client, "CLM-1001"))
+    assert state.values["decision"]["payout"] == 420.0
+
+
+def test_the_model_call_limit_holds_across_a_stop(client, run_id):
+    reading = [call("get_claim", claim_id="CLM-1001") for _ in range(20)]
+    stop("CLM-1001", run_id, *reading)
+    looping = (call("get_claim", claim_id="CLM-1001") for _ in itertools.count())
+    model = StubModel(messages=looping)
+    assert claim.carry_on("CLM-1001", model) == (
+        "CLM-1001  failed: TooManyModelCalls: the claim agent made 30 model calls "
+        "without a decision; back in the queue"
+    )
+    assert len(model.prompts) == 10
+
+
+def test_a_claim_that_fails_when_carried_on_starts_afresh(client, run_id):
+    stop("CLM-1001", run_id, call("get_claim", claim_id="CLM-1001"))
+    stopped = backend_claim(client, "CLM-1001")
+    assert claim.carry_on("CLM-1001", stub(errors=4)) == (
+        "CLM-1001  failed: APITimeoutError: Request timed out.; back in the queue"
+    )
+    model = stub(decide("approve", 420.0))
+    assert claim.work_claim("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
+    found = backend_claim(client, "CLM-1001")
+    assert found["thread_id"] != stopped["thread_id"]
+    assert found["attempts"] == 1
+    assert [m.text for m in model.prompts[0][1:]] == ["Decide claim CLM-1001."]
 
 
 def test_a_claim_beyond_the_cap_is_refused(client, run_id):

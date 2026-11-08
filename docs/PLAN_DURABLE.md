@@ -267,18 +267,18 @@ A sign-off records who and when on the decision, and the payment copies them. Bu
 
 Complete `carry_on` for a claim stopped partway, and add `queue.catch_up()` at the start of every `uv run -m agent`: finish a stopped run, then carry on every claim in progress.
 
-- [ ] Stub model test: the stub reads the claim and its policy, then raises `KeyboardInterrupt`. The claim is `in_progress` on its thread. With a new stub, `carry_on` decides it: same thread, `attempts` 0, one decision, the new stub's first prompt holds the two earlier tool results, and the earlier steps aren't recorded twice
-- [ ] Stub model test: stopped just after the backend records the decision, the claim carries on with the same decision, which the backend treats as done, and is paid once
-- [ ] Stub model test: stopped just after the backend records the payment, the claim carries on, the `pay` step runs again, and there is still one payment
-- [ ] Stub model test: a claim in progress with nothing saved on its thread starts from the beginning on that thread, with `attempts` unchanged
-- [ ] Stub model test: 20 model calls before the stop and an endless loop of tool calls after it stop at 30 calls in all
-- [ ] Stub model test: a claim that fails with an error while carried on goes back in the queue, and its next attempt starts afresh on a new thread with `attempts` 1
-- [ ] Stub model test: with one claim stopped partway and one signed off while the service was away, the next `uv run -m agent --cap 1` carries both on and prints their lines before the queue agent starts, and then works one more claim: neither counts towards the cap
-- [ ] Stub model test: when the latest run never finished, the next `uv run -m agent` finishes it with "The run stopped before it finished." and opens a new run, which becomes the latest
-- [ ] Stub model test: with nothing waiting, `uv run -m agent` still carries on a claim in progress, then prints "No claims are waiting."
-- [ ] Live, on Supabase after `npm run seed`: start `uv run -m agent --cap 1` and stop it with Ctrl-C once its claim has at least four steps. Running `uv run -m agent --cap 1` again prints that claim's line first. The claim has the same `thread_id`, `attempts` 0 and one decision, with no `error` step. The stopped run shows "The run stopped before it finished."
-- [ ] Live: after `npm run seed`, with `npm run dev:backend` and `npm run dev:dashboard` running but not the agent's service, `uv run -m agent CLM-1003` waits for a sign-off. Signing off on the dashboard leaves it In progress and the backend logs a warning. `uv run -m agent --cap 1` then pays it first, with the sign-off on the payment
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] Stub model test: the stub reads the claim and its policy, then raises `KeyboardInterrupt`. The claim is `in_progress` on its thread. With a new stub, `carry_on` decides it: same thread, `attempts` 0, one decision, the new stub's first prompt holds the two earlier tool results, and the earlier steps aren't recorded twice
+- [x] Stub model test: stopped just after the backend records the decision, the claim carries on with the same decision, which the backend treats as done, and is paid once
+- [x] Stub model test: stopped just after the backend records the payment, the claim carries on, the `pay` step runs again, and there is still one payment
+- [x] Stub model test: a claim in progress with nothing saved on its thread starts from the beginning on that thread, with `attempts` unchanged
+- [x] Stub model test: 20 model calls before the stop and an endless loop of tool calls after it stop at 30 calls in all
+- [x] Stub model test: a claim that fails with an error while carried on goes back in the queue, and its next attempt starts afresh on a new thread with `attempts` 1
+- [x] Stub model test: with one claim stopped partway and one signed off while the service was away, the next `uv run -m agent --cap 1` carries both on and prints their lines before the queue agent starts, and then works one more claim: neither counts towards the cap
+- [x] Stub model test: when the latest run never finished, the next `uv run -m agent` finishes it with "The run stopped before it finished." and opens a new run, which becomes the latest
+- [x] Stub model test: with nothing waiting, `uv run -m agent` still carries on a claim in progress, then prints "No claims are waiting."
+- [x] Live, on Supabase after `npm run seed`: start `uv run -m agent --cap 1` and stop it with Ctrl-C once its claim has at least four steps. Running `uv run -m agent --cap 1` again prints that claim's line first. The claim has the same `thread_id`, `attempts` 0 and one decision, with no `error` step. The stopped run shows "The run stopped before it finished."
+- [x] Live: after `npm run seed`, with `npm run dev:backend` and `npm run dev:dashboard` running but not the agent's service, `uv run -m agent CLM-1003` waits for a sign-off. Signing off on the dashboard leaves it In progress and the backend logs a warning. `uv run -m agent --cap 1` then pays it first, with the sign-off on the payment
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 6: The live run and the documents
 
