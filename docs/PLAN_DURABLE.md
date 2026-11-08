@@ -223,25 +223,25 @@ Move the backend to SQLAlchemy Core, on Supabase when `DATABASE_URL` is set and 
 
 Build the claim graph with its state, nodes and edges, `record_decision`'s `Command`, the retries, refusals as results and `TooManyModelCalls`. Save its progress with the Postgres checkpointer, or in memory without `DATABASE_URL`. The claim agent loses `pay_claim`, and the graph pays. In the backend, an approval within the limit stays in progress until paid, a repeat of a decision or payment counts as done, and `fail_claim` refuses a claim with a decision. The sign-off still pays in this phase, which leaves a paused thread behind; nothing picks it up yet.
 
-- [ ] A pytest test checks that the claim agent's tools are `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section`, `calculate_payout` and `record_decision`
-- [ ] A pytest test checks the graph's nodes, `agent`, `tools`, `wait_for_sign_off` and `pay`, and its edges against the design
-- [ ] Stub model test, within the limit: the stub reads the claim, works out the payout and records an approval of $420.00. The graph pays it once, without another model call, the claim is `decided`, no step calls `pay_claim`, and `work_claim` returns `CLM-1001  approve  $420.00`
-- [ ] Stub model test, over the limit: an approval of $3,750.00 on `CLM-1003` leaves the claim `waiting_for_sign_off` and unpaid. `get_state` shows `next` as `("wait_for_sign_off",)` with one interrupt holding the claim id and the payout, and the line ends `waiting for sign-off`
-- [ ] Stub model test: with the limit in the settings raised to $5,000, the same approval is paid straight away, since the graph follows the backend
-- [ ] Stub model tests: a decline and a referral are `decided`, with no payment and no `pay` step in the state history
-- [ ] Stub model test: an approval with a payout of 0 comes back to the model as the backend's 422, the graph goes back to the agent, and the stub's next, valid decision is paid
-- [ ] Stub model test: the model times out, then replies on the retry. The claim is decided, with no wait in the test
-- [ ] Stub model test: the stub never stops calling tools. The graph stops after 30 model calls, the line says `failed: TooManyModelCalls`, and the claim is back in the queue
-- [ ] Stub model tests, as today: no decision sends the claim back to the queue, a second failure leaves it for a handler, and a claim beyond the cap gets the backend's refusal with no step
-- [ ] Stub model test: when paying fails, the claim stays `in_progress` with its decision and no `error` step, and the line ends `not paid`
-- [ ] Backend pytest: an approval within the limit is `in_progress` until paid, then `decided`; the same decision twice returns the claim with one decision recorded; a different one returns 409; the same payment twice returns the claim with one payment; `fail_claim` on a claim with a decision returns 409 and changes nothing; a payout over the limit without a sign-off is still refused with 403
-- [ ] A test checks that every run of the claim graph passes `durability="sync"`
-- [ ] pytest: without `DATABASE_URL`, every graph in the process shares one `InMemorySaver`
-- [ ] `curl -s localhost:8000/api/instructions | grep -c pay_claim` prints 0
-- [ ] e2e: in the test of the agent at work, an approval within the limit stays In progress until the test pays it, then shows Decided
-- [ ] Live, on Supabase after `npm run seed`: `uv run -m agent CLM-1005` prints its line and the claim is paid. Supabase MCP shows `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and `checkpoint_migrations` in `undercover` and not in `public`, and rows in `undercover.checkpoints` for the claim's `thread_id`
-- [ ] Live: after `npm run seed`, `uv run -m agent CLM-1003` prints a line ending `waiting for sign-off`, and Supabase MCP shows a write on the channel `__interrupt__` in `undercover.checkpoint_writes` for its thread
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] A pytest test checks that the claim agent's tools are `get_claim`, `get_policy`, `get_claim_history`, `list_sections`, `read_section`, `calculate_payout` and `record_decision`
+- [x] A pytest test checks the graph's nodes, `agent`, `tools`, `wait_for_sign_off` and `pay`, and its edges against the design
+- [x] Stub model test, within the limit: the stub reads the claim, works out the payout and records an approval of $420.00. The graph pays it once, without another model call, the claim is `decided`, no step calls `pay_claim`, and `work_claim` returns `CLM-1001  approve  $420.00`
+- [x] Stub model test, over the limit: an approval of $3,750.00 on `CLM-1003` leaves the claim `waiting_for_sign_off` and unpaid. `get_state` shows `next` as `("wait_for_sign_off",)` with one interrupt holding the claim id and the payout, and the line ends `waiting for sign-off`
+- [x] Stub model test: with the limit in the settings raised to $5,000, the same approval is paid straight away, since the graph follows the backend
+- [x] Stub model tests: a decline and a referral are `decided`, with no payment and no `pay` step in the state history
+- [x] Stub model test: an approval with a payout of 0 comes back to the model as the backend's 422, the graph goes back to the agent, and the stub's next, valid decision is paid
+- [x] Stub model test: the model times out, then replies on the retry. The claim is decided, with no wait in the test
+- [x] Stub model test: the stub never stops calling tools. The graph stops after 30 model calls, the line says `failed: TooManyModelCalls`, and the claim is back in the queue
+- [x] Stub model tests, as today: no decision sends the claim back to the queue, a second failure leaves it for a handler, and a claim beyond the cap gets the backend's refusal with no step
+- [x] Stub model test: when paying fails, the claim stays `in_progress` with its decision and no `error` step, and the line ends `not paid`
+- [x] Backend pytest: an approval within the limit is `in_progress` until paid, then `decided`; the same decision twice returns the claim with one decision recorded; a different one returns 409; the same payment twice returns the claim with one payment; `fail_claim` on a claim with a decision returns 409 and changes nothing; a payout over the limit without a sign-off is still refused with 403
+- [x] A test checks that every run of the claim graph passes `durability="sync"`
+- [x] pytest: without `DATABASE_URL`, every graph in the process shares one `InMemorySaver`
+- [x] `curl -s localhost:8000/api/instructions | grep -c pay_claim` prints 0
+- [x] e2e: in the test of the agent at work, an approval within the limit stays In progress until the test pays it, then shows Decided
+- [x] Live, on Supabase after `npm run seed`: `uv run -m agent CLM-1005` prints its line and the claim is paid. Supabase MCP shows `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and `checkpoint_migrations` in `undercover` and not in `public`, and rows in `undercover.checkpoints` for the claim's `thread_id`
+- [x] Live: after `npm run seed`, `uv run -m agent CLM-1003` prints a line ending `waiting for sign-off`, and Supabase MCP shows a write on the channel `__interrupt__` in `undercover.checkpoint_writes` for its thread
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 4: A sign-off picks the claim back up
 

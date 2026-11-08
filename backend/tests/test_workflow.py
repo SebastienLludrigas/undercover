@@ -107,18 +107,57 @@ def test_invalid_decisions(client, change):
     assert response.status_code == 422
 
 
-def test_approve_and_pay_within_the_limit(client):
+def test_an_approval_within_the_limit_is_in_progress_until_paid(client):
     start(client, "CLM-1001")
     claim = decide(client, "CLM-1001").json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert claim["decision"]["payout"] == 420.0
     paid = pay(client, "CLM-1001", 420.0)
     assert paid.status_code == 200
+    assert paid.json()["status"] == "decided"
     assert paid.json()["payment"]["amount"] == 420.0
     assert paid.json()["payment"]["signed_off_by"] is None
+
+
+def test_the_same_payment_twice_counts_as_done(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001")
+    first = pay(client, "CLM-1001", 420.0).json()
     again = pay(client, "CLM-1001", 420.0)
-    assert again.status_code == 409
-    assert again.json() == {"detail": "Claim CLM-1001 is already paid"}
+    assert again.status_code == 200
+    assert again.json() == first
+    other = pay(client, "CLM-1001", 400.0)
+    assert other.status_code == 409
+    assert other.json() == {"detail": "Claim CLM-1001 is already paid"}
+
+
+def test_the_same_decision_twice_counts_as_done(client):
+    start(client, "CLM-1001")
+    first = decide(client, "CLM-1001").json()
+    again = decide(client, "CLM-1001")
+    assert again.status_code == 200
+    assert again.json() == first
+
+
+def test_a_different_decision_is_refused(client):
+    start(client, "CLM-1001")
+    first = decide(client, "CLM-1001").json()
+    response = decide(client, "CLM-1001", "decline", 0)
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Claim CLM-1001 already has a decision: approve $420.00"
+    }
+    assert client.get("/api/claims/CLM-1001").json() == first
+
+
+def test_a_claim_with_a_decision_cannot_fail(client):
+    start(client, "CLM-1001")
+    first = decide(client, "CLM-1001").json()
+    response = client.post("/api/claims/CLM-1001/failure", json={"error": "e"})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Claim CLM-1001 has a decision"}
+    assert client.get("/api/claims/CLM-1001").json() == first
+    assert client.get("/api/claims/CLM-1001/steps").json() == []
 
 
 def test_pay_the_wrong_amount(client):
@@ -134,7 +173,7 @@ def test_pay_the_wrong_amount(client):
 
 def test_approve_exactly_the_limit(client):
     claim = held(client, payout=1000.0).json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert pay(client, "CLM-1010", 1000.0).status_code == 200
 
 
@@ -153,7 +192,9 @@ def test_sign_off_releases_the_payment(client):
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 1350.0
     assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
-    assert pay(client, "CLM-1010", 1350.0).status_code == 409
+    again = pay(client, "CLM-1010", 1350.0)
+    assert again.status_code == 200
+    assert again.json()["payment"] == claim["payment"]
 
 
 def test_sign_off_unknown_handler(client):

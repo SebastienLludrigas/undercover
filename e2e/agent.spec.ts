@@ -43,6 +43,8 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
   await expect(page.getByText("Approved for $900.00.")).toBeVisible();
 
   await request.post(`${api}/decision`, { data: decision(900) });
+  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.locator("h1").getByText("In progress")).toBeVisible();
   await request.post(`${api}/payment`, { data: { amount: 900 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();

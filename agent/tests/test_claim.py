@@ -1,18 +1,24 @@
 import itertools
 import json
 
+import httpx
 import httpx2
 import openai
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
+from sqlalchemy import update
 
-from agent import claim, harness
+from agent import api, claim, harness
 from agent.__main__ import main as cli
 from agent.tools import CLAIM_TOOLS
+from backend.db import engine
+from backend.tables import settings
 
-FINAL = "Approved for $420.00 under section 3. The delay was covered."
+NO_DECISION = "I could not decide this claim."
 TIMEOUT = openai.APITimeoutError(
     request=httpx2.Request("POST", harness.OPENROUTER_BASE_URL)
 )
@@ -42,10 +48,9 @@ def call(name, **args):
     )
 
 
-def decide(claim_id, decision, payout):
+def decide(decision, payout):
     return call(
         "record_decision",
-        claim_id=claim_id,
         decision=decision,
         payout=payout,
         section="3. Trip Delay",
@@ -54,7 +59,10 @@ def decide(claim_id, decision, payout):
 
 
 def stub(*replies, errors=0):
-    return StubModel(messages=iter([*replies, AIMessage(content=FINAL)]), errors=errors)
+    """A stub that gives the replies, then finishes without a decision."""
+    return StubModel(
+        messages=iter([*replies, AIMessage(content=NO_DECISION)]), errors=errors
+    )
 
 
 def line(description, amount, kind="expense", nights=0):
@@ -83,26 +91,29 @@ def work_out_payout():
     )
 
 
-def approve_and_pay():
-    return [
-        decide("CLM-1001", "approve", 420.0),
-        call("pay_claim", claim_id="CLM-1001", amount=420.0),
-    ]
-
-
 def names(steps, kind="tool_call"):
     return [json.loads(s["content"])["name"] for s in steps if s["kind"] == kind]
+
+
+def thread(client, claim_id) -> RunnableConfig:
+    """The claim graph's config for the claim's thread."""
+    thread_id = client.get(f"/api/claims/{claim_id}").json()["thread_id"]
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def set_limit(amount):
+    with engine().begin() as db:
+        db.execute(
+            update(settings)
+            .where(settings.c.key == "payout_approval_limit")
+            .values(value=amount)
+        )
 
 
 @pytest.fixture
 def run_id(client):
     client.post("/api/runs", json={"run_id": "run-1", "cap": 2})
     return "run-1"
-
-
-@pytest.fixture(autouse=True)
-def no_retry_delay(monkeypatch):
-    monkeypatch.setattr(harness, "RETRY_DELAY", 0)
 
 
 def test_tools_are_backend_operations(client):
@@ -120,9 +131,52 @@ def test_tools_are_backend_operations(client):
         "read_section",
         "calculate_payout",
         "record_decision",
-        "pay_claim",
     ]
     assert set(tool_names) <= operations
+
+
+def test_the_graph_follows_the_design():
+    drawn = harness.claim_graph().get_graph()
+    assert set(drawn.nodes) == {
+        "__start__",
+        "agent",
+        "tools",
+        "wait_for_sign_off",
+        "pay",
+        "__end__",
+    }
+    assert {(edge.source, edge.target) for edge in drawn.edges} == {
+        ("__start__", "agent"),
+        ("agent", "tools"),
+        ("agent", "__end__"),
+        ("tools", "agent"),
+        ("tools", "wait_for_sign_off"),
+        ("tools", "pay"),
+        ("tools", "__end__"),
+        ("wait_for_sign_off", "pay"),
+        ("pay", "__end__"),
+    }
+
+
+def test_every_graph_shares_one_in_memory_saver():
+    saver = harness.claim_graph().checkpointer
+    assert isinstance(saver, InMemorySaver)
+    harness.claim_graph.cache_clear()
+    assert harness.claim_graph().checkpointer is saver
+
+
+def test_every_run_saves_each_step_before_the_next(client, run_id, monkeypatch):
+    graph = harness.claim_graph()
+    runs = []
+    original = graph.stream
+
+    def spy(*args, **kwargs):
+        runs.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(graph, "stream", spy)
+    claim.work_claim("CLM-1001", run_id, stub(decide("approve", 420.0)))
+    assert [run["durability"] for run in runs] == ["sync"]
 
 
 def test_read_tools(client):
@@ -137,16 +191,6 @@ def test_read_tools(client):
     assert len(contents) == 14
     body = {"document": "policy_wording", "number": 3}
     assert json.loads(tools["read_section"].invoke(body))["title"] == "Trip Delay"
-
-
-def test_refusals_go_back_as_text(client, run_id):
-    model = stub(call("pay_claim", claim_id="CLM-1001", amount=420.0))
-    claim.work_claim("CLM-1001", run_id, model)
-    refusal = model.prompts[1][-1]
-    assert refusal.type == "tool"
-    assert "is not approved" in refusal.text
-    steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert names(steps, "tool_result") == ["pay_claim"]
 
 
 def test_system_prompt_is_the_claim_instructions(client, run_id):
@@ -165,60 +209,84 @@ def test_work_claim_within_the_limit(client, run_id):
         call("list_sections", document="policy_wording"),
         call("read_section", document="policy_wording", number=3),
         work_out_payout(),
-        *approve_and_pay(),
+        decide("approve", 420.0),
     )
     assert claim.work_claim("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
+    assert len(model.prompts) == 7
     found = client.get("/api/claims/CLM-1001").json()
     assert found["status"] == "decided"
     assert found["run_id"] == run_id
     assert found["payment"]["amount"] == 420.0
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == [*["tool_call", "tool_result"] * 8, "message"]
+    assert [s["kind"] for s in steps] == ["tool_call", "tool_result"] * 7
     assert names(steps) == [t.name for t in CLAIM_TOOLS]
     section = json.loads(json.loads(steps[9]["content"])["content"])
     assert (section["document"], section["title"]) == ("policy_wording", "Trip Delay")
     calculation = json.loads(json.loads(steps[11]["content"])["content"])
     assert calculation["payout"] == 420.0
-    assert steps[-1]["content"] == FINAL
 
 
-def test_work_claim_over_the_limit(client, run_id):
-    model = stub(
-        decide("CLM-1010", "approve", 1350.0),
-        call("pay_claim", claim_id="CLM-1010", amount=1350.0),
-    )
-    line = claim.work_claim("CLM-1010", run_id, model)
-    assert line == "CLM-1010  approve  $1,350.00  waiting for sign-off"
-    refusal = model.prompts[2][-1]
-    assert refusal.type == "tool"
-    assert "sign-off" in refusal.text
-    found = client.get("/api/claims/CLM-1010").json()
+def test_work_claim_over_the_limit_waits_for_a_sign_off(client, run_id):
+    model = stub(decide("approve", 3750.0))
+    line = claim.work_claim("CLM-1003", run_id, model)
+    assert line == "CLM-1003  approve  $3,750.00  waiting for sign-off"
+    assert len(model.prompts) == 1
+    found = client.get("/api/claims/CLM-1003").json()
     assert found["status"] == "waiting_for_sign_off"
     assert found["payment"] is None
+    state = harness.claim_graph().get_state(thread(client, "CLM-1003"))
+    assert state.next == ("wait_for_sign_off",)
+    assert [i.value for i in state.interrupts] == [
+        {"claim_id": "CLM-1003", "payout": 3750.0}
+    ]
+
+
+def test_the_graph_follows_the_backends_limit(client, run_id):
+    set_limit(5000.0)
+    line = claim.work_claim("CLM-1003", run_id, stub(decide("approve", 3750.0)))
+    assert line == "CLM-1003  approve  $3,750.00"
+    found = client.get("/api/claims/CLM-1003").json()
+    assert found["status"] == "decided"
+    assert found["payment"]["amount"] == 3750.0
 
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])
 def test_work_claim_decline_or_refer(client, run_id, decision):
-    model = stub(decide("CLM-1001", decision, 0))
-    line = claim.work_claim("CLM-1001", run_id, model)
+    line = claim.work_claim("CLM-1001", run_id, stub(decide(decision, 0)))
     assert line == f"CLM-1001  {decision}  $0.00"
     found = client.get("/api/claims/CLM-1001").json()
     assert found["status"] == "decided"
     assert found["payment"] is None
+    history = harness.claim_graph().get_state_history(thread(client, "CLM-1001"))
+    assert all("pay" not in snapshot.next for snapshot in history)
+
+
+def test_a_refused_decision_goes_back_to_the_model(client, run_id):
+    model = stub(decide("approve", 0), decide("approve", 420.0))
+    assert claim.work_claim("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
+    refusal = model.prompts[1][-1]
+    assert isinstance(refusal, ToolMessage)
+    assert refusal.status == "error"
+    assert "payout" in json.loads(refusal.text)["detail"][0]["msg"]
+    found = client.get("/api/claims/CLM-1001").json()
+    assert found["status"] == "decided"
+    assert found["payment"]["amount"] == 420.0
 
 
 def test_a_model_error_is_retried(client, run_id):
-    model = stub(*approve_and_pay(), errors=1)
+    model = stub(decide("approve", 420.0), errors=1)
     assert claim.work_claim("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
-    assert len(model.prompts) == 4
+    assert len(model.prompts) == 2
     assert client.get("/api/claims/CLM-1001").json()["status"] == "decided"
 
 
 def test_retries_that_run_out_put_the_claim_back(client, run_id):
-    line = claim.work_claim("CLM-1001", run_id, stub(errors=4))
-    assert line.endswith("back in the queue")
-    steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert steps[0]["content"].startswith("Model call failed after 4 attempts")
+    model = stub(errors=4)
+    line = claim.work_claim("CLM-1001", run_id, model)
+    assert line == (
+        "CLM-1001  failed: APITimeoutError: Request timed out.; back in the queue"
+    )
+    assert len(model.prompts) == 4
 
 
 def test_no_decision_puts_the_claim_back(client, run_id):
@@ -245,23 +313,31 @@ def test_a_second_failure_leaves_the_claim_for_a_handler(client, run_id):
     assert found["attempts"] == 2
 
 
-def test_the_recursion_limit_puts_the_claim_back(client, run_id):
-    looping = itertools.repeat(call("get_claim", claim_id="CLM-1001"))
-    line = claim.work_claim("CLM-1001", run_id, StubModel(messages=looping))
-    assert line.startswith("CLM-1001  failed: Recursion limit of 60 reached")
-    assert line.endswith("back in the queue")
-
-
-def test_a_failure_after_the_decision_keeps_it(client, run_id):
-    replies = itertools.chain(
-        [decide("CLM-1001", "approve", 420.0)],
-        itertools.repeat(call("get_claim", claim_id="CLM-1001")),
+def test_too_many_model_calls_put_the_claim_back(client, run_id):
+    looping = (call("get_claim", claim_id="CLM-1001") for _ in itertools.count())
+    model = StubModel(messages=looping)
+    line = claim.work_claim("CLM-1001", run_id, model)
+    assert line == (
+        "CLM-1001  failed: TooManyModelCalls: the claim agent made 30 model calls "
+        "without a decision; back in the queue"
     )
-    line = claim.work_claim("CLM-1001", run_id, StubModel(messages=replies))
+    assert len(model.prompts) == 30
+    assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting"
+
+
+def test_a_failed_payment_keeps_the_decision(client, run_id, monkeypatch):
+    def unreachable(claim_id, amount):
+        raise httpx.ConnectError("The backend is unreachable")
+
+    monkeypatch.setattr(api, "pay_claim", unreachable)
+    line = claim.work_claim("CLM-1001", run_id, stub(decide("approve", 420.0)))
     assert line == "CLM-1001  approve  $420.00  not paid"
     found = client.get("/api/claims/CLM-1001").json()
-    assert found["status"] == "decided"
+    assert found["status"] == "in_progress"
+    assert found["decision"]["payout"] == 420.0
     assert found["attempts"] == 0
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert "error" not in [s["kind"] for s in steps]
 
 
 def test_a_claim_beyond_the_cap_is_refused(client, run_id):
@@ -282,7 +358,7 @@ def test_message_with_tool_calls_records_both():
 
 
 def test_cli_works_one_claim_in_a_run_of_its_own(client, monkeypatch, capsys):
-    monkeypatch.setattr(harness, "model", lambda: stub(*approve_and_pay()))
+    monkeypatch.setattr(harness, "model", lambda: stub(decide("approve", 420.0)))
     cli(["CLM-1001"])
     assert capsys.readouterr().out == "CLM-1001  approve  $420.00\n"
     run = client.get("/api/runs/latest").json()
@@ -303,7 +379,7 @@ def test_model(monkeypatch):
 
 
 def test_a_claim_is_one_root_run_in_its_session(client, run_id, recorder):
-    claim.work_claim("CLM-1001", run_id, stub(*approve_and_pay()))
+    claim.work_claim("CLM-1001", run_id, stub(decide("approve", 420.0)))
     thread_id = client.get("/api/claims/CLM-1001").json()["thread_id"]
     assert recorder.roots == [f"CLM-1001-{thread_id}"]
 

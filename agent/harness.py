@@ -1,10 +1,12 @@
-"""The UnderCover Agent's harness: the model, the middleware, and the claim agent
-and queue agent built and run on them."""
+"""The UnderCover Agent's harness: the model, the claim graph and where it saves its
+progress, the queue agent's middleware, and running both agents."""
 
 import contextvars
 import os
 from collections.abc import Callable, Iterator
-from typing import Any
+from dataclasses import dataclass
+from functools import cache
+from typing import Annotated, Any, TypedDict
 
 import httpx
 from langchain.agents import create_agent
@@ -17,14 +19,29 @@ from langchain.agents.middleware import (
 )
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langfuse.langchain import CallbackHandler
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
-from langgraph.types import Command
+from langgraph.types import Command, RetryPolicy, interrupt
+from openai import OpenAIError
+from psycopg import Connection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from agent import api
@@ -35,8 +52,13 @@ DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 MODEL_TIMEOUT = 120
 MODEL_RETRIES = 3
 RETRY_DELAY = 1.0
-CLAIM_STEPS = 60
+MAX_MODEL_CALLS = 30
 STEPS_PER_CLAIM = 20
+SCHEMA = "undercover"
+
+MODEL_RETRY = RetryPolicy(
+    initial_interval=RETRY_DELAY, max_attempts=MODEL_RETRIES + 1, retry_on=OpenAIError
+)
 
 Agent = CompiledStateGraph[Any, Any, Any, Any]
 
@@ -44,7 +66,8 @@ Agent = CompiledStateGraph[Any, Any, Any, Any]
 def model() -> ChatOpenAI:
     """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default.
 
-    The client doesn't retry on its own: retries happen in the agent's middleware.
+    The client doesn't retry on its own: the claim graph and the queue agent's
+    middleware retry.
     """
     name = os.getenv("MODEL_NAME")
     return ChatOpenAI(
@@ -57,17 +80,130 @@ def model() -> ChatOpenAI:
     )
 
 
+class TooManyModelCalls(Exception):
+    """The claim agent reached its limit of model calls without a decision."""
+
+
+class ClaimState(TypedDict):
+    """What the claim graph keeps for one claim on its thread. `decision` and
+    `status` are the backend's record of them, the decision empty until there is
+    one, and `signed_off_by` is empty until a handler signs off."""
+
+    messages: Annotated[list[AnyMessage], add_messages]
+    claim_id: str
+    model_calls: int
+    decision: dict[str, Any]
+    status: str
+    signed_off_by: str
+
+
+@dataclass
+class ClaimContext:
+    """What the claim graph's nodes work with: the model and the claim
+    instructions."""
+
+    model: BaseChatModel
+    instructions: str
+
+
+def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Call the model with the claim tools, within the limit of model calls."""
+    if state["model_calls"] >= MAX_MODEL_CALLS:
+        raise TooManyModelCalls(
+            f"the claim agent made {MAX_MODEL_CALLS} model calls without a decision"
+        )
+    llm = runtime.context.model.bind_tools(CLAIM_TOOLS)
+    prompt = [SystemMessage(runtime.context.instructions), *state["messages"]]
+    return {"messages": [llm.invoke(prompt)], "model_calls": state["model_calls"] + 1}
+
+
+def refusal(error: httpx.HTTPStatusError) -> str:
+    """Give the backend's refusal back to the model as the tool's result."""
+    return error.response.text
+
+
+def wait_for_sign_off(state: ClaimState) -> dict[str, Any]:
+    """Wait for a handler to sign off a payout over the limit, and keep who did."""
+    payout = state["decision"]["payout"]
+    sign_off = interrupt({"claim_id": state["claim_id"], "payout": payout})
+    return {"signed_off_by": sign_off["signed_off_by"]}
+
+
+def pay(state: ClaimState) -> dict[str, Any]:
+    """Pay the approved payout, and keep the claim's status from the backend."""
+    claim = api.pay_claim(state["claim_id"], state["decision"]["payout"])
+    return {"status": claim["status"]}
+
+
+def after_agent(state: ClaimState) -> str:
+    """Run the tools the model asked for, or stop when it asked for none."""
+    last = state["messages"][-1]
+    return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
+
+
+def after_tools(state: ClaimState) -> str:
+    """Go back to the model until there is a decision; then wait for a sign-off,
+    pay an approval or stop."""
+    if state["status"] == "waiting_for_sign_off":
+        return "wait_for_sign_off"
+    if not state["decision"]:
+        return "agent"
+    return "pay" if state["decision"]["decision"] == "approve" else END
+
+
+@cache
+def checkpointer() -> BaseCheckpointSaver[Any]:
+    """Return where the claim graph saves its progress, set up once per process:
+    Postgres in the undercover schema with DATABASE_URL, and memory without it."""
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        return InMemorySaver()
+    pool = ConnectionPool[Connection[DictRow]](
+        url,
+        min_size=1,
+        max_size=4,
+        open=True,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+            "options": f"-c search_path={SCHEMA}",
+        },
+    )
+    saver = PostgresSaver(pool)
+    saver.setup()
+    return saver
+
+
+@cache
+def claim_graph() -> Agent:
+    """Build the claim graph once per process, on the shared checkpointer."""
+    builder = StateGraph(ClaimState, context_schema=ClaimContext)
+    builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
+    builder.add_node("tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal))
+    builder.add_node("wait_for_sign_off", wait_for_sign_off)
+    builder.add_node("pay", pay)
+    builder.add_edge(START, "agent")
+    builder.add_conditional_edges("agent", after_agent, ["tools", END])
+    builder.add_conditional_edges(
+        "tools", after_tools, ["agent", "wait_for_sign_off", "pay", END]
+    )
+    builder.add_edge("wait_for_sign_off", "pay")
+    builder.add_edge("pay", END)
+    return builder.compile(checkpointer=checkpointer())
+
+
 def retry() -> ModelRetryMiddleware[Any, Any]:
-    """Retry a failed model call with backoff; when the retries run out, the
-    error becomes the model's reply. Either agent can use it."""
+    """Retry the queue agent's failed model call with backoff; when the retries run
+    out, the error becomes the model's reply."""
     return ModelRetryMiddleware(
         max_retries=MODEL_RETRIES, initial_delay=RETRY_DELAY, on_failure="continue"
     )
 
 
 class RefusalsAsResults(AgentMiddleware[AgentState[Any], Any]):
-    """Give the backend's refusal of a tool's request back to the model as the
-    tool's result, so it can read why and carry on. Either agent can use it."""
+    """Give the backend's refusal of the queue agent's request back to the model as
+    the tool's result, so it can read why and carry on."""
 
     def wrap_tool_call(
         self,
@@ -76,9 +212,9 @@ class RefusalsAsResults(AgentMiddleware[AgentState[Any], Any]):
     ) -> ToolMessage | Command[Any]:
         try:
             return handler(request)
-        except httpx.HTTPStatusError as refusal:
+        except httpx.HTTPStatusError as error:
             return ToolMessage(
-                refusal.response.text,
+                refusal(error),
                 tool_call_id=request.tool_call["id"],
                 name=request.tool_call["name"],
             )
@@ -119,41 +255,40 @@ def in_own_trace[T](work: Callable[[], T]) -> T:
     return contextvars.Context().run(work)
 
 
-def stream(
-    agent: Agent,
-    task: str,
-    config: RunnableConfig,
-    context: RunContext | None = None,
-) -> Iterator[AnyMessage]:
-    """Run an agent on a task, yielding each new message as it comes."""
-    for update in agent.stream(
-        {"messages": [HumanMessage(task)]},
-        config=config,
-        context=context,
-        stream_mode="updates",
-    ):
-        for node in update.values():
-            yield from (node or {}).get("messages", [])
+def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
+    """Yield each new message from a graph's stream of updates. A node writes a
+    dict, or a list of them when a tool returns a Command, and an interrupt writes
+    no messages."""
+    for update in updates:
+        for node, written in update.items():
+            if node == "__interrupt__":
+                continue
+            for write in written if isinstance(written, list) else [written]:
+                yield from (write or {}).get("messages", [])
 
 
 def run_claim_agent(
     llm: BaseChatModel, claim_id: str, thread_id: str
 ) -> Iterator[AnyMessage]:
-    """Run a new claim agent on one claim, on its own thread."""
-    agent = create_agent(
-        llm,
-        tools=CLAIM_TOOLS,
-        system_prompt=api.get_instructions()["claim"],
-        middleware=[retry(), RefusalsAsResults()],
-        checkpointer=InMemorySaver(),
-    )
+    """Run the claim graph on a claim from the start, on the claim's thread."""
+    start = {
+        "messages": [HumanMessage(f"Decide claim {claim_id}.")],
+        "claim_id": claim_id,
+        "model_calls": 0,
+        "decision": {},
+        "status": "in_progress",
+        "signed_off_by": "",
+    }
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
-        "recursion_limit": CLAIM_STEPS,
         "callbacks": tracing(),
         "metadata": {"langfuse_session_id": session(claim_id, thread_id)},
     }
-    return stream(agent, f"Decide claim {claim_id}.", config)
+    context = ClaimContext(llm, api.get_instructions()["claim"])
+    updates = claim_graph().stream(
+        start, config, context=context, stream_mode="updates", durability="sync"
+    )
+    return messages(updates)
 
 
 def run_queue_agent(
@@ -169,4 +304,10 @@ def run_queue_agent(
     )
     task = f"Work the waiting claims in the queue, at most {cap} claims."
     config: RunnableConfig = {"recursion_limit": STEPS_PER_CLAIM * (cap + 1)}
-    return stream(agent, task, config, context)
+    updates = agent.stream(
+        {"messages": [HumanMessage(task)]},
+        config,
+        context=context,
+        stream_mode="updates",
+    )
+    return messages(updates)

@@ -1,8 +1,9 @@
 """The UnderCover Agent's tools: the claim agent's and the queue agent's.
 
 Each tool is named after the backend operation it calls and returns the backend's
-JSON as text, apart from `work_claim`, which hands a claim to a new claim agent.
-The queue agent's tools work within the run in their RunContext.
+JSON as text. `record_decision` also puts the decision and the claim's status in
+the claim graph's state, and `work_claim` hands a claim to a new claim agent. The
+queue agent's tools work within the run in their RunContext.
 """
 
 import json
@@ -11,6 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from langchain.tools import ToolRuntime, tool
+from langchain_core.messages import ToolMessage
+from langgraph.types import Command
 
 from agent import api
 from agent.api import Benefit, Document, Line, Todo
@@ -82,28 +85,31 @@ def calculate_payout(
 
 @tool
 def record_decision(
-    claim_id: str,
     decision: Literal["approve", "decline", "refer"],
     payout: float,
     section: str,
     reason: str,
-) -> str:
-    """Record the decision on a claim: the payout (0 unless approved), the section
-    of the policy wording it rests on, and a reason of two or three sentences."""
+    runtime: ToolRuntime[Any, Any],
+) -> Command[Any]:
+    """Record the decision on the claim you are working: the payout (0 unless
+    approved), the section of the policy wording it rests on, and a reason of two
+    or three sentences."""
     body = {
         "decision": decision,
         "payout": payout,
         "section": section,
         "reason": reason,
     }
-    return text(api.record_decision(claim_id, body))
-
-
-@tool
-def pay_claim(claim_id: str, amount: float) -> str:
-    """Pay the approved payout on a claim. A payout over the limit waits for a
-    handler's sign-off, and the backend refuses it until then."""
-    return text(api.pay_claim(claim_id, amount))
+    claim = api.record_decision(runtime.state["claim_id"], body)
+    reply = ToolMessage(
+        text(claim), tool_call_id=runtime.tool_call_id, name="record_decision"
+    )
+    update = {
+        "decision": claim["decision"],
+        "status": claim["status"],
+        "messages": [reply],
+    }
+    return Command(update=update)
 
 
 @tool
@@ -134,7 +140,6 @@ CLAIM_TOOLS = [
     read_section,
     calculate_payout,
     record_decision,
-    pay_claim,
 ]
 
 QUEUE_TOOLS = [list_claims, update_todos, work_claim]

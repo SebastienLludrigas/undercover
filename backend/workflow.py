@@ -77,6 +77,8 @@ def fail_claim(claim_id: str, body: Failure, db: DB) -> dict[str, Any]:
     with db.begin():
         claim = find_claim(db, claim_id)
         require_status(claim, "in_progress")
+        if claim["decision"]:
+            raise HTTPException(409, f"Claim {claim_id} has a decision")
         attempts = claim["attempts"] + 1
         status = "left_for_handler" if attempts >= MAX_ATTEMPTS else "waiting"
         add_step(db, claim_id, "error", body.error)
@@ -100,31 +102,53 @@ def list_steps(claim_id: str, db: DB) -> list[dict[str, Any]]:
     return all_rows(db, query)
 
 
+def decide(db: Connection, claim: dict[str, Any], body: Decision) -> None:
+    """Record a decision on a claim in progress. An approval stays in progress until
+    it is paid, held for a sign-off when its payout is over the limit."""
+    require_status(claim, "in_progress")
+    claim_id = claim["claim_id"]
+    db.execute(
+        insert(decisions).values(
+            claim_id=claim_id, **body.model_dump(), decided_at=now()
+        )
+    )
+    if body.decision != "approve":
+        change_claim(db, claim_id, status="decided")
+    elif body.payout > setting(db, "payout_approval_limit"):
+        change_claim(db, claim_id, status="waiting_for_sign_off")
+
+
+def require_same_decision(claim: dict[str, Any], body: Decision) -> None:
+    """Raise a 409 unless the claim's decision is this one, so a repeat counts as
+    done."""
+    decision = claim["decision"]
+    recorded = (decision["decision"], round(decision["payout"], 2))
+    if recorded != (body.decision, round(body.payout, 2)):
+        raise HTTPException(
+            409,
+            f"Claim {claim['claim_id']} already has a decision: "
+            f"{decision['decision']} {money(decision['payout'])}",
+        )
+
+
 @router.post("/decision", operation_id="record_decision")
 def record_decision(claim_id: str, body: Decision, db: DB) -> dict[str, Any]:
-    """Record the decision on a claim in progress; a payout over the limit is held."""
+    """Record the decision on a claim in progress; a repeat of it counts as done."""
     with db.begin():
-        require_status(find_claim(db, claim_id), "in_progress")
-        held = body.decision == "approve" and body.payout > setting(
-            db, "payout_approval_limit"
-        )
-        db.execute(
-            insert(decisions).values(
-                claim_id=claim_id, **body.model_dump(), decided_at=now()
-            )
-        )
-        change_claim(db, claim_id, status="waiting_for_sign_off" if held else "decided")
+        claim = find_claim(db, claim_id)
+        if claim["decision"] is None:
+            decide(db, claim, body)
+        else:
+            require_same_decision(claim, body)
     return find_claim(db, claim_id)
 
 
 def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> None:
-    """Raise unless the claim is approved, unpaid, within the limit and the amount
-    is its payout."""
+    """Raise unless the claim is approved, within the limit and the amount is its
+    payout."""
     claim_id, decision = claim["claim_id"], claim["decision"]
     if decision is None or decision["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} is not approved")
-    if claim["payment"]:
-        raise HTTPException(409, f"Claim {claim_id} is already paid")
     limit = setting(db, "payout_approval_limit")
     if decision["payout"] > limit:
         raise HTTPException(
@@ -142,12 +166,16 @@ def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
     """Pay the approved payout on a claim; a payout over the limit needs a sign-off."""
     with db.begin():
         claim = find_claim(db, claim_id)
-        require_payable(db, claim, body.amount)
-        db.execute(
-            insert(payments).values(
-                claim_id=claim_id, amount=claim["decision"]["payout"], paid_at=now()
+        if claim["payment"] is None:
+            require_payable(db, claim, body.amount)
+            db.execute(
+                insert(payments).values(
+                    claim_id=claim_id, amount=claim["decision"]["payout"], paid_at=now()
+                )
             )
-        )
+            change_claim(db, claim_id, status="decided")
+        elif round(claim["payment"]["amount"], 2) != round(body.amount, 2):
+            raise HTTPException(409, f"Claim {claim_id} is already paid")
     return find_claim(db, claim_id)
 
 

@@ -1,5 +1,6 @@
-"""Working one claim: a new claim agent decides it from a clean start, every step
-is recorded on the claim, and the work is reported back in a line."""
+"""Working one claim: the claim graph decides it from a clean start on a new
+thread, every step is recorded on the claim, and the work is reported back in a
+line."""
 
 import json
 import uuid
@@ -9,7 +10,6 @@ from typing import Any
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
-from langgraph.errors import GraphRecursionError
 from openai import OpenAIError
 
 from agent import api, harness
@@ -56,8 +56,9 @@ def record(claim_id: str, messages: Iterator[AnyMessage]) -> None:
 
 
 def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> str:
-    """Work one claim of a run with a new claim agent on a new thread, and report
-    back in a line built from the backend's record of the claim."""
+    """Work one claim of a run with the claim graph on a new thread, and report back
+    in a line built from the backend's record of the claim. A claim left without a
+    decision is failed; a claim with one never is."""
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
@@ -71,7 +72,7 @@ def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> 
                 claim_id, harness.run_claim_agent(model, claim_id, thread_id)
             )
         )
-    except (httpx.HTTPError, OpenAIError, GraphRecursionError) as raised:
-        error = str(raised).splitlines()[0]
+    except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
+        error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
     claim = api.get_claim(claim_id)
-    return fail(claim_id, error) if claim["status"] == "in_progress" else outcome(claim)
+    return outcome(claim) if claim["decision"] else fail(claim_id, error)

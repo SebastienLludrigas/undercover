@@ -17,7 +17,7 @@ from pydantic import Field
 from sqlalchemy import update
 
 import agent.__main__ as cli
-from agent import harness, queue
+from agent import api, harness, queue
 from agent.tools import QUEUE_TOOLS
 from backend.db import engine
 from backend.tables import claims
@@ -57,7 +57,6 @@ class ClaimStub(GenericFakeChatModel):
         return reply(
             call(
                 "record_decision",
-                claim_id=claim_id,
                 decision=decision,
                 payout=payout,
                 section="10. How we work out your payment",
@@ -213,7 +212,7 @@ def test_the_whole_queue(client, monkeypatch, capsys):
     )
     cli.main([])
     assert capsys.readouterr().out.splitlines() == [
-        "CLM-1001  approve  $420.00  not paid",
+        "CLM-1001  approve  $420.00",
         "CLM-1002  refer  $0.00",
         "CLM-1010  approve  $1,350.00  waiting for sign-off",
         SUMMARY,
@@ -242,7 +241,7 @@ def test_the_cap(client, monkeypatch, capsys):
     cli.main(["--cap", "2"])
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == [
-        "CLM-1001  approve  $420.00  not paid",
+        "CLM-1001  approve  $420.00",
         "CLM-1002  refer  $0.00",
     ]
     assert re.fullmatch(r"CLM-1003  Run \S+ has reached its cap of 2 claims", lines[2])
@@ -256,7 +255,7 @@ def test_a_failed_claim_does_not_stop_the_run(client):
     only_waiting("CLM-1001", "CLM-1002", "CLM-1003")
     lines, _ = work(client, 3, claim_model=claim_stub(failures={"CLM-1002": 1}))
     assert lines[:3] == [
-        "CLM-1001  approve  $420.00  not paid",
+        "CLM-1001  approve  $420.00",
         "CLM-1002  failed: the agent finished without a decision; back in the queue",
         "CLM-1003  refer  $0.00",
     ]
@@ -296,7 +295,7 @@ def test_the_check_for_missed_claims(client):
     only_waiting("CLM-1001", "CLM-1002")
     lines, model = work(client, 2, queue_stub(stop_after=1))
     assert lines == [
-        "CLM-1001  approve  $420.00  not paid",
+        "CLM-1001  approve  $420.00",
         "CLM-1002  refer  $0.00",
         SUMMARY,
     ]
@@ -341,3 +340,19 @@ def test_each_claim_is_a_root_run_in_its_own_session(client, recorder):
         for claim_id in ["CLM-1001", "CLM-1010"]
     ]
     assert sorted(recorder.roots) == sessions
+
+
+def test_a_refusal_goes_back_to_the_queue_agent(client, monkeypatch):
+    def refused(run_id, todos):
+        return api.request("PUT", "/runs/run-9/todos", {"todos": todos})
+
+    monkeypatch.setattr(api, "update_todos", refused)
+    only_waiting("CLM-1001")
+    _, model = work(client, 1)
+    results = {
+        message.text
+        for prompt in model.prompts
+        for message in prompt
+        if isinstance(message, ToolMessage) and message.name == "update_todos"
+    }
+    assert results == {'{"detail":"Run run-9 not found"}'}

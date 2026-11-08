@@ -27,6 +27,15 @@ def no_database_url(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_retry_delay(monkeypatch):
+    """Retry the model at once, and build the claim graph with that policy."""
+    monkeypatch.setattr(harness, "RETRY_DELAY", 0)
+    instant = harness.MODEL_RETRY._replace(initial_interval=0, jitter=False)
+    monkeypatch.setattr(harness, "MODEL_RETRY", instant)
+    harness.claim_graph.cache_clear()
+
+
 @pytest.fixture
 def recorder(monkeypatch):
     """Trace the claim agents' runs with a Recorder."""
