@@ -284,17 +284,17 @@ Complete `carry_on` for a claim stopped partway, and add `queue.catch_up()` at t
 
 Run the capped queue on Supabase with the dashboard open, then bring the product's documents up to date.
 
-- [ ] Live, on Supabase after `npm run seed`: `uv run -m agent --cap 5` works five claims, printing five lines and a summary
-- [ ] Live, in the browser: a claim over the limit waits for a sign-off. Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time
-- [ ] Live: during the run and the sign-off, Supabase MCP, checked several times, never shows more than 12 connections in `pg_stat_activity` whose user is `postgres`
-- [ ] Live: through Langfuse's API, the held claim's session has traces from before and after the sign-off
-- [ ] Live: afterwards the queue shows 20 Waiting and none In progress
-- [ ] `docs/SPEC.md`'s section on running the queue describes the pause for a sign-off, picking the claim back up after it, carrying on after a stop without a new attempt, and nothing decided or paid twice. Its Rules are unchanged
-- [ ] `docs/TECH_STACK.md` describes the backend on SQLAlchemy Core with Supabase and SQLite in the tests, the claim graph with the Postgres checkpointer and `durability="sync"`, the payout tool, Langfuse, and the agent's service with `UNDERCOVER_AGENT`
-- [ ] `docs/PROCESS.md` says `npm run dev` starts the backend, the agent's service and the dashboard with `.env`, `npm run seed` reseeds Supabase, and the tests need no network
-- [ ] `docs/CODE_STANDARDS.md` says the agent has four parts, the service being the fourth, that the claim graph's nodes take the place of the middleware in `harness.py`, and that the backend reaches the agent's service only through `backend/agent_service.py`
-- [ ] `docs/STATUS.md` describes what's built, how to seed, run and sign off, and the live run's results
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] Live, on Supabase after `npm run seed`: `uv run -m agent --cap 5` works five claims, printing five lines and a summary
+- [x] Live, in the browser: a claim over the limit waits for a sign-off. Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time
+- [x] Live: during the run and the sign-off, Supabase MCP, checked several times, never shows more than 12 connections in `pg_stat_activity` whose user is `postgres`
+- [x] Live: through Langfuse's API, the held claim's session has traces from before and after the sign-off
+- [x] Live: afterwards the queue shows 20 Waiting and none In progress
+- [x] `docs/SPEC.md`'s section on running the queue describes the pause for a sign-off, picking the claim back up after it, carrying on after a stop without a new attempt, and nothing decided or paid twice. Its Rules are unchanged
+- [x] `docs/TECH_STACK.md` describes the backend on SQLAlchemy Core with Supabase and SQLite in the tests, the claim graph with the Postgres checkpointer and `durability="sync"`, the payout tool, Langfuse, and the agent's service with `UNDERCOVER_AGENT`
+- [x] `docs/PROCESS.md` says `npm run dev` starts the backend, the agent's service and the dashboard with `.env`, `npm run seed` reseeds Supabase, and the tests need no network
+- [x] `docs/CODE_STANDARDS.md` says the agent has four parts, the service being the fourth, that the claim graph's nodes take the place of the middleware in `harness.py`, and that the backend reaches the agent's service only through `backend/agent_service.py`
+- [x] `docs/STATUS.md` describes what's built, how to seed, run and sign off, and the live run's results
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Not in this plan
 

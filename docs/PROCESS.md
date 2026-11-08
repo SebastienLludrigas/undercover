@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend and the dashboard.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, the first two with `.env`. `npm run seed` reseeds the database they use: Supabase when `DATABASE_URL` is set in `.env`, and `undercover.db` otherwise.
 
 `npm run check` runs every check:
 
@@ -44,7 +44,7 @@ The review is part of the change: fix what it finds before you commit.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model; use a stub model.
+- Add tests with each change. Tests never call a model or reach the network: use a stub model, and run the backend and the agent's service in the test process. They never read `.env`, and always run on SQLite.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` and the review before you hand work over.
 - Never use `git commit --no-verify`.

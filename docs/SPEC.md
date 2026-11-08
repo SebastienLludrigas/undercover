@@ -23,7 +23,10 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - One run works the whole queue. We start the agent once and it works every waiting claim, in the order it chooses, then finishes with a short summary for the handlers. A run can be capped at a number of claims, with the rest left waiting, and the agent can also work one named claim.
 - The agent plans each run as a to-do list and keeps it up to date, with each item to do, in progress, done or left for a handler.
 - The agent hands each claim to a helper that works that one claim from a clean start and reports back in a line: the decision and payout, or what went wrong. Every step on a claim is recorded on that claim.
-- One bad claim never stops the run or leaves a claim stuck in progress. A claim that fails before it is decided goes back in the queue to be tried again, and a claim that fails twice is left for a handler. No claim is decided or paid twice. Before it finishes, the agent checks that it has not missed a waiting claim within its cap.
+- One bad claim never stops the run or leaves a claim stuck in progress. A claim that fails before it is decided goes back in the queue to be tried again, and a claim that fails twice is left for a handler. Before it finishes, the agent checks that it has not missed a waiting claim within its cap.
+- The agent pays the approvals itself. An approval over the limit pauses for a handler's sign-off, with the agent's work on it kept. Once a handler signs off on the dashboard, the agent picks the claim back up where it paused and pays it, with the handler's name and the time on the payment.
+- When the agent is stopped partway, by a crash or a restart, nothing is lost. The next time it runs, it first closes the run that stopped, then carries on each claim left in progress from where it stopped, including a claim signed off while it was away. This is not a new attempt, and it doesn't count against the new run's cap.
+- No claim is decided or paid twice, even when the agent is stopped just after deciding or paying it.
 
 ## What the team needs to see
 
