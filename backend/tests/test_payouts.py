@@ -1,8 +1,10 @@
 import json
 
 import pytest
+from sqlalchemy import update
 
-from backend.db import connect, db_path
+from backend.db import engine
+from backend.tables import settings
 
 
 def lines(*rows):
@@ -46,13 +48,12 @@ def test_calculate_payout(client):
 
 
 def test_needs_sign_off_follows_the_setting(client):
-    db = connect(db_path())
-    with db:
+    with engine().begin() as db:
         db.execute(
-            "UPDATE settings SET value = ? WHERE key = 'payout_approval_limit'",
-            (json.dumps(100.0),),
+            update(settings)
+            .where(settings.c.key == "payout_approval_limit")
+            .values(value=100.0)
         )
-    db.close()
     assert calculate(client).json()["needs_sign_off"]
 
 

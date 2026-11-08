@@ -1,6 +1,8 @@
 import pytest
+from sqlalchemy import update
 
-from backend.db import connect, db_path
+from backend.db import engine
+from backend.tables import handlers
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -167,12 +169,12 @@ def test_sign_off_needs_a_held_claim(client):
 
 
 def test_sign_off_needs_a_handler_who_can_approve(client):
-    db = connect(db_path())
-    with db:
+    with engine().begin() as db:
         db.execute(
-            "UPDATE handlers SET can_approve_over_limit = 0 WHERE handler_id = 'HND-03'"
+            update(handlers)
+            .where(handlers.c.handler_id == "HND-03")
+            .values(can_approve_over_limit=False)
         )
-    db.close()
     held(client)
     response = sign_off(client, "CLM-1010", "HND-03")
     assert response.status_code == 403

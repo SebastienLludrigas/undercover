@@ -14,11 +14,13 @@ from langchain_core.messages import (
 )
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
+from sqlalchemy import update
 
 import agent.__main__ as cli
 from agent import harness, queue
 from agent.tools import QUEUE_TOOLS
-from backend.db import connect, db_path
+from backend.db import engine
+from backend.tables import claims
 
 SUMMARY = "Every claim in the run is worked."
 DECISIONS = {"CLM-1001": ("approve", 420.0), "CLM-1010": ("approve", 1350.0)}
@@ -149,14 +151,13 @@ def queue_stub(**fields):
 
 def only_waiting(*claim_ids):
     """Leave only the given claims waiting."""
-    db = connect(db_path())
-    with db:
-        db.execute("UPDATE claims SET status = 'decided'")
-        for claim_id in claim_ids:
-            db.execute(
-                "UPDATE claims SET status = 'waiting' WHERE claim_id = ?", (claim_id,)
-            )
-    db.close()
+    with engine().begin() as db:
+        db.execute(update(claims).values(status="decided"))
+        db.execute(
+            update(claims)
+            .where(claims.c.claim_id.in_(claim_ids))
+            .values(status="waiting")
+        )
 
 
 def open_run(client, cap):

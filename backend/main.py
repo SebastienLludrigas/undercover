@@ -4,17 +4,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import inspect
 
 from backend import claims, documents, payouts, runs, workflow
-from backend.db import db_path
+from backend.db import engine
 from backend.seed import seed
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Seed the database on startup when its file is missing."""
-    if not db_path().exists():
-        seed(db_path())
+    """Seed the database on startup when it has no claims table yet."""
+    if not inspect(engine()).has_table("claims"):
+        seed(engine())
     yield
 
 

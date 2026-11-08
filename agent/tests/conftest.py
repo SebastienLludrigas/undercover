@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
 from agent import api, harness
+from backend.db import engine
 from backend.main import app
 from backend.seed import seed
 
@@ -18,6 +19,12 @@ class Recorder(BaseCallbackHandler):
     def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None, **kw):
         if parent_run_id is None:
             self.roots.append(kw["metadata"]["langfuse_session_id"])
+
+
+@pytest.fixture(autouse=True)
+def no_database_url(monkeypatch):
+    """Keep the tests on SQLite, whatever DATABASE_URL the shell has."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 @pytest.fixture
@@ -52,9 +59,8 @@ class BackendTransport(httpx.BaseTransport):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """Point the agent at the backend on a freshly seeded temporary database."""
-    path = tmp_path / "undercover.db"
-    monkeypatch.setenv("UNDERCOVER_DB", str(path))
-    seed(path)
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
+    seed(engine())
     monkeypatch.setattr(
         api,
         "client",

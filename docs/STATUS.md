@@ -2,13 +2,14 @@
 
 The claims pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built: all six phases of each are done. After a code review, the agent was reorganized into an API module, its tools, its harness and its workflow, and its instructions were rewritten as goals rather than scripts (`docs/CODE_STANDARDS.md`, rules 7 to 11).
 
-Durable state, from `docs/PLAN_DURABLE.md`, is under way: Phase 1 is done.
+Durable state, from `docs/PLAN_DURABLE.md`, is under way: Phases 1 and 2 are done.
 
 - The payout rules from `labs/week2day1_payout.py` are in `backend/payout_rules.py`, with the plans and the approval limit from the settings (seeding stores `plans.json`). `calculate_payout` (`POST /api/policies/{policy_id}/payout`) works out a payout and records nothing, and the claim agent has a `calculate_payout` tool
 - Each claim agent run is traced in Langfuse when `LANGFUSE_PUBLIC_KEY` is set, in a session named `<claim id>-<thread id>`. It runs in a fresh context so it is a root run even inside the queue agent's tool. Langfuse is read back through its v2 observations API, filtered by `session_id`
-- `.env` is read only by `uv run -m agent`, so the tests never see its keys
+- `.env` is read only by `uv run -m agent`, `npm run dev` and `npm run seed`, so the tests never see its keys. The tests also remove `DATABASE_URL`, so they always run on SQLite
+- The backend is on SQLAlchemy Core, with its tables in `backend/tables.py`: on Supabase, in the `undercover` schema with a pool of at most 4 connections, when `DATABASE_URL` is set, and on SQLite otherwise. Each write operation is one transaction, and `start_claim` locks its run's row, so the cap holds on Postgres. Runs are ordered by `run_no`
 
-- `backend/`: FastAPI on SQLite, seeded from `data/` (never `data/evals/`), with the policy wording and the claims manual.
+- `backend/`: FastAPI on Supabase or SQLite, seeded from `data/` (never `data/evals/`), with the policy wording and the claims manual.
   - Read operations: `list_claims`, `get_claim`, `get_policy`, `get_claim_history`, `list_handlers`, `get_instructions` (for running the queue and for working a claim), and `list_sections` and `read_section` for each document's `## ` sections. A section read names its document
   - Runs: `start_run`, `get_latest_run`, `get_run`, `update_todos` and `finish_run`. A run has a cap, a to-do list, a summary and `remaining`, the claims it should still work
   - Workflow: `start_claim` (within the run's cap), `fail_claim`, `record_step`, `list_steps`, `record_decision`, `pay_claim` and `sign_off_claim`. A claim that fails goes back to `waiting`, and to `left_for_handler` on its second failure. A payout over the limit in `company.json` is held: `pay_claim` refuses it until a handler signs off, and the sign-off releases the payment
@@ -31,8 +32,8 @@ On 2026-10-29, after the code review, on a fresh database, `uv run -m agent --ca
 
 ## Running it
 
-- `npm run dev` starts the backend on port 8000 and the dashboard on http://localhost:5173
-- The database is `undercover.db` at the root, or the file in `UNDERCOVER_DB`. The backend creates it on startup when it is missing
-- `uv run -m backend.seed` rebuilds the database from `data/`, which resets the queue
+- `npm run dev` starts the backend on port 8000, with `.env`, and the dashboard on http://localhost:5173
+- The database is Supabase's `undercover` schema when `DATABASE_URL` is set, and otherwise `undercover.db` at the root, or the file in `UNDERCOVER_DB`. The backend seeds it on startup when it has no `claims` table
+- `npm run seed` rebuilds the database `npm run dev` uses from `data/`, which resets the queue. `uv run -m backend.seed`, without `.env`, rebuilds the SQLite file
 - `uv run -m agent --cap 5` runs the queue agent on at most five waiting claims, and `uv run -m agent` on every waiting claim. It prints each claim's line as it comes back, then the summary. `uv run -m agent CLM-1001` works one claim in a run of its own. All need the backend running and `OPENROUTER_API_KEY` in `.env`
 - `npm run check` runs every check; `npm run e2e` works while `npm run dev` is running

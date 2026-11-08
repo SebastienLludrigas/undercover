@@ -1,5 +1,7 @@
 import pytest
 
+from backend import runs
+
 TODOS = [
     {"content": "Work CLM-1002", "status": "in_progress"},
     {"content": "Work CLM-1001", "status": "to_do"},
@@ -41,7 +43,8 @@ def test_start_run(client):
     assert run["remaining"] == ["CLM-1001", "CLM-1002"]
 
 
-def test_latest_run_is_the_last_opened(client):
+def test_latest_run_is_the_last_opened_in_the_same_second(client, monkeypatch):
+    monkeypatch.setattr(runs, "now", lambda: "2026-11-08T10:00:00+00:00")
     open_run(client, "run-1")
     open_run(client, "run-2")
     assert client.get("/api/runs/latest").json()["run_id"] == "run-2"

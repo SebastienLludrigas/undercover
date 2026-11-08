@@ -207,17 +207,17 @@ Seed `plans.json`, add the payout rules and `calculate_payout` to the backend, a
 
 Move the backend to SQLAlchemy Core, on Supabase when `DATABASE_URL` is set and on SQLite otherwise. Add `npm run seed`, and have `npm run dev` pass `.env` to the backend.
 
-- [ ] Every existing pytest test passes on SQLite, and `grep -rn "sqlite3\|rowid" backend agent` finds nothing
-- [ ] `DATABASE_URL=postgresql://nobody:x@127.0.0.1:1/none uv run pytest -q` passes: the tests remove it and never connect
-- [ ] pytest: two runs opened in the same second; `get_latest_run` returns the second
-- [ ] `uv run -m backend.seed` still prints `Seeded 25 claims, 50 policies, 49 customers and 3 handlers into undercover.db`
-- [ ] `npm run seed` prints the same counts into the `undercover` schema, and running it a second time works too
-- [ ] Supabase MCP: `list_tables` shows `claims`, `customers`, `decisions`, `handlers`, `payments`, `policies`, `runs`, `settings` and `steps` in `undercover`, none of them in `public`, and `select count(*) from undercover.claims` returns 25
-- [ ] With `undercover.db` deleted, `npm run dev` doesn't create it, and `curl -s localhost:8000/api/claims` returns 25 waiting claims
-- [ ] Walked through with curl on Supabase: `start_run` with a cap of 1, `start_claim` on `CLM-1001`, `record_step`, `record_decision` and `pay_claim` give the same responses as on SQLite, and `start_claim` on `CLM-1002` returns 409 for the cap
-- [ ] `npm run e2e` passes while `npm run dev` runs, and Supabase MCP shows the same claims in `undercover.claims` before and after
-- [ ] Supabase MCP, while `npm run dev` runs, the queue page is open and no agent is running: `select count(*) from pg_stat_activity where usename = 'postgres'` is at most 5, the backend's 4 and `pg_net`'s 1
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] Every existing pytest test passes on SQLite, and `grep -rn "sqlite3\|rowid" backend agent` finds nothing
+- [x] `DATABASE_URL=postgresql://nobody:x@127.0.0.1:1/none uv run pytest -q` passes: the tests remove it and never connect
+- [x] pytest: two runs opened in the same second; `get_latest_run` returns the second
+- [x] `uv run -m backend.seed` still prints `Seeded 25 claims, 50 policies, 49 customers and 3 handlers into undercover.db`
+- [x] `npm run seed` prints the same counts into the `undercover` schema, and running it a second time works too
+- [x] Supabase MCP: `list_tables` shows `claims`, `customers`, `decisions`, `handlers`, `payments`, `policies`, `runs`, `settings` and `steps` in `undercover`, none of them in `public`, and `select count(*) from undercover.claims` returns 25
+- [x] With `undercover.db` deleted, `npm run dev` doesn't create it, and `curl -s localhost:8000/api/claims` returns 25 waiting claims
+- [x] Walked through with curl on Supabase: `start_run` with a cap of 1, `start_claim` on `CLM-1001`, `record_step`, `record_decision` and `pay_claim` give the same responses as on SQLite, and `start_claim` on `CLM-1002` returns 409 for the cap
+- [x] `npm run e2e` passes while `npm run dev` runs, and Supabase MCP shows the same claims in `undercover.claims` before and after
+- [x] Supabase MCP, while `npm run dev` runs, the queue page is open and no agent is running: `select count(*) from pg_stat_activity where usename = 'postgres'` is at most 5, the backend's 4 and `pg_net`'s 1
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 3: The claim agent as a graph
 

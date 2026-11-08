@@ -1,25 +1,15 @@
 """Build the UnderCover database from the business data in data/."""
 
 import json
-from pathlib import Path
 from typing import Any
 
-from backend.db import ROOT, SCHEMA, connect, db_path, encode
+from sqlalchemy import Engine, insert
+from sqlalchemy.schema import CreateSchema
+
+from backend.db import ROOT, SCHEMA, db_path, engine, is_postgres
+from backend.tables import metadata, settings
 
 DATA = ROOT / "data"
-
-INSERTS = {
-    "handlers": "INSERT INTO handlers VALUES "
-    "(:handler_id, :name, :role, :email, :can_approve_over_limit)",
-    "customers": "INSERT INTO customers VALUES (:customer_id, :name, :email, :phone, "
-    ":date_of_birth, :address, :customer_since, :previous_claims)",
-    "policies": "INSERT INTO policies VALUES (:policy_id, :customer_id, :plan, "
-    ":add_ons, :purchased_on, :sold_through, :trip, :travelers, :status)",
-    "claims": "INSERT INTO claims VALUES (:claim_id, :policy_id, :customer_id, "
-    ":claim_type, :submitted_on, :incident_date, :incident_location, :summary, "
-    ":story, :items, :amount_claimed, :documents, :status, :thread_id, :run_id, "
-    ":attempts)",
-}
 
 CLAIM_STATUS = {"open": "waiting"}
 
@@ -49,40 +39,42 @@ def records() -> dict[str, list[dict[str, Any]]]:
     }
 
 
-def settings() -> list[dict[str, str]]:
+def company_settings() -> list[dict[str, Any]]:
     """Read the company settings, the plans, the policy wording and the claims manual
-    as key and JSON value."""
+    as key and value."""
     values = {
         **load("company.json"),
         "plans": load("plans.json"),
         "policy_wording": (DATA / "policy_wording.md").read_text(encoding="utf-8"),
         "claims_manual": (DATA / "claims_manual.md").read_text(encoding="utf-8"),
     }
-    return [{"key": key, "value": json.dumps(value)} for key, value in values.items()]
+    return [{"key": key, "value": value} for key, value in values.items()]
 
 
-def seed(path: Path) -> dict[str, int]:
-    """Rebuild the database at path and return the number of records of each kind."""
-    path.unlink(missing_ok=True)
+def seed(on: Engine) -> dict[str, int]:
+    """Rebuild our tables, in the undercover schema on Postgres, and return the
+    number of records of each kind."""
     tables = records()
-    db = connect(path)
-    with db:
-        db.executescript(SCHEMA)
-        db.executemany("INSERT INTO settings VALUES (:key, :value)", settings())
+    with on.begin() as db:
+        if is_postgres(on):
+            db.execute(CreateSchema(SCHEMA, if_not_exists=True))
+        metadata.drop_all(db)
+        metadata.create_all(db)
+        db.execute(insert(settings), company_settings())
         for table, rows in tables.items():
-            db.executemany(INSERTS[table], [encode(row) for row in rows])
-    db.close()
+            db.execute(insert(metadata.tables[table]), rows)
     return {table: len(rows) for table, rows in tables.items()}
 
 
 def main() -> None:
     """Rebuild the database and say what it holds."""
-    path = db_path()
-    counts = seed(path)
+    on = engine()
+    counts = seed(on)
+    where = f"the {SCHEMA} schema" if is_postgres(on) else db_path().name
     print(
         f"Seeded {counts['claims']} claims, {counts['policies']} policies, "
         f"{counts['customers']} customers and {counts['handlers']} handlers "
-        f"into {path.name}"
+        f"into {where}"
     )
 
 
