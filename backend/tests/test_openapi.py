@@ -59,4 +59,4 @@ def test_every_request_body_property_is_required(schema):
 def test_the_agent_services_operations():
     schema = TestClient(service.app).get("/openapi.json").json()
     found = [op["operationId"] for op in operations(schema)]
-    assert found == ["start_dispatch", "resume_claim"]
+    assert found == ["start_dispatch", "start_evaluation", "resume_claim"]

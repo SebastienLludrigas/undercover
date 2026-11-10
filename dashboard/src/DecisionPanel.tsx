@@ -70,6 +70,13 @@ function PaymentLine({ claim }: Readonly<{ claim: Claim }>) {
       </p>
     );
   }
+  if (claim.status === "waiting_for_sign_off" && claim.copy_of) {
+    return (
+      <p className="payment">
+        Held for a sign-off, which a copy for an evaluation never gets.
+      </p>
+    );
+  }
   if (claim.status === "waiting_for_sign_off") {
     return (
       <>

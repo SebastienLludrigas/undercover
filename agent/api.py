@@ -115,17 +115,23 @@ def get_instructions() -> dict[str, str]:
     return request("GET", "/instructions")
 
 
-def open_dispatch(
-    run_id: str, n: int, model: str, reasoning_effort: str
-) -> dict[str, Any]:
-    """Open a running dispatch with its N, model and reasoning effort."""
-    body = {
-        "run_id": run_id,
-        "n": n,
-        "model": model,
-        "reasoning_effort": reasoning_effort,
-    }
+def open_dispatch(run_id: str, n: int, settings: tuple[str, str]) -> dict[str, Any]:
+    """Open a running dispatch with its N, and the model and reasoning effort in
+    settings."""
+    model, effort = settings
+    body = {"run_id": run_id, "n": n, "model": model, "reasoning_effort": effort}
     return request("POST", "/runs/dispatches", body)
+
+
+def open_evaluation(
+    run_id: str, n: int, eval_set: str, tiny: bool, settings: tuple[str, str]
+) -> dict[str, Any]:
+    """Open a running evaluation with a waiting copy of each of its set's claims,
+    and the model and reasoning effort in settings."""
+    model, effort = settings
+    body = {"run_id": run_id, "n": n, "eval_set": eval_set, "tiny": tiny}
+    body |= {"model": model, "reasoning_effort": effort}
+    return request("POST", "/runs/evaluations", body)
 
 
 def stop_runs() -> list[str]:

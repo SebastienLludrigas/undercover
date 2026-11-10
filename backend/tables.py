@@ -67,6 +67,8 @@ runs = Table(
     Column("n", Integer, nullable=False),
     Column("model", String, nullable=False),
     Column("reasoning_effort", String, nullable=False),
+    Column("eval_set", String),
+    Column("tiny", Boolean),
     Column("status", String, nullable=False),
     Column("started_at", String, nullable=False),
     Column("finished_at", String),
@@ -92,6 +94,34 @@ claims = Table(
     Column("thread_id", String),
     Column("run_id", ForeignKey("runs.run_id")),
     Column("attempts", Integer, nullable=False),
+    Column("copy_of", String),
+)
+
+held_out_claims = Table(
+    "held_out_claims",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("policy_id", ForeignKey("policies.policy_id"), nullable=False),
+    Column("customer_id", ForeignKey("customers.customer_id"), nullable=False),
+    Column("claim_type", String, nullable=False),
+    Column("submitted_on", String, nullable=False),
+    Column("incident_date", String, nullable=False),
+    Column("incident_location", String, nullable=False),
+    Column("summary", String, nullable=False),
+    Column("story", String, nullable=False),
+    Column("items", JSON, nullable=False),
+    Column("amount_claimed", Float, nullable=False),
+    Column("documents", JSON, nullable=False),
+)
+
+handler_decisions = Table(
+    "handler_decisions",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("eval_set", String, nullable=False),
+    Column("decision", String, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("tiny", Boolean, nullable=False),
 )
 
 run_claims = Table(

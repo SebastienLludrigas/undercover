@@ -24,6 +24,7 @@ QUEUE = (
     )
     .join_from(claims, customers)
     .outerjoin(decisions)
+    .where(claims.c.copy_of.is_(None))
     .order_by(claims.c.claim_id)
 )
 

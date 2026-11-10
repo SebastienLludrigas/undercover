@@ -300,18 +300,18 @@ The agent's service gets `start_dispatch`, the lock and the lifespan that stops 
 
 Seed the answer key. `runs` gains `eval_set` and `tiny`, and `claims` `copy_of`. Add `open_evaluation` with its copies, keep the copies out of the queue and its dispatches, refuse their sign-off and clear a held copy's progress. The service and the backend get `start_evaluation`.
 
-- [ ] `uv run -m backend.seed` also seeds the 25 held-out claims and the 50 handlers' decisions, and says so
-- [ ] `grep -rn "held_out_claims\|handler_decisions" backend --include=*.py` finds them only in `tables.py`, `seed.py`, `evaluations.py` and the tests
-- [ ] Backend pytest: `open_evaluation` of the evaluation set makes 25 copies, each with a new id, `CLM-1001-E<run_no>`, written into its record, `waiting`, in the run and `copy_of` its claim. With `tiny`, it makes the five tiny ones. The held-out set's copies come from the held-out claims
-- [ ] Backend pytest: `get_claim` on a copy holds nothing from the handlers' decisions: no decision, and none of the handler's reason, calculation or payout for that claim anywhere in its JSON
-- [ ] Backend pytest: after an evaluation opens, `list_claims` is the 25 claims of the queue as before; `list_claims_to_work` gives a dispatch no copy and an evaluation only its waiting copies
-- [ ] Backend pytest: `sign_off_claim` on a copy held for sign-off returns 409 and changes nothing
-- [ ] Stub model test: an evaluation of the evaluation set's tiny claims at N=5, started through the service, works its five copies through the dispatcher. `list_claims` is the same before and after. A copy approved over the limit is `waiting_for_sign_off` and its thread has no saved state. The run is finished, with its set, `tiny`, N, model and reasoning effort, and the copies' model calls and time are recorded with it
-- [ ] pytest: `start_evaluation` gets 409 while a dispatch runs, and `start_dispatch` while an evaluation runs
-- [ ] Backend pytest: `start_evaluation` sends N, the set and `tiny` to the agent's service; an unknown set gets 422
-- [ ] vitest: a copy's page shows no sign-off form and names the claim it copies
-- [ ] After `npm run seed`, Supabase MCP `list_tables` shows `held_out_claims` and `handler_decisions` in `undercover`, and `select count(*) from undercover.claims` is 25
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] `uv run -m backend.seed` also seeds the 25 held-out claims and the 50 handlers' decisions, and says so
+- [x] `grep -rn "held_out_claims\|handler_decisions" backend --include=*.py` finds them only in `tables.py`, `seed.py`, `evaluations.py` and the tests
+- [x] Backend pytest: `open_evaluation` of the evaluation set makes 25 copies, each with a new id, `CLM-1001-E<run_no>`, written into its record, `waiting`, in the run and `copy_of` its claim. With `tiny`, it makes the five tiny ones. The held-out set's copies come from the held-out claims
+- [x] Backend pytest: `get_claim` on a copy holds nothing from the handlers' decisions: no decision, and none of the handler's reason, calculation or payout for that claim anywhere in its JSON
+- [x] Backend pytest: after an evaluation opens, `list_claims` is the 25 claims of the queue as before; `list_claims_to_work` gives a dispatch no copy and an evaluation only its waiting copies
+- [x] Backend pytest: `sign_off_claim` on a copy held for sign-off returns 409 and changes nothing
+- [x] Stub model test: an evaluation of the evaluation set's tiny claims at N=5, started through the service, works its five copies through the dispatcher. `list_claims` is the same before and after. A copy approved over the limit is `waiting_for_sign_off` and its thread has no saved state. The run is finished, with its set, `tiny`, N, model and reasoning effort, and the copies' model calls and time are recorded with it
+- [x] pytest: `start_evaluation` gets 409 while a dispatch runs, and `start_dispatch` while an evaluation runs
+- [x] Backend pytest: `start_evaluation` sends N, the set and `tiny` to the agent's service; an unknown set gets 422
+- [x] vitest: a copy's page shows no sign-off form and names the claim it copies
+- [x] After `npm run seed`, Supabase MCP `list_tables` shows `held_out_claims` and `handler_decisions` in `undercover`, and `select count(*) from undercover.claims` is 25
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 5: The scoreboard
 

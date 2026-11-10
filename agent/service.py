@@ -1,13 +1,14 @@
 """The UnderCover Agent's service, its entry point beside the command line: it starts
-dispatches, one run at a time, and picks a claim back up after a handler's sign-off.
-Its lines go to uvicorn's log."""
+dispatches and evaluations, one run at a time, and picks a claim back up after a
+handler's sign-off. Its lines go to uvicorn's log."""
 
 import logging
 import threading
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
+from typing import Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -41,31 +42,61 @@ class StartDispatch(BaseModel):
     n: int = Field(ge=1, le=25)
 
 
-def run_dispatch(run_id: str, n: int) -> None:
-    """Open the dispatch with the model, work it with the dispatcher and log its
-    lines. When the backend fails it, mark it stopped and log why. Either way, let
-    the next run start."""
+class StartEvaluation(StartDispatch):
+    eval_set: Literal["evaluation", "held_out"]
+    tiny: bool
+
+
+OpenRun = Callable[[str, tuple[str, str]], Any]
+"""Opens a run in the backend, given its id, and its model and reasoning effort."""
+
+
+def run(run_id: str, n: int, open_run: OpenRun) -> None:
+    """Open the run with the model, work it with the dispatcher and log its lines.
+    When the backend fails it, mark it stopped and log why. Either way, let the next
+    run start."""
     try:
         work = partial(claim.work, llm=harness.model())
-        name, effort = harness.model_settings()
-        api.open_dispatch(run_id, n, name, effort)
+        open_run(run_id, harness.model_settings())
         for line in dispatcher.dispatch(run_id, n, resuming, work):
             logger.info(line)
     except httpx.HTTPError as error:
-        logger.error("Dispatch %s stopped: %s", run_id, error)
+        logger.error("Run %s stopped: %s", run_id, error)
         api.stop_runs()
     finally:
         running.release()
 
 
-@app.post("/dispatches", operation_id="start_dispatch", status_code=202)
-def start_dispatch(body: StartDispatch, background: BackgroundTasks) -> dict[str, str]:
-    """Start a dispatch with N claim agents at once, unless a run is going."""
+def start(n: int, open_run: OpenRun, background: BackgroundTasks) -> dict[str, str]:
+    """Start a run in the background and return its id, or refuse while one is
+    going."""
     if not running.acquire(blocking=False):
         raise HTTPException(409, "A dispatch or evaluation is already running")
     run_id = str(uuid.uuid4())
-    background.add_task(run_dispatch, run_id, body.n)
+    background.add_task(run, run_id, n, open_run)
     return {"run_id": run_id}
+
+
+@app.post("/dispatches", operation_id="start_dispatch", status_code=202)
+def start_dispatch(body: StartDispatch, background: BackgroundTasks) -> dict[str, str]:
+    """Start a dispatch with N claim agents at once, unless a run is going."""
+
+    def open_dispatch(run_id: str, settings: tuple[str, str]) -> Any:
+        return api.open_dispatch(run_id, body.n, settings)
+
+    return start(body.n, open_dispatch, background)
+
+
+@app.post("/evaluations", operation_id="start_evaluation", status_code=202)
+def start_evaluation(
+    body: StartEvaluation, background: BackgroundTasks
+) -> dict[str, str]:
+    """Start an evaluation of a set with N claim agents, unless a run is going."""
+
+    def open_evaluation(run_id: str, settings: tuple[str, str]) -> Any:
+        return api.open_evaluation(run_id, body.n, body.eval_set, body.tiny, settings)
+
+    return start(body.n, open_evaluation, background)
 
 
 def carry_on(claim_id: str) -> None:

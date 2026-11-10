@@ -164,13 +164,17 @@ def get_run(run_id: str, db: DB) -> dict[str, Any]:
 @router.get("/runs/{run_id}/claims-to-work", operation_id="list_claims_to_work")
 def list_claims_to_work(run_id: str, db: DB) -> list[str]:
     """List the ids of the claims a run should work, oldest submitted first."""
-    find_run(db, run_id)
-    query = (
-        select(claims.c.claim_id)
-        .where(claims.c.status.in_(WORKED))
-        .order_by(claims.c.submitted_on, claims.c.claim_id)
-    )
-    return list(db.scalars(query))
+    if find_run(db, run_id)["kind"] == "dispatch":
+        query = select(claims.c.claim_id).where(
+            claims.c.status.in_(WORKED), claims.c.copy_of.is_(None)
+        )
+    else:
+        query = (
+            select(claims.c.claim_id)
+            .join_from(claims, run_claims)
+            .where(run_claims.c.run_id == run_id, claims.c.status == "waiting")
+        )
+    return list(db.scalars(query.order_by(claims.c.submitted_on, claims.c.claim_id)))
 
 
 @router.put("/runs/{run_id}/claims", operation_id="record_run_claims")
@@ -204,13 +208,15 @@ def stop_runs(db: DB) -> list[str]:
 
 @router.post("/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: str, db: DB) -> dict[str, Any]:
-    """Finish a running run, with a summary of where its claims stand."""
+    """Finish a running run, and give a dispatch its summary."""
     with db.begin():
-        require_running(find_run(db, run_id))
+        run = find_run(db, run_id)
+        require_running(run)
         found = all_rows(db, claims_in(run_id))
+        summed = summary(found) if run["kind"] == "dispatch" else None
         db.execute(
             update(runs)
             .where(runs.c.run_id == run_id)
-            .values(status="finished", finished_at=now(), summary=summary(found))
+            .values(status="finished", finished_at=now(), summary=summed)
         )
     return full_run(db, run_id)

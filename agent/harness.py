@@ -231,6 +231,11 @@ def claim_graph_with_saver() -> Agent:
     return claim_graph().copy(update={"checkpointer": checkpointer()})
 
 
+def clear_progress(thread_id: str) -> None:
+    """Delete the progress saved on a claim's thread."""
+    checkpointer().delete_thread(thread_id)
+
+
 def tracing() -> list[BaseCallbackHandler]:
     """Return Langfuse's handler when its keys are in the environment."""
     return [CallbackHandler()] if os.getenv("LANGFUSE_PUBLIC_KEY") else []

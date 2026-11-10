@@ -193,7 +193,13 @@ def sign_off_claim(
 ) -> dict[str, Any]:
     """Sign off a held payout as a handler, so the agent picks the claim back up."""
     with db.begin():
-        require_status(find_claim(db, claim_id), "waiting_for_sign_off")
+        claim = find_claim(db, claim_id)
+        if claim["copy_of"]:
+            raise HTTPException(
+                409,
+                f"Claim {claim_id} is a copy for an evaluation, which nobody signs off",
+            )
+        require_status(claim, "waiting_for_sign_off")
         handler = find_signer(db, body.handler_id)
         db.execute(
             update(decisions)

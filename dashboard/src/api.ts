@@ -65,6 +65,7 @@ export interface Claim {
   thread_id: string | null;
   run_id: string | null;
   attempts: number;
+  copy_of: string | null;
   decision: Decision | null;
   payment: Payment | null;
 }

@@ -6,10 +6,18 @@ import httpx
 import pytest
 from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
+from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 from agent import api, claim, harness, service
-from agent.tests.test_claim import USAGE, decide, open_dispatch, saved, stub
+from agent.tests.test_claim import (
+    STUB_MODEL,
+    USAGE,
+    decide,
+    open_dispatch,
+    saved,
+    stub,
+)
 from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
 
 
@@ -114,8 +122,32 @@ class HeldStub(ClaimStub):
         return super()._generate(messages, stop, run_manager, **kwargs)
 
 
+class ApprovingStub(ClaimStub):
+    """A stub that approves each claim in `approve` for its payout, and refers the
+    rest."""
+
+    approve: dict[str, float] = Field(default_factory=dict)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        claim_id = messages[1].text.split()[-1].rstrip(".")
+        if claim_id not in self.approve:
+            return super()._generate(messages, stop, run_manager, **kwargs)
+        reply = decide("approve", self.approve[claim_id])
+        usage = {"token_usage": USAGE, "model_name": STUB_MODEL}
+        return ChatResult(generations=[ChatGeneration(message=reply)], llm_output=usage)
+
+
+DISPATCH = ("/dispatches", {"n": 3})
+TINY_EVALUATION = ("/evaluations", {"n": 5, "eval_set": "evaluation", "tiny": True})
+TINY = ["CLM-1007", "CLM-1015", "CLM-1017", "CLM-1020", "CLM-1021"]
+
+
+def post(path, body):
+    return TestClient(service.app).post(path, json=body)
+
+
 def start(n=3):
-    return TestClient(service.app).post("/dispatches", json={"n": n})
+    return post("/dispatches", {"n": n})
 
 
 def latest(client):
@@ -201,3 +233,58 @@ def test_the_backends_client_retries_a_refused_connection():
         transport = http._transport
         assert isinstance(transport, httpx.HTTPTransport)
         assert transport._pool._retries == 5
+
+
+def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
+    client, monkeypatch
+):
+    model = ApprovingStub(approve={"CLM-1021-E1": 2000.0})
+    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    queue = client.get("/api/claims").json()
+    response = post(*TINY_EVALUATION)
+    assert response.status_code == 202
+    assert client.get("/api/claims").json() == queue
+    run = api.get_run(response.json()["run_id"])
+    assert {k: run[k] for k in ["kind", "eval_set", "tiny", "n", "status"]} == {
+        "kind": "evaluation",
+        "eval_set": "evaluation",
+        "tiny": True,
+        "n": 5,
+        "status": "finished",
+    }
+    assert (run["model"], run["reasoning_effort"]) == ("openai/gpt-6-luna", "low")
+    copies = {c["claim_id"]: c for c in run["claims"]}
+    assert sorted(copies) == [f"{c}-E1" for c in TINY]
+    assert copies.pop("CLM-1021-E1")["status"] == "waiting_for_sign_off"
+    assert {c["status"] for c in copies.values()} == {"decided"}
+    assert saved(client, "CLM-1021-E1").values == {}
+    assert run["cost"] == pytest.approx(5 * USAGE["cost"])
+    assert all(c["started_at"] for c in run["claims"])
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(DISPATCH, TINY_EVALUATION), (TINY_EVALUATION, DISPATCH)],
+    ids=["dispatch first", "evaluation first"],
+)
+def test_no_run_starts_while_another_runs(client, monkeypatch, first, second):
+    only_waiting(SIX[:2])
+    model = HeldStub()
+    monkeypatch.setattr(harness, "model", lambda: model)
+    answers = []
+    running = threading.Thread(target=lambda: answers.append(post(*first)))
+    running.start()
+    assert model.entered.wait(5)
+    refused = post(*second)
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": "A dispatch or evaluation is already running"}
+    model.release.set()
+    running.join(5)
+    assert answers[0].status_code == 202
+
+
+@pytest.mark.parametrize("change", [{"eval_set": "other"}, {"n": 0}, {"n": 26}])
+def test_an_evaluation_needs_a_known_set_and_1_to_25(client, change):
+    path, body = TINY_EVALUATION
+    assert post(path, body | change).status_code == 422

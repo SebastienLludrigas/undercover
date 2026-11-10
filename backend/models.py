@@ -4,9 +4,16 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+EvalSet = Literal["evaluation", "held_out"]
+
 
 class StartDispatch(BaseModel):
     n: int = Field(ge=1, le=25)
+
+
+class StartEvaluation(StartDispatch):
+    eval_set: EvalSet
+    tiny: bool
 
 
 class OpenDispatch(BaseModel):
@@ -14,6 +21,11 @@ class OpenDispatch(BaseModel):
     n: int = Field(ge=1, le=25)
     model: str = Field(min_length=1)
     reasoning_effort: str = Field(min_length=1)
+
+
+class OpenEvaluation(OpenDispatch):
+    eval_set: EvalSet
+    tiny: bool
 
 
 class RunClaims(BaseModel):

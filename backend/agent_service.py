@@ -45,3 +45,9 @@ def start_run(path: str, body: dict[str, Any]) -> dict[str, Any]:
 def start_dispatch(n: int) -> dict[str, Any]:
     """Ask the agent's service to start a dispatch with n claim agents at once."""
     return start_run("/dispatches", {"n": n})
+
+
+def start_evaluation(n: int, eval_set: str, tiny: bool) -> dict[str, Any]:
+    """Ask the agent's service to start an evaluation of a set, all of it or its
+    tiny claims, with n claim agents at once."""
+    return start_run("/evaluations", {"n": n, "eval_set": eval_set, "tiny": tiny})

@@ -1,4 +1,5 @@
-"""Build the UnderCover database from the business data in data/."""
+"""Build the UnderCover database from the business data in data/, with the answer
+key from data/evals/: the held-out claims and the handlers' decisions."""
 
 import json
 from typing import Any
@@ -19,8 +20,27 @@ def load(name: str) -> Any:
     return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
+def handler_decisions() -> list[dict[str, Any]]:
+    """Read the handlers' decisions on the evaluation set and the held-out set."""
+    return [
+        {
+            "claim_id": found["claim_id"],
+            "eval_set": eval_set,
+            "decision": found["decision"],
+            "payout": found["payout"],
+            "tiny": found["tiny"],
+        }
+        for eval_set, name in [
+            ("evaluation", "evals/decisions.json"),
+            ("held_out", "evals/held_out_decisions.json"),
+        ]
+        for found in load(name)
+    ]
+
+
 def records() -> dict[str, list[dict[str, Any]]]:
-    """Read the handlers, customers, policies and claims, ready for the queue."""
+    """Read the handlers, customers, policies and claims, ready for the queue, and
+    the answer key: the held-out claims and the handlers' decisions."""
     claims = [
         {
             **claim,
@@ -31,11 +51,17 @@ def records() -> dict[str, list[dict[str, Any]]]:
         }
         for claim in load("claims.json")
     ]
+    held_out = [
+        {key: value for key, value in claim.items() if key != "status"}
+        for claim in load("evals/held_out_claims.json")
+    ]
     return {
         "handlers": load("handlers.json"),
         "customers": load("customers.json"),
         "policies": load("policies.json"),
         "claims": claims,
+        "held_out_claims": held_out,
+        "handler_decisions": handler_decisions(),
     }
 
 
@@ -73,8 +99,9 @@ def main() -> None:
     where = f"the {SCHEMA} schema" if is_postgres(on) else db_path().name
     print(
         f"Seeded {counts['claims']} claims, {counts['policies']} policies, "
-        f"{counts['customers']} customers and {counts['handlers']} handlers "
-        f"into {where}"
+        f"{counts['customers']} customers and {counts['handlers']} handlers into "
+        f"{where}, with the answer key: {counts['held_out_claims']} held-out claims "
+        f"and {counts['handler_decisions']} handlers' decisions"
     )
 
 

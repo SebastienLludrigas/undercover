@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from backend import seed
 from backend.db import engine, setting
 from backend.main import app
-from backend.tables import claims
+from backend.tables import claims, handler_decisions, held_out_claims
 
 
 @pytest.fixture
@@ -17,7 +17,30 @@ def sqlite(tmp_path, monkeypatch):
 
 def test_seed_counts(sqlite):
     counts = seed.seed(sqlite)
-    assert counts == {"handlers": 3, "customers": 49, "policies": 50, "claims": 25}
+    assert counts == {
+        "handlers": 3,
+        "customers": 49,
+        "policies": 50,
+        "claims": 25,
+        "held_out_claims": 25,
+        "handler_decisions": 50,
+    }
+
+
+def test_seed_the_answer_key(sqlite):
+    seed.seed(sqlite)
+    with sqlite.connect() as db:
+        held_out = db.execute(select(held_out_claims)).mappings().all()
+        key = db.execute(select(handler_decisions)).mappings().all()
+    assert held_out[0]["claim_id"] == "CLM-1101"
+    assert "status" not in held_out[0]
+    assert held_out[0]["items"]
+    assert set(key[0]) == {"claim_id", "eval_set", "decision", "payout", "tiny"}
+    for eval_set, first in [("evaluation", "CLM-1001"), ("held_out", "CLM-1101")]:
+        found = [d for d in key if d["eval_set"] == eval_set]
+        assert len(found) == 25
+        assert found[0]["claim_id"] == first
+        assert len([d for d in found if d["tiny"]]) == 5
 
 
 def test_seed_replaces_an_existing_database(sqlite):
@@ -38,8 +61,9 @@ def test_seed_settings(sqlite):
 def test_main_prints_counts(sqlite, capsys):
     seed.main()
     assert capsys.readouterr().out == (
-        "Seeded 25 claims, 50 policies, 49 customers and 3 handlers "
-        "into undercover.db\n"
+        "Seeded 25 claims, 50 policies, 49 customers and 3 handlers into "
+        "undercover.db, with the answer key: 25 held-out claims and 50 handlers' "
+        "decisions\n"
     )
 
 

@@ -141,6 +141,9 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
         <StatusBadge status={claim.status} />
       </h1>
       <p className="lede">{claim.summary}</p>
+      {claim.copy_of && (
+        <p className="muted">A copy of {claim.copy_of} for an evaluation.</p>
+      )}
       <div className="columns">
         <div className="stack">
           <DecisionPanel claim={claim} />

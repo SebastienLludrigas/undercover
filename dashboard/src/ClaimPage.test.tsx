@@ -223,6 +223,27 @@ it("signs off a held payout as the chosen handler", async () => {
   expect(post?.[1]?.body).toBe(JSON.stringify({ handler_id: "HND-03" }));
 });
 
+it("shows a copy for an evaluation with no sign-off form", async () => {
+  stubApi(
+    routes({
+      copy_of: "CLM-1104",
+      status: "waiting_for_sign_off",
+      decision: APPROVAL,
+    }),
+  );
+  renderClaim();
+  expect(
+    await screen.findByText("A copy of CLM-1104 for an evaluation."),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "Held for a sign-off, which a copy for an evaluation never gets.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  expect(screen.queryByLabelText("Handler")).toBeNull();
+});
+
 it("shows the backend's reason when a sign-off is refused", async () => {
   stubApi({
     ...routes({ status: "waiting_for_sign_off", decision: APPROVAL }),
