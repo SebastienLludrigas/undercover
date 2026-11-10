@@ -1,10 +1,12 @@
 import logging
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from agent import claim, harness, service
-from agent.tests.test_claim import decide, stub, thread
+from agent.tests.test_claim import decide, records, stub, thread
+from backend.tables import work_times
 
 
 @pytest.fixture
@@ -63,3 +65,13 @@ def test_a_claim_waiting_for_sign_off_is_not_resumed(client, paused):
     assert client.get("/api/claims/CLM-1003").json() == before
     state = harness.claim_graph().get_state(thread(client, "CLM-1003"))
     assert state.next == ("wait_for_sign_off",)
+
+
+def test_the_wait_for_a_sign_off_is_not_work_time(client, paused):
+    [paused_stretch] = records(work_times, "CLM-1003")
+    assert paused_stretch["run_id"] == "run-1"
+    time.sleep(1)
+    sign_off(client)
+    stretches = records(work_times, "CLM-1003")
+    assert [s["run_id"] for s in stretches] == ["run-1", None]
+    assert sum(s["seconds"] for s in stretches) < 1

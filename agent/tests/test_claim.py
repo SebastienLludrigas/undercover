@@ -7,27 +7,30 @@ import openai
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.outputs import ChatResult
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
-from sqlalchemy import update
+from sqlalchemy import Table, select, update
 
 from agent import api, claim, harness
 from agent.__main__ import main as cli
 from agent.tools import CLAIM_TOOLS
 from backend.db import engine
-from backend.tables import settings
+from backend.tables import model_calls, settings, work_times
 
 NO_DECISION = "I could not decide this claim."
 TIMEOUT = openai.APITimeoutError(
     request=httpx2.Request("POST", harness.OPENROUTER_BASE_URL)
 )
+STUB_MODEL = "stub/model"
+USAGE = {"prompt_tokens": 1000, "completion_tokens": 50, "cost": 0.002}
 
 
 class StubModel(GenericFakeChatModel):
     """A chat model that gives scripted replies in place of a real model, after
     timing out `errors` times. At call number `stop_at` it is stopped, as Ctrl-C
-    would stop it."""
+    would stop it. Each reply carries its usage and model, as OpenRouter's do."""
 
     prompts: list[list[BaseMessage]] = Field(default_factory=list)
     errors: int = 0
@@ -43,7 +46,9 @@ class StubModel(GenericFakeChatModel):
         if self.errors:
             self.errors -= 1
             raise TIMEOUT
-        return super()._generate(messages, stop, run_manager, **kwargs)
+        result = super()._generate(messages, stop, run_manager, **kwargs)
+        usage = {"token_usage": USAGE, "model_name": STUB_MODEL}
+        return ChatResult(generations=result.generations, llm_output=usage)
 
 
 def call(name, **args):
@@ -115,6 +120,13 @@ def thread(client, claim_id) -> RunnableConfig:
     """The claim graph's config for the claim's thread."""
     thread_id = client.get(f"/api/claims/{claim_id}").json()["thread_id"]
     return {"configurable": {"thread_id": thread_id}}
+
+
+def records(table: Table, claim_id: str) -> list[dict]:
+    """The claim's records in one of the tables of cost and time."""
+    query = select(table).where(table.c.claim_id == claim_id)
+    with engine().connect() as db:
+        return [dict(row) for row in db.execute(query).mappings()]
 
 
 def set_limit(amount):
@@ -490,12 +502,41 @@ def test_model(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
     default = harness.model()
-    assert default.model_name == "deepseek/deepseek-v4.1-flash"
+    assert default.model_name == "openai/gpt-6-luna"
     assert default.reasoning_effort == "low"
     assert default.request_timeout == 120
     assert default.max_retries == 0
+    assert harness.model_settings() == ("openai/gpt-6-luna", "low")
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert harness.model().model_name == "openrouter/free"
+    named = harness.model()
+    assert named.model_name == "openrouter/free"
+    assert named.reasoning_effort is None
+    assert harness.model_settings() == ("openrouter/free", "none")
+
+
+def test_each_model_call_and_the_stretch_are_recorded_with_the_run(client, run_id):
+    model = stub(call("get_claim", claim_id="CLM-1001"), decide("approve", 420.0))
+    claim.work_claim("CLM-1001", run_id, model)
+    calls = records(model_calls, "CLM-1001")
+    assert len(calls) == len(model.prompts) == 2
+    for found in calls:
+        assert found["run_id"] == run_id
+        assert found["model"] == STUB_MODEL
+        assert (found["prompt_tokens"], found["completion_tokens"]) == (1000, 50)
+        assert found["cost"] == USAGE["cost"]
+    [stretch] = records(work_times, "CLM-1001")
+    assert stretch["run_id"] == run_id
+    assert stretch["started_at"]
+    assert 0 <= stretch["seconds"] < 5
+
+
+def test_a_claim_without_a_decision_records_its_cost_and_time(client, run_id):
+    model = stub(call("get_claim", claim_id="CLM-1001"))
+    claim.work_claim("CLM-1001", run_id, model)
+    assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting"
+    calls = records(model_calls, "CLM-1001")
+    assert [c["run_id"] for c in calls] == [run_id, run_id]
+    assert [s["run_id"] for s in records(work_times, "CLM-1001")] == [run_id]
 
 
 def test_a_claim_is_one_root_run_in_its_session(client, run_id, recorder):

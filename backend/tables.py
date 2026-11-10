@@ -123,3 +123,26 @@ steps = Table(
     Column("content", String, nullable=False),
     Column("created_at", String, nullable=False),
 )
+
+model_calls = Table(
+    "model_calls",
+    metadata,
+    Column("model_call_id", Integer, primary_key=True),
+    Column("claim_id", ForeignKey("claims.claim_id"), nullable=False),
+    Column("run_id", ForeignKey("runs.run_id")),
+    Column("model", String, nullable=False),
+    Column("prompt_tokens", Integer, nullable=False),
+    Column("completion_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
+work_times = Table(
+    "work_times",
+    metadata,
+    Column("work_time_id", Integer, primary_key=True),
+    Column("claim_id", ForeignKey("claims.claim_id"), nullable=False),
+    Column("run_id", ForeignKey("runs.run_id")),
+    Column("started_at", String, nullable=False),
+    Column("seconds", Float, nullable=False),
+)

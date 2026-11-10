@@ -3,8 +3,11 @@ thread, or carries it on where it stopped. Every step is recorded on the claim,
 and the work is reported back in a line."""
 
 import json
+import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -55,13 +58,30 @@ def record(claim_id: str, messages: Iterator[AnyMessage]) -> None:
             api.record_step(claim_id, step)
 
 
-def report(claim_id: str, run: Callable[[], Iterator[AnyMessage]]) -> str:
-    """Run the claim graph, recording its messages as steps on the claim, and report
-    back in a line built from the backend's record of the claim. A claim left
-    without a decision is failed; a claim with one never is."""
+@contextmanager
+def stretch(claim_id: str, run_id: str | None) -> Iterator[None]:
+    """Time a stretch of work on a claim and record it with its run, even when it
+    ends in an error."""
+    started_at = datetime.now(UTC).isoformat(timespec="seconds")
+    began = time.monotonic()
+    try:
+        yield
+    finally:
+        seconds = round(time.monotonic() - began, 3)
+        body = {"run_id": run_id, "started_at": started_at, "seconds": seconds}
+        api.record_work_time(claim_id, body)
+
+
+def report(
+    claim_id: str, run_id: str | None, run: Callable[[], Iterator[AnyMessage]]
+) -> str:
+    """Run the claim graph in a timed stretch, recording its messages as steps on
+    the claim, and report back in a line built from the backend's record of the
+    claim. A claim left without a decision is failed; a claim with one never is."""
     error = NO_DECISION
     try:
-        harness.in_own_trace(lambda: record(claim_id, run()))
+        with stretch(claim_id, run_id):
+            harness.in_own_trace(lambda: record(claim_id, run()))
     except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
         error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
     claim = api.get_claim(claim_id)
@@ -77,7 +97,11 @@ def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> 
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
     model = llm or harness.model()
-    return report(claim_id, lambda: harness.run_claim_agent(model, claim_id, thread_id))
+    return report(
+        claim_id,
+        run_id,
+        lambda: harness.run_claim_agent(model, claim_id, thread_id, run_id),
+    )
 
 
 def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
@@ -85,4 +109,6 @@ def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
     report back in a line."""
     claim = api.get_claim(claim_id)
     model = llm or harness.model()
-    return report(claim_id, lambda: harness.carry_on_claim_agent(model, claim))
+    return report(
+        claim_id, None, lambda: harness.carry_on_claim_agent(model, claim, None)
+    )

@@ -167,3 +167,13 @@ def record_decision(claim_id: str, decision: dict[str, Any]) -> dict[str, Any]:
 def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
     """Pay the approved payout on a claim."""
     return request("POST", f"/claims/{claim_id}/payment", {"amount": amount})
+
+
+def record_model_call(claim_id: str, call: dict[str, Any]) -> dict[str, Any]:
+    """Record one model call on a claim: its run, model, tokens and cost."""
+    return request("POST", f"/claims/{claim_id}/model-calls", call)
+
+
+def record_work_time(claim_id: str, stretch: dict[str, Any]) -> dict[str, Any]:
+    """Record one stretch of work on a claim: its run, start and seconds."""
+    return request("POST", f"/claims/{claim_id}/work-times", stretch)

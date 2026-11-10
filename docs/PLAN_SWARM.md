@@ -243,15 +243,15 @@ Phases 1 to 5 are checked with the tests, and with curl and the browser against 
 
 Make GPT-6 Luna the default. Add `model_calls` and `work_times`, `record_model_call` and `record_work_time`. The `agent` node records each model call, and `report` each stretch of work, with the claim's run as today (`work_claim`'s run, and none for `carry_on`).
 
-- [ ] pytest: `model()` is `openai/gpt-6-luna` with reasoning effort `low` without `MODEL_NAME`, and the named model with no reasoning effort with it; `model_settings()` gives `("openai/gpt-6-luna", "low")` and `("<the name>", "none")`
-- [ ] `grep -rni deepseek agent backend dashboard/src` finds nothing
-- [ ] Backend pytest: `record_model_call` and `record_work_time` store a record with a run and one with `run_id` null; an unknown claim or run returns 404, and a body without `run_id` returns 422
-- [ ] The OpenAPI rules test passes with the two new operations
-- [ ] Stub model test: working `CLM-1001` in a run records one model call per reply, with its model, tokens, cost and the run, and one stretch of work with the run
-- [ ] Stub model test: a claim that finishes without a decision records its model calls and its stretch with its run, as a decided one does
-- [ ] Stub model test: `CLM-1003` worked to its pause records one stretch with its run. After a wait of one second, the sign-off's carry-on records a second stretch with no run. The claim's two stretches add up to less than the wait
-- [ ] After `npm run seed`, Supabase MCP `list_tables` shows `model_calls` and `work_times` in `undercover`
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] pytest: `model()` is `openai/gpt-6-luna` with reasoning effort `low` without `MODEL_NAME`, and the named model with no reasoning effort with it; `model_settings()` gives `("openai/gpt-6-luna", "low")` and `("<the name>", "none")`
+- [x] `grep -rni deepseek agent backend dashboard/src` finds nothing
+- [x] Backend pytest: `record_model_call` and `record_work_time` store a record with a run and one with `run_id` null; an unknown claim or run returns 404, and a body without `run_id` returns 422
+- [x] The OpenAPI rules test passes with the two new operations
+- [x] Stub model test: working `CLM-1001` in a run records one model call per reply, with its model, tokens, cost and the run, and one stretch of work with the run
+- [x] Stub model test: a claim that finishes without a decision records its model calls and its stretch with its run, as a decided one does
+- [x] Stub model test: `CLM-1003` worked to its pause records one stretch with its run. After a wait of one second, the sign-off's carry-on records a second stretch with no run. The claim's two stretches add up to less than the wait
+- [x] After `npm run seed`, Supabase MCP `list_tables` shows `model_calls` and `work_times` in `undercover`
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 2: The dispatcher in place of the queue agent
 

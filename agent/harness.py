@@ -22,6 +22,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
+    BaseMessage,
     HumanMessage,
     SystemMessage,
     ToolMessage,
@@ -48,7 +49,7 @@ from agent import api
 from agent.tools import CLAIM_TOOLS, QUEUE_TOOLS, RunContext
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
 MODEL_RETRIES = 3
 RETRY_DELAY = 1.0
@@ -63,18 +64,25 @@ MODEL_RETRY = RetryPolicy(
 Agent = CompiledStateGraph[Any, Any, Any, Any]
 
 
+def model_settings() -> tuple[str, str]:
+    """Return the model's name and reasoning effort: GPT-6 Luna at low by default,
+    or the model in MODEL_NAME with none."""
+    name = os.getenv("MODEL_NAME")
+    return (name, "none") if name else (DEFAULT_MODEL, "low")
+
+
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default.
+    """Return the model from model_settings().
 
     The client doesn't retry on its own: the claim graph and the queue agent's
     middleware retry.
     """
-    name = os.getenv("MODEL_NAME")
+    name, effort = model_settings()
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
+        model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        reasoning_effort=None if effort == "none" else effort,
         timeout=MODEL_TIMEOUT,
         max_retries=0,
     )
@@ -99,22 +107,40 @@ class ClaimState(TypedDict):
 
 @dataclass
 class ClaimContext:
-    """What the claim graph's nodes work with: the model and the claim
-    instructions."""
+    """What the claim graph's nodes work with: the model, the claim instructions,
+    and the run the work happens in, if any."""
 
     model: BaseChatModel
     instructions: str
+    run_id: str | None
+
+
+def record_model_call(claim_id: str, run_id: str | None, reply: BaseMessage) -> None:
+    """Record a reply's model, tokens and cost, as OpenRouter reports them, with
+    the run."""
+    usage = reply.response_metadata["token_usage"]
+    call = {
+        "run_id": run_id,
+        "model": reply.response_metadata["model_name"],
+        "prompt_tokens": usage["prompt_tokens"],
+        "completion_tokens": usage["completion_tokens"],
+        "cost": usage["cost"],
+    }
+    api.record_model_call(claim_id, call)
 
 
 def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
-    """Call the model with the claim tools, within the limit of model calls."""
+    """Call the model with the claim tools, within the limit of model calls, and
+    record the call."""
     if state["model_calls"] >= MAX_MODEL_CALLS:
         raise TooManyModelCalls(
             f"the claim agent made {MAX_MODEL_CALLS} model calls without a decision"
         )
     llm = runtime.context.model.bind_tools(CLAIM_TOOLS)
     prompt = [SystemMessage(runtime.context.instructions), *state["messages"]]
-    return {"messages": [llm.invoke(prompt)], "model_calls": state["model_calls"] + 1}
+    reply = llm.invoke(prompt)
+    record_model_call(state["claim_id"], runtime.context.run_id, reply)
+    return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
 
 def refusal(error: httpx.HTTPStatusError) -> str:
@@ -271,17 +297,18 @@ def run_claim_graph(
     llm: BaseChatModel,
     claim_id: str,
     thread_id: str,
+    run_id: str | None,
     work: ClaimState | Command[Any] | None,
 ) -> Iterator[AnyMessage]:
-    """Run the claim graph on the claim's thread, traced in the claim's session, and
-    yield each new message as it comes. With no work, it goes on from the last
-    saved step."""
+    """Run the claim graph on the claim's thread, in the run if any, traced in the
+    claim's session, and yield each new message as it comes. With no work, it goes
+    on from the last saved step."""
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
         "callbacks": tracing(),
         "metadata": {"langfuse_session_id": session(claim_id, thread_id)},
     }
-    context = ClaimContext(llm, api.get_instructions()["claim"])
+    context = ClaimContext(llm, api.get_instructions()["claim"], run_id)
     updates = claim_graph().stream(
         work, config, context=context, stream_mode="updates", durability="sync"
     )
@@ -301,14 +328,14 @@ def start(claim_id: str) -> ClaimState:
 
 
 def run_claim_agent(
-    llm: BaseChatModel, claim_id: str, thread_id: str
+    llm: BaseChatModel, claim_id: str, thread_id: str, run_id: str | None
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on a claim from the start, on the claim's thread."""
-    return run_claim_graph(llm, claim_id, thread_id, start(claim_id))
+    return run_claim_graph(llm, claim_id, thread_id, run_id, start(claim_id))
 
 
 def carry_on_claim_agent(
-    llm: BaseChatModel, claim: dict[str, Any]
+    llm: BaseChatModel, claim: dict[str, Any], run_id: str | None
 ) -> Iterator[AnyMessage]:
     """Carry the claim graph on where it stopped, on the claim's thread: past the
     sign-off, with the sign-off the backend recorded on the decision; from the
@@ -323,7 +350,7 @@ def carry_on_claim_agent(
         work = Command(resume=sign_off)
     elif saved.created_at is None and not decision:
         work = start(claim_id)
-    return run_claim_graph(llm, claim_id, thread_id, work)
+    return run_claim_graph(llm, claim_id, thread_id, run_id, work)
 
 
 def run_queue_agent(

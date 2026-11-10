@@ -19,7 +19,7 @@ from sqlalchemy import update
 
 import agent.__main__ as cli
 from agent import api, claim, harness, queue
-from agent.tests.test_claim import decide, stop, stub
+from agent.tests.test_claim import STUB_MODEL, USAGE, decide, stop, stub
 from agent.tools import QUEUE_TOOLS
 from backend import agent_service
 from backend.db import engine
@@ -32,7 +32,8 @@ IDS = itertools.count()
 
 
 def reply(message):
-    return ChatResult(generations=[ChatGeneration(message=message)])
+    usage = {"token_usage": USAGE, "model_name": STUB_MODEL}
+    return ChatResult(generations=[ChatGeneration(message=message)], llm_output=usage)
 
 
 def call(name, **args):

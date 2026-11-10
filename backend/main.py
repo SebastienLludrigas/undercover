@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import inspect
 
-from backend import claims, documents, payouts, runs, workflow
+from backend import claims, documents, payouts, runs, usage, workflow
 from backend.db import engine
 from backend.seed import seed
 
@@ -24,6 +24,7 @@ app.include_router(claims.router)
 app.include_router(documents.router)
 app.include_router(payouts.router)
 app.include_router(runs.router)
+app.include_router(usage.router)
 app.include_router(workflow.router)
 
 

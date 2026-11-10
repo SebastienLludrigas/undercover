@@ -57,6 +57,20 @@ class Payment(BaseModel):
     amount: float
 
 
+class ModelCall(BaseModel):
+    run_id: str | None
+    model: str = Field(min_length=1)
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
+
+
+class WorkTime(BaseModel):
+    run_id: str | None
+    started_at: str = Field(min_length=1)
+    seconds: float = Field(ge=0)
+
+
 Benefit = Literal[
     "trip_cancellation",
     "trip_interruption",
