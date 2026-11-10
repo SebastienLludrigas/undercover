@@ -16,7 +16,10 @@ WORK_TIME = {"started_at": "2026-11-10T09:00:00+00:00", "seconds": 12.5}
 
 @pytest.fixture(autouse=True)
 def run(client):
-    client.post("/api/runs", json={"run_id": "run-1", "cap": 25})
+    client.post(
+        "/api/runs/dispatches",
+        json={"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"},
+    )
 
 
 def rows(table):

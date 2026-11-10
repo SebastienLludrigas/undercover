@@ -1,42 +1,83 @@
-import { paths, type Run } from "./api";
-import { Pending, TodoBadge } from "./components";
-import { moment } from "./format";
+import { Link } from "react-router";
+import { paths, type Run, type RunClaim, type Summary } from "./api";
+import { DecisionBadge, Pending, StatusBadge } from "./components";
+import { listing, moment, money } from "./format";
 import { useResource } from "./useResource";
+
+/** Write a dispatch's summary in sentences, leaving out what is empty. */
+function sentences(summary: Summary): string[] {
+  const counts = [
+    `${String(summary.approved)} approved`,
+    `${String(summary.declined)} declined`,
+    `${String(summary.referred)} referred`,
+  ];
+  const held = summary.waiting_for_sign_off.map(
+    (claim) => `${claim.claim_id} for ${money(claim.payout)}`,
+  );
+  const parts: [string, string[]][] = [
+    ["Waiting for a sign-off", held],
+    ["Left for a handler", summary.left_for_handler],
+    ["Not finished, for the next dispatch", summary.unfinished],
+  ];
+  return [
+    `${listing(counts)}.`,
+    ...parts
+      .filter(([, claims]) => claims.length > 0)
+      .map(([label, claims]) => `${label}: ${listing(claims)}.`),
+  ];
+}
+
+function ClaimLine({ claim }: Readonly<{ claim: RunClaim }>) {
+  return (
+    <li className="run-claim">
+      <Link className="mono" to={`/claims/${claim.claim_id}`}>
+        {claim.claim_id}
+      </Link>
+      <StatusBadge status={claim.status} />
+      {claim.decision && <DecisionBadge decision={claim.decision} />}
+      {claim.payout !== null && (
+        <span className="mono">{money(claim.payout)}</span>
+      )}
+    </li>
+  );
+}
 
 function RunView({ run }: Readonly<{ run: Run }>) {
   return (
     <>
       <p className="muted">
-        Started {moment(run.started_at)}, at most {run.cap}{" "}
-        {run.cap === 1 ? "claim" : "claims"}
+        Started {moment(run.started_at)}
         {run.finished_at && `, finished ${moment(run.finished_at)}`}
       </p>
-      {run.todos.length === 0 && <p className="muted">No to-do items yet.</p>}
-      <ol className="todos">
-        {run.todos.map((todo) => (
-          <li key={todo.content} className="todo">
-            <TodoBadge status={todo.status} />
-            <span>{todo.content}</span>
-          </li>
+      {run.claims.length === 0 && <p className="muted">No claims to work.</p>}
+      <ol className="run-claims" aria-label="Dispatched claims">
+        {run.claims.map((claim) => (
+          <ClaimLine key={claim.claim_id} claim={claim} />
         ))}
       </ol>
-      {run.summary && <p className="run-summary">{run.summary}</p>}
+      {run.summary && (
+        <ul className="run-summary" aria-label="Summary">
+          {sentences(run.summary).map((sentence) => (
+            <li key={sentence}>{sentence}</li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
 
-/** The latest run of the agent: its to-do list as it goes, then its summary. */
+/** The latest dispatch: its claims as they are worked, then its summary. */
 export function RunPanel() {
-  const run = useResource<Run | null>(paths.latestRun, true);
+  const run = useResource<Run | null>(paths.latestDispatch, true);
   return (
-    <section className="panel run" aria-label="Current run">
-      <h2>Current run</h2>
+    <section className="panel run" aria-label="Latest dispatch">
+      <h2>Latest dispatch</h2>
       {run.state !== "loaded" && <Pending resource={run} />}
       {run.state === "loaded" &&
         (run.data ? (
           <RunView run={run.data} />
         ) : (
-          <p className="muted">No runs yet.</p>
+          <p className="muted">No dispatches yet.</p>
         ))}
     </section>
   );

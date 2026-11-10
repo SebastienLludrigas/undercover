@@ -1,12 +1,10 @@
 import logging
-import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from agent import claim, harness, service
-from agent.tests.test_claim import decide, records, stub, thread
-from backend.tables import work_times
+from agent.tests.test_claim import decide, open_dispatch, saved, stub
 
 
 @pytest.fixture
@@ -14,8 +12,8 @@ def paused(client, monkeypatch):
     """Work CLM-1003 to its pause for a sign-off, with a stub the service uses too."""
     model = stub(decide("approve", 3750.0))
     monkeypatch.setattr(harness, "model", lambda: model)
-    client.post("/api/runs", json={"run_id": "run-1", "cap": 1})
-    claim.work_claim("CLM-1003", "run-1", model)
+    open_dispatch(client)
+    claim.work("CLM-1003", "run-1", model)
     return model
 
 
@@ -44,8 +42,7 @@ def test_a_sign_off_carries_the_claim_on(client, paused, recorder, caplog):
     assert found["attempts"] == 0
     assert len(paused.prompts) == calls
     assert "CLM-1003  approve  $3,750.00" in caplog.messages
-    state = harness.claim_graph().get_state(thread(client, "CLM-1003"))
-    assert state.values["signed_off_by"] == "Dana Whitfield"
+    assert saved(client, "CLM-1003").values["signed_off_by"] == "Dana Whitfield"
     assert recorder.roots == [f"CLM-1003-{before['thread_id']}"]
 
 
@@ -63,15 +60,20 @@ def test_a_claim_waiting_for_sign_off_is_not_resumed(client, paused):
     response = TestClient(service.app).post("/claims/CLM-1003/resume")
     assert response.status_code == 409
     assert client.get("/api/claims/CLM-1003").json() == before
-    state = harness.claim_graph().get_state(thread(client, "CLM-1003"))
-    assert state.next == ("wait_for_sign_off",)
+    assert saved(client, "CLM-1003").next == ("wait_for_sign_off",)
 
 
-def test_the_wait_for_a_sign_off_is_not_work_time(client, paused):
-    [paused_stretch] = records(work_times, "CLM-1003")
-    assert paused_stretch["run_id"] == "run-1"
-    time.sleep(1)
+def test_a_claim_being_resumed_is_kept_until_its_carry_on_ends(
+    client, paused, monkeypatch
+):
+    seen = []
+    work = claim.work
+
+    def watched(claim_id, run_id, llm=None):
+        seen.append(set(service.resuming))
+        return work(claim_id, run_id, llm)
+
+    monkeypatch.setattr(claim, "work", watched)
     sign_off(client)
-    stretches = records(work_times, "CLM-1003")
-    assert [s["run_id"] for s in stretches] == ["run-1", None]
-    assert sum(s["seconds"] for s in stretches) < 1
+    assert seen == [{"CLM-1003"}]
+    assert service.resuming == set()

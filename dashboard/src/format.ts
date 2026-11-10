@@ -1,9 +1,16 @@
-import type { DecisionKind, Status, TodoStatus } from "./api";
+import type { DecisionKind, Status } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
+
+const lists = new Intl.ListFormat("en-US", { type: "conjunction" });
+
+/** Join words into a list, such as CLM-1001, CLM-1002, and CLM-1003. */
+export function listing(words: string[]): string {
+  return lists.format(words);
+}
 
 /** Format an amount in US dollars, such as $1,250.00. */
 export function money(amount: number): string {
@@ -41,13 +48,6 @@ export const STATUSES: Record<Status, string> = {
   in_progress: "In progress",
   waiting_for_sign_off: "Waiting for sign-off",
   decided: "Decided",
-  left_for_handler: "Left for a handler",
-};
-
-export const TODO_STATUSES: Record<TodoStatus, string> = {
-  to_do: "To do",
-  in_progress: "In progress",
-  done: "Done",
   left_for_handler: "Left for a handler",
 };
 

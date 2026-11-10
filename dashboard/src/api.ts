@@ -113,21 +113,42 @@ export interface Step {
   created_at: string;
 }
 
-export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
+export type RunStatus = "running" | "finished" | "stopped";
 
-export interface Todo {
-  content: string;
-  status: TodoStatus;
+/** One of a run's claims: where it stands, and its time and model cost in the run. */
+export interface RunClaim {
+  claim_id: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  started_at: string | null;
+  seconds: number;
+  cost: number;
+}
+
+/** Where a finished dispatch left its claims, built from our records. */
+export interface Summary {
+  approved: number;
+  declined: number;
+  referred: number;
+  waiting_for_sign_off: { claim_id: string; payout: number }[];
+  left_for_handler: string[];
+  unfinished: string[];
 }
 
 export interface Run {
   run_id: string;
-  cap: number;
-  todos: Todo[];
-  summary: string | null;
+  kind: "dispatch" | "evaluation";
+  n: number;
+  model: string;
+  reasoning_effort: string;
+  status: RunStatus;
   started_at: string;
   finished_at: string | null;
-  remaining: string[];
+  summary: Summary | null;
+  claims: RunClaim[];
+  cost: number;
+  seconds: number | null;
 }
 
 const API = "/api";
@@ -140,7 +161,7 @@ export const paths = {
   policy: (policyId: string) => `/policies/${policyId}`,
   claimHistory: (customerId: string) => `/customers/${customerId}/claims`,
   handlers: "/handlers",
-  latestRun: "/runs/latest",
+  latestDispatch: "/dispatches/latest",
   instructions: "/instructions",
 };
 

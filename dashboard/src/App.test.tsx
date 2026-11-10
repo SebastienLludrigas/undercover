@@ -62,17 +62,16 @@ it("says when a claim does not exist", async () => {
   expect(await screen.findByText("Claim not found")).toBeDefined();
 });
 
-it("shows the instructions for the queue and a claim, read only", async () => {
+it("shows the claim agent's instructions, read only", async () => {
   stubApi();
   renderAt("/");
   fireEvent.click(screen.getByRole("link", { name: "Instructions" }));
   expect(
-    await screen.findByRole("heading", { name: "Running the queue" }),
+    await screen.findByRole("heading", { name: "Working a claim" }),
   ).toBeDefined();
-  expect(screen.getByText(/hand each claim to work_claim/)).toBeDefined();
   expect(
-    screen.getByRole("heading", { name: "Working a claim" }),
-  ).toBeDefined();
+    screen.queryByRole("heading", { name: "Running the queue" }),
+  ).toBeNull();
   expect(screen.getByText(/from the sections you read/)).toBeDefined();
   const page = within(screen.getByRole("main"));
   expect(page.queryByRole("textbox")).toBeNull();

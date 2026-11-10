@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api, harness, service
+from agent import api, dispatcher, harness, service
 from backend import agent_service
 from backend.db import engine
 from backend.main import app
@@ -11,15 +11,17 @@ from backend.seed import seed
 
 
 class Recorder(BaseCallbackHandler):
-    """Records the Langfuse session of each root run, in place of Langfuse's
-    handler."""
+    """Records the Langfuse session and tags of each root run, in place of
+    Langfuse's handler."""
 
     def __init__(self):
         self.roots = []
+        self.tags = []
 
     def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None, **kw):
         if parent_run_id is None:
             self.roots.append(kw["metadata"]["langfuse_session_id"])
+            self.tags.append(kw["metadata"].get("langfuse_tags"))
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +37,18 @@ def no_retry_delay(monkeypatch):
     instant = harness.MODEL_RETRY._replace(initial_interval=0, jitter=False)
     monkeypatch.setattr(harness, "MODEL_RETRY", instant)
     harness.claim_graph.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def real_dispatch_retry(monkeypatch):
+    """Retry the dispatcher's worker at once, with its three attempts, and build the
+    dispatcher with that policy. Returns the real policy."""
+    real = dispatcher.RETRY
+    monkeypatch.setattr(
+        dispatcher, "RETRY", real._replace(initial_interval=0, jitter=False)
+    )
+    dispatcher.dispatcher.cache_clear()
+    return real
 
 
 @pytest.fixture

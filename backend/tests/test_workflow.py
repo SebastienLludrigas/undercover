@@ -12,8 +12,11 @@ SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
 @pytest.fixture(autouse=True)
 def run(client):
-    """Open a run with room for every claim."""
-    client.post("/api/runs", json={"run_id": "run-1", "cap": 25})
+    """Open a dispatch."""
+    client.post(
+        "/api/runs/dispatches",
+        json={"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"},
+    )
 
 
 def start(client, claim_id):
@@ -56,7 +59,7 @@ def test_start_claim(client):
 
 
 @pytest.mark.parametrize(
-    "body", [{"thread_id": "", "run_id": "run-1"}, {"thread_id": "t-1", "run_id": ""}]
+    "body", [{"thread_id": "", "run_id": None}, {"thread_id": "t-1"}]
 )
 def test_start_needs_a_thread_id_and_a_run_id(client, body):
     response = client.post("/api/claims/CLM-1001/start", json=body)

@@ -1,15 +1,9 @@
-import type { DecisionKind, Status, TodoStatus } from "./api";
-import { DECISIONS, STATUSES, TODO_STATUSES } from "./format";
+import type { DecisionKind, Status } from "./api";
+import { DECISIONS, STATUSES } from "./format";
 import type { Resource } from "./useResource";
 
 export function StatusBadge({ status }: Readonly<{ status: Status }>) {
   return <span className={`badge status-${status}`}>{STATUSES[status]}</span>;
-}
-
-export function TodoBadge({ status }: Readonly<{ status: TodoStatus }>) {
-  return (
-    <span className={`badge todo-${status}`}>{TODO_STATUSES[status]}</span>
-  );
 }
 
 export function DecisionBadge({

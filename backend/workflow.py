@@ -10,7 +10,7 @@ from backend import agent_service
 from backend.claims import find_claim
 from backend.db import DB, all_rows, first_row, now, setting
 from backend.models import Decision, Failure, Payment, SignOff, StartClaim, Step
-from backend.runs import find_run, lock_run, started
+from backend.runs import find_run
 from backend.tables import claims, decisions, handlers, payments, steps
 
 router = APIRouter(prefix="/api/claims/{claim_id}")
@@ -46,22 +46,13 @@ def add_step(db: Connection, claim_id: str, kind: str, content: str) -> dict[str
     return dict(db.execute(query).mappings().one())
 
 
-def require_room(db: Connection, run_id: str) -> None:
-    """Raise a 409 when the run has already started as many claims as its cap."""
-    cap = find_run(db, run_id)["cap"]
-    if started(db, run_id) >= cap:
-        raise HTTPException(409, f"Run {run_id} has reached its cap of {cap} claims")
-
-
 @router.post("/start", operation_id="start_claim")
 def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
-    """Start the agent's work on a waiting claim, within the run's cap."""
+    """Start the agent's work on a waiting claim, in a run or in none."""
     with db.begin():
-        lock_run(db, body.run_id)
-        claim = find_claim(db, claim_id)
-        require_status(claim, "waiting")
-        if claim["run_id"] != body.run_id:
-            require_room(db, body.run_id)
+        if body.run_id is not None:
+            find_run(db, body.run_id)
+        require_status(find_claim(db, claim_id), "waiting")
         change_claim(
             db,
             claim_id,

@@ -4,7 +4,7 @@ Each function calls one backend operation and returns its JSON. When the backend
 refuses a request, it raises httpx.HTTPStatusError with the backend's message.
 """
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -22,11 +22,6 @@ Benefit = Literal[
     "passport",
     "emergency_medical",
 ]
-
-
-class Todo(TypedDict):
-    content: str
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
 
 
 class Line(BaseModel):
@@ -114,37 +109,32 @@ def calculate_payout(
 
 
 def get_instructions() -> dict[str, str]:
-    """Get the agent's instructions: `queue` and `claim`."""
+    """Get the claim agent's instructions: `claim`."""
     return request("GET", "/instructions")
 
 
-def start_run(run_id: str, cap: int) -> dict[str, Any]:
-    """Open a run capped at a number of claims."""
-    return request("POST", "/runs", {"run_id": run_id, "cap": cap})
-
-
-def get_latest_run() -> dict[str, Any] | None:
-    """Get the latest run, or None before the first."""
-    return request("GET", "/runs/latest")
-
-
 def get_run(run_id: str) -> dict[str, Any]:
-    """Get a run with its cap, to-do list and the claims it should still work."""
+    """Get a run with its claims, model cost, time and, once finished, summary."""
     return request("GET", f"/runs/{run_id}")
 
 
-def update_todos(run_id: str, todos: list[Todo]) -> dict[str, Any]:
-    """Replace a run's to-do list."""
-    return request("PUT", f"/runs/{run_id}/todos", {"todos": todos})
+def list_claims_to_work(run_id: str) -> list[str]:
+    """List the ids of the claims a run should work, oldest submitted first."""
+    return request("GET", f"/runs/{run_id}/claims-to-work")
 
 
-def finish_run(run_id: str, summary: str) -> dict[str, Any]:
-    """Record a run's summary and the time it finished."""
-    return request("POST", f"/runs/{run_id}/finish", {"summary": summary})
+def record_run_claims(run_id: str, claim_ids: list[str]) -> dict[str, Any]:
+    """Record the claims a running run works, in order."""
+    return request("PUT", f"/runs/{run_id}/claims", {"claim_ids": claim_ids})
 
 
-def start_claim(claim_id: str, thread_id: str, run_id: str) -> dict[str, Any]:
-    """Start the agent's work on a waiting claim, within the run's cap."""
+def finish_run(run_id: str) -> dict[str, Any]:
+    """Finish a running run, with its summary."""
+    return request("POST", f"/runs/{run_id}/finish")
+
+
+def start_claim(claim_id: str, thread_id: str, run_id: str | None) -> dict[str, Any]:
+    """Start the agent's work on a waiting claim, in a run or in none."""
     body = {"thread_id": thread_id, "run_id": run_id}
     return request("POST", f"/claims/{claim_id}/start", body)
 

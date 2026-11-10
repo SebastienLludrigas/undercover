@@ -233,14 +233,12 @@ td.mono,
 }
 
 .status-decided,
-.decision-approve,
-.todo-done {
+.decision-approve {
   background: var(--sea-green);
 }
 
 .status-in_progress,
-.decision-refer,
-.todo-in_progress {
+.decision-refer {
   background: var(--marigold);
 }
 
@@ -249,14 +247,12 @@ td.mono,
   background: var(--coral);
 }
 
-.status-waiting,
-.todo-to_do {
+.status-waiting {
   background: var(--cerulean);
   color: #ffffff;
 }
 
-.status-left_for_handler,
-.todo-left_for_handler {
+.status-left_for_handler {
   background: var(--raspberry);
   color: #ffffff;
 }
@@ -265,7 +261,7 @@ td.mono,
   margin-bottom: 24px;
 }
 
-.todos,
+.run-claims,
 .sections-read {
   display: grid;
   gap: 8px;
@@ -274,23 +270,25 @@ td.mono,
   list-style: none;
 }
 
-.todo {
+.run-claim {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
-.todo .badge {
-  min-width: 136px;
-  text-align: center;
+.run-claim .mono:first-child {
+  min-width: 88px;
 }
 
 .run-summary {
+  display: grid;
+  gap: 4px;
   margin: 16px 0 0;
   padding: 12px 16px;
   border-radius: 10px;
   background: var(--soft);
-  white-space: pre-wrap;
+  list-style: none;
 }
 
 .columns {

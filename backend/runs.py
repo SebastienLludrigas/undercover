@@ -1,101 +1,196 @@
-"""Runs of the agent over the queue: the cap, the to-do list and the summary."""
+"""Runs of the claim agents: dispatches, with their claims, model cost and time, and
+a dispatch's summary of where its claims stand once it finishes."""
 
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import Connection, func, insert, select, update
+from sqlalchemy import Connection, Select, delete, func, insert, select, update
 
 from backend.db import DB, all_rows, first_row, now
-from backend.models import FinishRun, StartRun, Todos
-from backend.tables import claims, runs
+from backend.models import OpenDispatch, RunClaims
+from backend.tables import claims, decisions, model_calls, run_claims, runs, work_times
 
-router = APIRouter(prefix="/api/runs")
+router = APIRouter(prefix="/api")
 
 RUN = [column for column in runs.c if column is not runs.c.run_no]
 
-
-def started(db: Connection, run_id: str) -> int:
-    """Count the claims a run has started."""
-    query = select(func.count()).select_from(claims).where(claims.c.run_id == run_id)
-    return db.execute(query).scalar_one()
-
-
-def remaining(db: Connection, run: dict[str, Any]) -> list[str]:
-    """List the waiting claims the run started, then the waiting claims it hasn't,
-    up to the room left under its cap."""
-    rows = all_rows(
-        db,
-        select(claims.c.claim_id, claims.c.run_id)
-        .where(claims.c.status == "waiting")
-        .order_by(claims.c.claim_id),
-    )
-    ours = [row["claim_id"] for row in rows if row["run_id"] == run["run_id"]]
-    others = [row["claim_id"] for row in rows if row["run_id"] != run["run_id"]]
-    return ours + others[: run["cap"] - started(db, run["run_id"])]
+WORKED = ("in_progress", "waiting")
 
 
 def find_run(db: Connection, run_id: str) -> dict[str, Any]:
-    """Return the run with the claims it should still work, or raise a 404."""
+    """Return the run's record, or raise a 404."""
     run = first_row(db, select(*RUN).where(runs.c.run_id == run_id))
     if run is None:
         raise HTTPException(404, f"Run {run_id} not found")
-    return {**run, "remaining": remaining(db, run)}
+    return run
 
 
-def lock_run(db: Connection, run_id: str) -> None:
-    """Lock the run's row until the transaction ends, or raise a 404."""
-    query = select(runs.c.run_id).where(runs.c.run_id == run_id).with_for_update()
-    if db.scalar(query) is None:
-        raise HTTPException(404, f"Run {run_id} not found")
+def require_running(run: dict[str, Any]) -> None:
+    """Raise a 409 unless the run is running."""
+    if run["status"] != "running":
+        raise HTTPException(409, f"Run {run['run_id']} is {run['status']}, not running")
 
 
-@router.post("", operation_id="start_run")
-def start_run(body: StartRun, db: DB) -> dict[str, Any]:
-    """Open a run of the agent over the queue, capped at a number of claims."""
+def claims_in(run_id: str) -> Select[*tuple[Any, ...]]:
+    """The run's claims in order, each with where it stands, and the start of its
+    first stretch, its seconds and its model cost in the run."""
+    stretches = (
+        select(
+            work_times.c.claim_id,
+            func.min(work_times.c.started_at).label("started_at"),
+            func.sum(work_times.c.seconds).label("seconds"),
+        )
+        .where(work_times.c.run_id == run_id)
+        .group_by(work_times.c.claim_id)
+        .subquery()
+    )
+    costs = (
+        select(model_calls.c.claim_id, func.sum(model_calls.c.cost).label("cost"))
+        .where(model_calls.c.run_id == run_id)
+        .group_by(model_calls.c.claim_id)
+        .subquery()
+    )
+    return (
+        select(
+            run_claims.c.claim_id,
+            claims.c.status,
+            decisions.c.decision,
+            decisions.c.payout,
+            stretches.c.started_at,
+            func.coalesce(stretches.c.seconds, 0).label("seconds"),
+            func.coalesce(costs.c.cost, 0).label("cost"),
+        )
+        .join_from(run_claims, claims)
+        .outerjoin(decisions, decisions.c.claim_id == run_claims.c.claim_id)
+        .outerjoin(stretches, stretches.c.claim_id == run_claims.c.claim_id)
+        .outerjoin(costs, costs.c.claim_id == run_claims.c.claim_id)
+        .where(run_claims.c.run_id == run_id)
+        .order_by(run_claims.c.position)
+    )
+
+
+def seconds(run: dict[str, Any]) -> float | None:
+    """The whole run's time, from its start to its finish, once it has one."""
+    if run["finished_at"] is None:
+        return None
+    started = datetime.fromisoformat(run["started_at"])
+    return (datetime.fromisoformat(run["finished_at"]) - started).total_seconds()
+
+
+def full_run(db: Connection, run_id: str) -> dict[str, Any]:
+    """Return the run with its claims, its model cost and its time, or raise a 404."""
+    run = find_run(db, run_id)
+    cost = select(func.coalesce(func.sum(model_calls.c.cost), 0)).where(
+        model_calls.c.run_id == run_id
+    )
+    return {
+        **run,
+        "claims": all_rows(db, claims_in(run_id)),
+        "cost": db.scalar(cost),
+        "seconds": seconds(run),
+    }
+
+
+def summary(found: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum up where a dispatch's claims stand, each counted once: an approval held
+    for a sign-off counts as approved, and a claim in progress or back in the queue
+    is unfinished."""
+    settled = [c for c in found if c["status"] in ("decided", "waiting_for_sign_off")]
+    counted = [c["decision"] for c in settled]
+    return {
+        "approved": counted.count("approve"),
+        "declined": counted.count("decline"),
+        "referred": counted.count("refer"),
+        "waiting_for_sign_off": [
+            {"claim_id": c["claim_id"], "payout": c["payout"]}
+            for c in found
+            if c["status"] == "waiting_for_sign_off"
+        ],
+        "left_for_handler": [
+            c["claim_id"] for c in found if c["status"] == "left_for_handler"
+        ],
+        "unfinished": [c["claim_id"] for c in found if c["status"] in WORKED],
+    }
+
+
+def require_claims(db: Connection, claim_ids: list[str]) -> None:
+    """Raise a 404 for the first claim that isn't in our records."""
+    query = select(claims.c.claim_id).where(claims.c.claim_id.in_(claim_ids))
+    known = set(db.scalars(query))
+    for claim_id in claim_ids:
+        if claim_id not in known:
+            raise HTTPException(404, f"Claim {claim_id} not found")
+
+
+@router.post("/runs/dispatches", operation_id="open_dispatch")
+def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
+    """Open a running dispatch with its N, model and reasoning effort."""
     with db.begin():
         db.execute(
             insert(runs).values(
-                run_id=body.run_id, cap=body.cap, todos=[], started_at=now()
+                **body.model_dump(), kind="dispatch", status="running", started_at=now()
             )
         )
-    return find_run(db, body.run_id)
+    return full_run(db, body.run_id)
 
 
-@router.get("/latest", operation_id="get_latest_run")
-def get_latest_run(db: DB) -> dict[str, Any] | None:
-    """Get the latest run, or null when there is none."""
-    query = select(runs.c.run_id).order_by(runs.c.run_no.desc()).limit(1)
+@router.get("/dispatches/latest", operation_id="get_latest_dispatch")
+def get_latest_dispatch(db: DB) -> dict[str, Any] | None:
+    """Get the latest dispatch with its claims, or null when there is none."""
+    query = (
+        select(runs.c.run_id)
+        .where(runs.c.kind == "dispatch")
+        .order_by(runs.c.run_no.desc())
+        .limit(1)
+    )
     run_id = db.scalar(query)
-    return find_run(db, run_id) if run_id else None
+    return full_run(db, run_id) if run_id else None
 
 
-@router.get("/{run_id}", operation_id="get_run")
+@router.get("/runs/{run_id}", operation_id="get_run")
 def get_run(run_id: str, db: DB) -> dict[str, Any]:
-    """Get a run with its to-do list, summary and the claims it should still work."""
-    return find_run(db, run_id)
+    """Get a run with its claims, model cost, time and, once finished, summary."""
+    return full_run(db, run_id)
 
 
-@router.put("/{run_id}/todos", operation_id="update_todos")
-def update_todos(run_id: str, body: Todos, db: DB) -> dict[str, Any]:
-    """Replace a run's to-do list."""
+@router.get("/runs/{run_id}/claims-to-work", operation_id="list_claims_to_work")
+def list_claims_to_work(run_id: str, db: DB) -> list[str]:
+    """List the ids of the claims a run should work, oldest submitted first."""
+    find_run(db, run_id)
+    query = (
+        select(claims.c.claim_id)
+        .where(claims.c.status.in_(WORKED))
+        .order_by(claims.c.submitted_on, claims.c.claim_id)
+    )
+    return list(db.scalars(query))
+
+
+@router.put("/runs/{run_id}/claims", operation_id="record_run_claims")
+def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
+    """Record the claims a running run works, in the order it works them."""
     with db.begin():
-        find_run(db, run_id)
+        require_running(find_run(db, run_id))
+        require_claims(db, body.claim_ids)
+        db.execute(delete(run_claims).where(run_claims.c.run_id == run_id))
+        rows = [
+            {"run_id": run_id, "claim_id": claim_id, "position": position}
+            for position, claim_id in enumerate(body.claim_ids)
+        ]
+        if rows:
+            db.execute(insert(run_claims), rows)
+    return full_run(db, run_id)
+
+
+@router.post("/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: str, db: DB) -> dict[str, Any]:
+    """Finish a running run, with a summary of where its claims stand."""
+    with db.begin():
+        require_running(find_run(db, run_id))
+        found = all_rows(db, claims_in(run_id))
         db.execute(
             update(runs)
             .where(runs.c.run_id == run_id)
-            .values(todos=[todo.model_dump() for todo in body.todos])
+            .values(status="finished", finished_at=now(), summary=summary(found))
         )
-    return find_run(db, run_id)
-
-
-@router.post("/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: str, body: FinishRun, db: DB) -> dict[str, Any]:
-    """Record a run's summary and the time it finished."""
-    with db.begin():
-        find_run(db, run_id)
-        db.execute(
-            update(runs)
-            .where(runs.c.run_id == run_id)
-            .values(summary=body.summary, finished_at=now())
-        )
-    return find_run(db, run_id)
+    return full_run(db, run_id)

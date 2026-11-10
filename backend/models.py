@@ -5,27 +5,20 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 
-class StartRun(BaseModel):
+class OpenDispatch(BaseModel):
     run_id: str = Field(min_length=1)
-    cap: int = Field(ge=1)
+    n: int = Field(ge=1, le=25)
+    model: str = Field(min_length=1)
+    reasoning_effort: str = Field(min_length=1)
 
 
-class Todo(BaseModel):
-    content: str = Field(min_length=1)
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
-
-
-class Todos(BaseModel):
-    todos: list[Todo]
-
-
-class FinishRun(BaseModel):
-    summary: str
+class RunClaims(BaseModel):
+    claim_ids: list[str]
 
 
 class StartClaim(BaseModel):
     thread_id: str = Field(min_length=1)
-    run_id: str = Field(min_length=1)
+    run_id: str | None
 
 
 class Step(BaseModel):

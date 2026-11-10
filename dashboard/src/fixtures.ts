@@ -92,9 +92,8 @@ export const ROUTES: Record<string, unknown> = {
   "/claims/CLM-1002": CLAIM,
   "/policies/POL-2002": POLICY,
   "/customers/CUS-3002/claims": HISTORY,
-  "/runs/latest": null,
+  "/dispatches/latest": null,
   "/instructions": {
-    queue: "Plan the run, then hand each claim to work_claim.",
     claim: "Decide the claim from the sections you read.",
   },
 };

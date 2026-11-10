@@ -1,6 +1,7 @@
-"""Working one claim: the claim graph decides it from a clean start on a new
-thread, or carries it on where it stopped. Every step is recorded on the claim,
-and the work is reported back in a line."""
+"""Working one claim: the claim graph decides a waiting claim from a clean start on
+a new thread, or carries a claim in progress on where it stopped. Every step is
+recorded on the claim, each stretch of work is timed, and the work is reported
+back in a line."""
 
 import json
 import time
@@ -82,33 +83,35 @@ def report(
     try:
         with stretch(claim_id, run_id):
             harness.in_own_trace(lambda: record(claim_id, run()))
+    except harness.TRANSIENT:
+        raise
     except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
         error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
     claim = api.get_claim(claim_id)
     return outcome(claim) if claim["decision"] else fail(claim_id, error)
 
 
-def work_claim(claim_id: str, run_id: str, llm: BaseChatModel | None = None) -> str:
-    """Work one claim of a run with the claim graph on a new thread, and report back
-    in a line."""
+def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) -> str:
+    """Work one claim, in a run or in none, and report back in a line: carry a claim
+    in progress on, on its thread and as the same attempt, or start a waiting claim
+    on a new thread. The backend refuses to start any other claim, and the line
+    says why. A rate limit or a timeout leaves the claim in progress and is raised
+    for the caller to wait out."""
+    claim = api.get_claim(claim_id)
+    model = llm or harness.model()
+    if claim["status"] == "in_progress":
+        return report(
+            claim_id,
+            run_id,
+            lambda: harness.carry_on_claim_agent(model, claim, run_id),
+        )
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
-    model = llm or harness.model()
     return report(
         claim_id,
         run_id,
         lambda: harness.run_claim_agent(model, claim_id, thread_id, run_id),
-    )
-
-
-def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
-    """Carry a claim in progress on, on its thread and without a new attempt, and
-    report back in a line."""
-    claim = api.get_claim(claim_id)
-    model = llm or harness.model()
-    return report(
-        claim_id, None, lambda: harness.carry_on_claim_agent(model, claim, None)
     )

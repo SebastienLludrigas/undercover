@@ -22,15 +22,14 @@ test.afterAll(async () => {
   });
 });
 
-/** Open a run and start a claim in it, as the agent does. */
+/** Start a claim in no run, as the agent does when it works one claim. */
 async function start(
   request: APIRequestContext,
   claimId: string,
-  runId: string,
+  threadId: string,
 ) {
-  await request.post("/api/runs", { data: { run_id: runId, cap: 1 } });
   await request.post(`/api/claims/${claimId}/start`, {
-    data: { thread_id: `${runId}-thread`, run_id: runId },
+    data: { thread_id: threadId, run_id: null },
   });
 }
 
@@ -46,7 +45,7 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
   await expect(page.getByText("No decision yet.")).toBeVisible();
 
   const api = "/api/claims/CLM-1003";
-  await start(request, "CLM-1003", "e2e-1");
+  await start(request, "CLM-1003", "e2e-1-thread");
   await request.post(`${api}/steps`, {
     data: {
       kind: "tool_call",
@@ -75,7 +74,7 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
 
 test("a handler signs off a held payout", async ({ page, request }) => {
   const api = "/api/claims/CLM-1020";
-  await start(request, "CLM-1020", "e2e-2");
+  await start(request, "CLM-1020", "e2e-2-thread");
   await request.post(`${api}/decision`, { data: decision(1350) });
   const payment = await request.post(`${api}/payment`, {
     data: { amount: 1350 },
@@ -101,37 +100,50 @@ test("a handler signs off a held payout", async ({ page, request }) => {
   ).toBeVisible();
 });
 
-test("the queue page follows a run", async ({ page, request }) => {
+test("the queue page follows a dispatch", async ({ page, request }) => {
   await page.goto("/");
-  const panel = page.getByRole("region", { name: "Current run" });
+  const panel = page.getByRole("region", { name: "Latest dispatch" });
   await expect(panel).toBeVisible();
 
-  const todos = (statuses: string[]) => ({
-    todos: ["CLM-1005", "CLM-1006", "CLM-1007"].map((claimId, index) => ({
-      content: claimId,
-      status: statuses[index],
-    })),
+  const runId = "e2e-dispatch";
+  const claimIds = ["CLM-1006", "CLM-1007", "CLM-1008"];
+  await request.post("/api/runs/dispatches", {
+    data: {
+      run_id: runId,
+      n: 3,
+      model: "openai/gpt-6-luna",
+      reasoning_effort: "low",
+    },
   });
-  await request.post("/api/runs", { data: { run_id: "e2e-queue", cap: 3 } });
-  await request.put("/api/runs/e2e-queue/todos", {
-    data: todos(["to_do", "to_do", "to_do"]),
+  await request.put(`/api/runs/${runId}/claims`, {
+    data: { claim_ids: claimIds },
   });
-  await expect(panel.getByText("To do")).toHaveCount(3);
+  const claims = panel.getByRole("list", { name: "Dispatched claims" });
+  await expect(claims.getByRole("listitem")).toHaveCount(3);
 
-  await request.put("/api/runs/e2e-queue/todos", {
-    data: todos(["done", "in_progress", "left_for_handler"]),
+  for (const claimId of claimIds) {
+    await request.post(`/api/claims/${claimId}/start`, {
+      data: { thread_id: `${runId}-${claimId}`, run_id: runId },
+    });
+    const line = claims.getByRole("listitem").filter({ hasText: claimId });
+    await expect(line.getByText("In progress")).toBeVisible();
+  }
+  await request.post("/api/claims/CLM-1006/decision", {
+    data: {
+      decision: "refer",
+      payout: 0,
+      section: "4. Baggage",
+      reason: "The airline's report is missing.",
+    },
   });
-  await request.post("/api/runs/e2e-queue/finish", {
-    data: { summary: "One claim decided, one left for a handler." },
-  });
-  await expect(panel.getByText("Done", { exact: true })).toBeVisible();
-  await expect(panel.getByText("In progress", { exact: true })).toBeVisible();
+  await request.post(`/api/runs/${runId}/finish`);
   await expect(
-    panel.getByText("Left for a handler", { exact: true }),
+    panel.getByText("0 approved, 0 declined, and 1 referred."),
   ).toBeVisible();
-  await expect(panel.getByText("To do")).toHaveCount(0);
   await expect(
-    panel.getByText("One claim decided, one left for a handler."),
+    panel.getByText(
+      "Not finished, for the next dispatch: CLM-1007 and CLM-1008.",
+    ),
   ).toBeVisible();
 });
 
@@ -140,7 +152,7 @@ test("a claim page shows what the agent read and its failures", async ({
   request,
 }) => {
   const api = "/api/claims/CLM-1005";
-  await start(request, "CLM-1005", "e2e-3");
+  await start(request, "CLM-1005", "e2e-3-thread");
   for (const [document, number, title] of [
     ["policy_wording", 5, "Baggage and Personal Effects"],
     ["claims_manual", 7, "Interpretation notes"],
@@ -168,7 +180,7 @@ test("a claim page shows what the agent read and its failures", async ({
   const error = "the agent finished without a decision";
   await request.post(`${api}/failure`, { data: { error } });
   await request.post(`${api}/start`, {
-    data: { thread_id: "e2e-3-again", run_id: "e2e-3" },
+    data: { thread_id: "e2e-3-again", run_id: null },
   });
   await request.post(`${api}/failure`, { data: { error } });
   await expect(page.getByText(`Failed: ${error}`)).toHaveCount(2);

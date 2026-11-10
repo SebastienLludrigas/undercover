@@ -63,11 +63,14 @@ runs = Table(
     metadata,
     Column("run_no", Integer, primary_key=True),
     Column("run_id", String, unique=True, nullable=False),
-    Column("cap", Integer, nullable=False),
-    Column("todos", JSON, nullable=False),
-    Column("summary", String),
+    Column("kind", String, nullable=False),
+    Column("n", Integer, nullable=False),
+    Column("model", String, nullable=False),
+    Column("reasoning_effort", String, nullable=False),
+    Column("status", String, nullable=False),
     Column("started_at", String, nullable=False),
     Column("finished_at", String),
+    Column("summary", JSON),
 )
 
 claims = Table(
@@ -89,6 +92,14 @@ claims = Table(
     Column("thread_id", String),
     Column("run_id", ForeignKey("runs.run_id")),
     Column("attempts", Integer, nullable=False),
+)
+
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("run_id", ForeignKey("runs.run_id"), primary_key=True),
+    Column("claim_id", ForeignKey("claims.claim_id"), primary_key=True),
+    Column("position", Integer, nullable=False),
 )
 
 decisions = Table(

@@ -6,19 +6,62 @@ import { App } from "./App";
 import { QUEUE, ROUTES, stubApi } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
-const RUN: Run = {
+const DISPATCH: Run = {
   run_id: "run-1",
-  cap: 4,
-  todos: [
-    { content: "CLM-1001 Maya Patel, trip delay", status: "done" },
-    { content: "CLM-1002 Tom Reyes, baggage", status: "in_progress" },
-    { content: "CLM-1003 Lena Ortiz, medical", status: "to_do" },
-    { content: "CLM-1004 Sam Cole, baggage", status: "left_for_handler" },
-  ],
-  summary: null,
-  started_at: "2026-10-26T20:00:00+00:00",
+  kind: "dispatch",
+  n: 3,
+  model: "openai/gpt-6-luna",
+  reasoning_effort: "low",
+  status: "running",
+  started_at: "2026-11-10T09:00:00+00:00",
   finished_at: null,
-  remaining: ["CLM-1003"],
+  summary: null,
+  claims: [
+    {
+      claim_id: "CLM-1001",
+      status: "decided",
+      decision: "approve",
+      payout: 420,
+      started_at: "2026-11-10T09:00:01+00:00",
+      seconds: 41.5,
+      cost: 0.0123,
+    },
+    {
+      claim_id: "CLM-1004",
+      status: "in_progress",
+      decision: null,
+      payout: null,
+      started_at: "2026-11-10T09:00:01+00:00",
+      seconds: 12,
+      cost: 0.004,
+    },
+    {
+      claim_id: "CLM-1002",
+      status: "waiting",
+      decision: null,
+      payout: null,
+      started_at: null,
+      seconds: 0,
+      cost: 0,
+    },
+  ],
+  cost: 0.0163,
+  seconds: null,
+};
+
+const FINISHED: Run = {
+  ...DISPATCH,
+  status: "finished",
+  finished_at: "2026-11-10T09:05:00+00:00",
+  seconds: 300,
+  summary: {
+    approved: 2,
+    declined: 1,
+    referred: 1,
+    waiting_for_sign_off: [{ claim_id: "CLM-1004", payout: 2240 }],
+    left_for_handler: ["CLM-1005"],
+    unfinished: ["CLM-1006", "CLM-1007"],
+  },
 };
 
 afterEach(() => {
@@ -36,72 +79,90 @@ function renderQueue() {
 }
 
 async function runPanel() {
-  return within(await screen.findByRole("region", { name: "Current run" }));
+  return within(await screen.findByRole("region", { name: "Latest dispatch" }));
 }
 
-it("says when there are no runs yet", async () => {
+it("says when there are no dispatches yet", async () => {
   stubApi();
   renderQueue();
   const panel = await runPanel();
-  expect(await panel.findByText("No runs yet.")).toBeDefined();
+  expect(await panel.findByText("No dispatches yet.")).toBeDefined();
 });
 
-it("puts the current run above the claims table", async () => {
-  stubApi({ ...ROUTES, "/runs/latest": RUN });
+it("puts the latest dispatch above the claims table", async () => {
+  stubApi({ ...ROUTES, "/dispatches/latest": DISPATCH });
   renderQueue();
-  const panel = await screen.findByRole("region", { name: "Current run" });
+  const panel = await screen.findByRole("region", { name: "Latest dispatch" });
   const table = await screen.findByRole("table");
   expect(
     panel.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
-it("shows the run's to-do list with a badge on each item", async () => {
-  stubApi({ ...ROUTES, "/runs/latest": RUN });
+it("shows each of the dispatch's claims and where it stands", async () => {
+  stubApi({ ...ROUTES, "/dispatches/latest": DISPATCH });
   renderQueue();
   const panel = await runPanel();
-  expect(await panel.findByText(/at most 4 claims/)).toBeDefined();
-  const items = panel.getAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual([
-    "DoneCLM-1001 Maya Patel, trip delay",
-    "In progressCLM-1002 Tom Reyes, baggage",
-    "To doCLM-1003 Lena Ortiz, medical",
-    "Left for a handlerCLM-1004 Sam Cole, baggage",
+  const claims = await panel.findByRole("list", { name: "Dispatched claims" });
+  expect(
+    within(claims)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "CLM-1001DecidedApproved$420.00",
+    "CLM-1004In progress",
+    "CLM-1002Waiting",
   ]);
-  expect(panel.getByText("Left for a handler").className).toBe(
-    "badge todo-left_for_handler",
-  );
-  expect(panel.queryByText(/finished/)).toBeNull();
+  expect(
+    within(claims).getByRole("link", { name: "CLM-1004" }).getAttribute("href"),
+  ).toBe("/claims/CLM-1004");
+  expect(panel.queryByText(/approved,/)).toBeNull();
 });
 
-it("shows the summary once the run has finished", async () => {
+it("shows the summary in sentences once the dispatch has finished", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const api = { ...ROUTES, "/runs/latest": RUN };
+  const api = { ...ROUTES, "/dispatches/latest": DISPATCH };
   stubApi(api);
   renderQueue();
   const panel = await runPanel();
-  expect(await panel.findByText(/at most 4 claims/)).toBeDefined();
+  expect(await panel.findByText("CLM-1004")).toBeDefined();
 
-  Object.assign(api, {
-    "/runs/latest": {
-      ...RUN,
-      summary: "Three claims decided and one left for a handler.",
-      finished_at: "2026-10-26T20:05:00+00:00",
-    },
-  });
+  Object.assign(api, { "/dispatches/latest": FINISHED });
   await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+  const summary = await panel.findByRole("list", { name: "Summary" });
   expect(
-    panel.getByText("Three claims decided and one left for a handler."),
-  ).toBeDefined();
-  expect(panel.getByText(/finished/)).toBeDefined();
+    within(summary)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "2 approved, 1 declined, and 1 referred.",
+    "Waiting for a sign-off: CLM-1004 for $2,240.00.",
+    "Left for a handler: CLM-1005.",
+    "Not finished, for the next dispatch: CLM-1006 and CLM-1007.",
+  ]);
 });
 
-it("says when a run has no to-do items yet", async () => {
-  stubApi({ ...ROUTES, "/runs/latest": { ...RUN, cap: 1, todos: [] } });
+it("leaves out the empty parts of a summary", async () => {
+  const summary = {
+    approved: 1,
+    declined: 0,
+    referred: 0,
+    waiting_for_sign_off: [],
+    left_for_handler: [],
+    unfinished: [],
+  };
+  stubApi({ ...ROUTES, "/dispatches/latest": { ...FINISHED, summary } });
   renderQueue();
   const panel = await runPanel();
-  expect(await panel.findByText("No to-do items yet.")).toBeDefined();
-  expect(panel.getByText(/at most 1 claim$/)).toBeDefined();
+  const found = await panel.findByRole("list", { name: "Summary" });
+  expect(within(found).getAllByRole("listitem")).toHaveLength(1);
+});
+
+it("says when a dispatch had no claims to work", async () => {
+  stubApi({ ...ROUTES, "/dispatches/latest": { ...FINISHED, claims: [] } });
+  renderQueue();
+  const panel = await runPanel();
+  expect(await panel.findByText("No claims to work.")).toBeDefined();
 });
 
 it("counts the claims left for a handler", async () => {

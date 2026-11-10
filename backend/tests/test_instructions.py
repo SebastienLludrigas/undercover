@@ -1,7 +1,6 @@
-def test_instructions_for_the_queue_and_a_claim(client):
+def test_instructions_for_working_a_claim(client):
     instructions = client.get("/api/instructions").json()
-    assert set(instructions) == {"queue", "claim"}
-    assert "`work_claim`" in instructions["queue"]
+    assert set(instructions) == {"claim"}
     assert "`list_sections`" in instructions["claim"]
     assert "`read_section`" in instructions["claim"]
 

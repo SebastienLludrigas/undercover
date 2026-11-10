@@ -1,97 +1,210 @@
 import pytest
+from sqlalchemy import update
 
 from backend import runs
+from backend.db import engine
+from backend.tables import claims
 
-TODOS = [
-    {"content": "Work CLM-1002", "status": "in_progress"},
-    {"content": "Work CLM-1001", "status": "to_do"},
-]
-
-
-def open_run(client, run_id="run-1", cap=2):
-    return client.post("/api/runs", json={"run_id": run_id, "cap": cap})
+DISPATCH = {"n": 3, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
 
-def start(client, claim_id, run_id="run-1"):
+def open_dispatch(client, run_id="run-1"):
+    return client.post("/api/runs/dispatches", json={"run_id": run_id, **DISPATCH})
+
+
+def start(client, claim_id, run_id: str | None = "run-1"):
     body = {"thread_id": f"t-{claim_id}", "run_id": run_id}
     return client.post(f"/api/claims/{claim_id}/start", json=body)
 
 
-def fail(client, claim_id, error="The model timed out"):
-    return client.post(f"/api/claims/{claim_id}/failure", json={"error": error})
+def decide(client, claim_id, decision="approve", payout=420.0):
+    body = {"decision": decision, "payout": payout, "section": "3", "reason": "R."}
+    return client.post(f"/api/claims/{claim_id}/decision", json=body)
 
 
-def remaining(client, run_id="run-1"):
-    return client.get(f"/api/runs/{run_id}").json()["remaining"]
+def fail(client, claim_id):
+    return client.post(f"/api/claims/{claim_id}/failure", json={"error": "Timed out"})
 
 
-def test_no_runs_yet(client):
-    response = client.get("/api/runs/latest")
+def record_claims(client, claim_ids, run_id="run-1"):
+    body = {"claim_ids": claim_ids}
+    return client.put(f"/api/runs/{run_id}/claims", json=body)
+
+
+def get_run(client, run_id="run-1"):
+    return client.get(f"/api/runs/{run_id}").json()
+
+
+def set_status(claim_id, status):
+    with engine().begin() as db:
+        db.execute(
+            update(claims).where(claims.c.claim_id == claim_id).values(status=status)
+        )
+
+
+def test_no_dispatches_yet(client):
+    response = client.get("/api/dispatches/latest")
     assert response.status_code == 200
     assert response.json() is None
 
 
-def test_start_run(client):
-    open_run(client)
-    run = client.get("/api/runs/latest").json()
-    assert run["run_id"] == "run-1"
-    assert run["cap"] == 2
-    assert run["todos"] == []
-    assert run["summary"] is None
-    assert run["started_at"]
-    assert run["finished_at"] is None
-    assert run["remaining"] == ["CLM-1001", "CLM-1002"]
+def test_open_dispatch(client):
+    opened = open_dispatch(client).json()
+    assert opened == client.get("/api/dispatches/latest").json()
+    assert {k: opened[k] for k in ["run_id", "kind", *DISPATCH, "status"]} == {
+        "run_id": "run-1",
+        "kind": "dispatch",
+        **DISPATCH,
+        "status": "running",
+    }
+    assert opened["started_at"]
+    assert opened["finished_at"] is None
+    assert opened["summary"] is None
+    assert opened["claims"] == []
+    assert opened["cost"] == 0
+    assert opened["seconds"] is None
 
 
-def test_latest_run_is_the_last_opened_in_the_same_second(client, monkeypatch):
+def test_latest_dispatch_is_the_last_opened_in_the_same_second(client, monkeypatch):
     monkeypatch.setattr(runs, "now", lambda: "2026-11-08T10:00:00+00:00")
-    open_run(client, "run-1")
-    open_run(client, "run-2")
-    assert client.get("/api/runs/latest").json()["run_id"] == "run-2"
+    open_dispatch(client, "run-1")
+    open_dispatch(client, "run-2")
+    assert client.get("/api/dispatches/latest").json()["run_id"] == "run-2"
 
 
-@pytest.mark.parametrize(
-    "body", [{"run_id": "run-1", "cap": 0}, {"run_id": "", "cap": 1}]
-)
-def test_invalid_runs(client, body):
-    assert client.post("/api/runs", json=body).status_code == 422
+@pytest.mark.parametrize("change", [{"n": 0}, {"n": 26}, {"run_id": ""}, {"model": ""}])
+def test_invalid_dispatches(client, change):
+    body = {"run_id": "run-1", **DISPATCH, **change}
+    assert client.post("/api/runs/dispatches", json=body).status_code == 422
 
 
-def test_update_todos(client):
-    open_run(client)
-    response = client.put("/api/runs/run-1/todos", json={"todos": TODOS})
-    assert response.json()["todos"] == TODOS
-    assert client.get("/api/runs/run-1").json()["todos"] == TODOS
+def test_claims_to_work_are_in_progress_and_waiting_oldest_first(client):
+    open_dispatch(client)
+    start(client, "CLM-1008")
+    for claim_id, status in [
+        ("CLM-1001", "decided"),
+        ("CLM-1011", "waiting_for_sign_off"),
+        ("CLM-1018", "left_for_handler"),
+    ]:
+        set_status(claim_id, status)
+    ids = client.get("/api/runs/run-1/claims-to-work").json()
+    queue = client.get("/api/claims").json()
+    expected = [
+        c["claim_id"]
+        for c in sorted(queue, key=lambda c: (c["submitted_on"], c["claim_id"]))
+        if c["status"] in ("in_progress", "waiting")
+    ]
+    assert ids == expected
+    assert ids[:3] == ["CLM-1008", "CLM-1010", "CLM-1015"]
+    assert len(ids) == 22
 
 
-@pytest.mark.parametrize(
-    "todo",
-    [
-        {"content": "Work CLM-1001", "status": "maybe"},
-        {"content": "", "status": "done"},
-    ],
-)
-def test_invalid_todos(client, todo):
-    open_run(client)
-    response = client.put("/api/runs/run-1/todos", json={"todos": [todo]})
-    assert response.status_code == 422
-    assert client.get("/api/runs/run-1").json()["todos"] == []
+def test_record_run_claims_keeps_their_order(client):
+    open_dispatch(client)
+    response = record_claims(client, ["CLM-1003", "CLM-1001", "CLM-1002"])
+    assert response.status_code == 200
+    found = get_run(client)["claims"]
+    assert [c["claim_id"] for c in found] == ["CLM-1003", "CLM-1001", "CLM-1002"]
+    assert found[0] == {
+        "claim_id": "CLM-1003",
+        "status": "waiting",
+        "decision": None,
+        "payout": None,
+        "started_at": None,
+        "seconds": 0,
+        "cost": 0,
+    }
 
 
-def test_finish_run(client):
-    open_run(client)
-    client.post("/api/runs/run-1/finish", json={"summary": "Two claims decided."})
-    run = client.get("/api/runs/latest").json()
-    assert run["summary"] == "Two claims decided."
-    assert run["finished_at"]
+def test_record_run_claims_needs_a_running_dispatch_and_known_claims(client):
+    response = record_claims(client, ["CLM-1001"], "run-9")
+    assert response.status_code == 404
+    open_dispatch(client)
+    response = record_claims(client, ["CLM-1001", "CLM-9999"])
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Claim CLM-9999 not found"}
+    client.post("/api/runs/run-1/finish")
+    response = record_claims(client, ["CLM-1001"])
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Run run-1 is finished, not running"}
+    assert get_run(client)["claims"] == []
+
+
+def test_a_runs_claims_carry_their_cost_and_time_in_the_run(client):
+    open_dispatch(client)
+    open_dispatch(client, "run-2")
+    record_claims(client, ["CLM-1001", "CLM-1002"])
+    for run_id, cost, started_at, seconds in [
+        ("run-1", 0.002, "2026-11-10T09:00:05+00:00", 10.0),
+        ("run-1", 0.003, "2026-11-10T09:00:30+00:00", 5.5),
+        ("run-2", 0.1, "2026-11-10T08:00:00+00:00", 60.0),
+        (None, 0.1, "2026-11-10T07:00:00+00:00", 60.0),
+    ]:
+        call = {"run_id": run_id, "model": "m", "prompt_tokens": 1}
+        call |= {"completion_tokens": 1, "cost": cost}
+        client.post("/api/claims/CLM-1001/model-calls", json=call)
+        stretch = {"run_id": run_id, "started_at": started_at, "seconds": seconds}
+        client.post("/api/claims/CLM-1001/work-times", json=stretch)
+    run = get_run(client)
+    first, second = run["claims"]
+    assert first["started_at"] == "2026-11-10T09:00:05+00:00"
+    assert first["seconds"] == 15.5
+    assert first["cost"] == pytest.approx(0.005)
+    assert (second["started_at"], second["seconds"], second["cost"]) == (None, 0, 0)
+    assert run["cost"] == pytest.approx(0.005)
+
+
+def test_finish_a_dispatch_with_its_summary(client, monkeypatch):
+    open_dispatch(client)
+    ids = ["CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004", "CLM-1005", "CLM-1006"]
+    record_claims(client, [*ids, "CLM-1007"])
+    for claim_id in ids:
+        start(client, claim_id)
+    decide(client, "CLM-1001")
+    client.post("/api/claims/CLM-1001/payment", json={"amount": 420.0})
+    decide(client, "CLM-1002", "decline", 0)
+    decide(client, "CLM-1003", "refer", 0)
+    decide(client, "CLM-1004", payout=2240.0)
+    fail(client, "CLM-1005")
+    start(client, "CLM-1005")
+    fail(client, "CLM-1005")
+    assert get_run(client)["summary"] is None
+
+    monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:10:00+00:00")
+    finished = client.post("/api/runs/run-1/finish").json()
+    assert finished["status"] == "finished"
+    assert finished["finished_at"] == "2026-11-10T09:10:00+00:00"
+    summary = {
+        "approved": 2,
+        "declined": 1,
+        "referred": 1,
+        "waiting_for_sign_off": [{"claim_id": "CLM-1004", "payout": 2240.0}],
+        "left_for_handler": ["CLM-1005"],
+        "unfinished": ["CLM-1006", "CLM-1007"],
+    }
+    assert finished["summary"] == summary
+
+    client.post("/api/claims/CLM-1004/sign-off", json={"handler_id": "HND-01"})
+    client.post("/api/claims/CLM-1004/payment", json={"amount": 2240.0})
+    assert get_run(client)["summary"] == summary
+    second = client.post("/api/runs/run-1/finish")
+    assert second.status_code == 409
+    assert second.json() == {"detail": "Run run-1 is finished, not running"}
+
+
+def test_a_finished_run_has_its_seconds(client, monkeypatch):
+    monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:00:00+00:00")
+    open_dispatch(client)
+    monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:02:30+00:00")
+    assert client.post("/api/runs/run-1/finish").json()["seconds"] == 150
 
 
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
         ("get", "/api/runs/run-9", None),
-        ("put", "/api/runs/run-9/todos", {"todos": []}),
-        ("post", "/api/runs/run-9/finish", {"summary": "Done."}),
+        ("get", "/api/runs/run-9/claims-to-work", None),
+        ("post", "/api/runs/run-9/finish", None),
     ],
 )
 def test_unknown_run(client, method, path, body):
@@ -107,73 +220,53 @@ def test_start_claim_needs_a_known_run(client):
 
 
 def test_start_claim_records_the_run(client):
-    open_run(client)
+    open_dispatch(client)
     claim = start(client, "CLM-1001").json()
     assert claim["run_id"] == "run-1"
     assert claim["thread_id"] == "t-CLM-1001"
     assert claim["attempts"] == 0
 
 
-def test_the_cap(client):
-    open_run(client)
-    assert start(client, "CLM-1001").status_code == 200
-    assert start(client, "CLM-1002").status_code == 200
-    response = start(client, "CLM-1003")
-    assert response.status_code == 409
-    assert response.json() == {"detail": "Run run-1 has reached its cap of 2 claims"}
-    assert client.get("/api/claims/CLM-1003").json()["status"] == "waiting"
-    assert remaining(client) == []
+def test_start_claim_without_a_run(client):
+    claim = start(client, "CLM-1001", None).json()
+    assert claim["status"] == "in_progress"
+    assert claim["run_id"] is None
 
 
-def test_another_run_has_its_own_cap(client):
-    open_run(client, "run-1", cap=1)
-    start(client, "CLM-1001")
-    open_run(client, "run-2", cap=1)
-    assert start(client, "CLM-1002", "run-2").status_code == 200
-
-
-def test_remaining_lists_the_runs_own_claims_first(client):
-    open_run(client, cap=3)
-    start(client, "CLM-1005")
-    fail(client, "CLM-1005")
-    assert remaining(client) == ["CLM-1005", "CLM-1001", "CLM-1002"]
+def test_a_run_has_no_cap(client):
+    open_dispatch(client)
+    for claim_id in ["CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004"]:
+        assert start(client, claim_id).status_code == 200
 
 
 def test_a_failed_claim_goes_back_in_the_queue(client):
-    open_run(client)
+    open_dispatch(client)
     start(client, "CLM-1001")
-    start(client, "CLM-1002")
     claim = fail(client, "CLM-1001").json()
     assert claim["status"] == "waiting"
     assert claim["attempts"] == 1
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [(s["kind"], s["content"]) for s in steps] == [
-        ("error", "The model timed out")
-    ]
-    assert remaining(client) == ["CLM-1001"]
+    assert [(s["kind"], s["content"]) for s in steps] == [("error", "Timed out")]
 
 
 def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
-    open_run(client)
+    open_dispatch(client)
     start(client, "CLM-1001")
-    start(client, "CLM-1002")
     fail(client, "CLM-1001")
     assert start(client, "CLM-1001").status_code == 200
-    claim = fail(client, "CLM-1001", "No decision").json()
+    claim = fail(client, "CLM-1001").json()
     assert claim["status"] == "left_for_handler"
     assert claim["attempts"] == 2
     assert start(client, "CLM-1001").status_code == 409
-    assert remaining(client) == []
 
 
 def test_fail_needs_a_claim_in_progress(client):
-    open_run(client)
+    open_dispatch(client)
     response = fail(client, "CLM-1001")
     assert response.status_code == 409
     assert response.json() == {"detail": "Claim CLM-1001 is waiting, not in_progress"}
     start(client, "CLM-1001")
-    body = {"decision": "refer", "payout": 0, "section": "9", "reason": "Unclear."}
-    client.post("/api/claims/CLM-1001/decision", json=body)
+    decide(client, "CLM-1001", "refer", 0)
     response = fail(client, "CLM-1001")
     assert response.status_code == 409
     assert response.json() == {"detail": "Claim CLM-1001 is decided, not in_progress"}

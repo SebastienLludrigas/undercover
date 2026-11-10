@@ -26,7 +26,9 @@ def db_path() -> Path:
 @cache
 def engine_for(url: str) -> Engine:
     """Create the one engine for a database URL. SQLite opens a connection per
-    use; Postgres keeps a pool of 4, in the undercover schema."""
+    use; Postgres keeps a pool of 4, in the undercover schema, and a request waits
+    up to 120 seconds for a connection, since 25 claim agents send requests at
+    once."""
     if url.startswith("sqlite"):
         return create_engine(url, poolclass=NullPool)
     return create_engine(
@@ -34,6 +36,7 @@ def engine_for(url: str) -> Engine:
         connect_args={"options": f"-c search_path={SCHEMA}"},
         pool_size=4,
         max_overflow=0,
+        pool_timeout=120,
     )
 
 

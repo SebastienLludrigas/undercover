@@ -257,28 +257,28 @@ Make GPT-6 Luna the default. Add `model_calls` and `work_times`, `record_model_c
 
 Reshape `runs`, add `run_claims`, and add `open_dispatch`, `get_run`'s claims and cost, `list_claims_to_work`, `record_run_claims`, `finish_run` with the summary, `get_latest_dispatch`, and `start_claim` without the cap. Build `claim.work` and the dispatcher, a saver per claim run with the pools' 120-second waits, the Langfuse tags and the `resuming` set. Remove the queue agent, its middleware, `queue.md`, the to-do list and `uv run -m agent` without a claim id. The run panel shows the latest dispatch, read only, and the instructions page the claim agent's instructions.
 
-- [ ] A pytest test checks the dispatcher's nodes, `list_claims`, `work_claim` and `finish_run`, and its edges against the design, and that `work_claim` has the real `RETRY`: three attempts on `TRANSIENT`, waiting 10 seconds first
-- [ ] pytest: in the tests the dispatcher's `RETRY` has `initial_interval` 0 and `jitter` off, with its three attempts, and `uv run pytest agent -q --durations=5` lists no dispatcher or service test taking a second or more
-- [ ] A test records LangGraph's behavior: a graph whose worker has an `error_handler` and fails beside another worker raises from `invoke` after the handler has run
-- [ ] Backend pytest: `list_claims_to_work` gives a dispatch the queue's claims in progress and waiting, oldest submitted first, and none decided, waiting for a sign-off or left for a handler. `record_run_claims` keeps their order, and needs a running dispatch (404, 409) and known claims (404)
-- [ ] Stub model test: a dispatch of six claims at N=2 decides all six, with never more than two in the claim agent at once and two at some point
-- [ ] Stub model test: a dispatch carries on a claim left in progress, on its thread, with `attempts` unchanged and one decision. The claim is among the new dispatch's claims and still among the stopped one's
-- [ ] Stub model test: a claim in progress that is in `resuming` is skipped and stays as it was
-- [ ] Stub model test: the stub raises a rate limit on every try of the `agent` node, once, then replies. The worker's retry carries the claim on: same thread, `attempts` 0, one decision, no `error` step, both stretches with the dispatch, and the dispatch's other claims are decided
-- [ ] Stub model test: the stub always rate-limits one claim. The worker tries it three times, in under a second with the waits at zero, then the claim stays `in_progress` with no `error` step and its line is `CLM-…  left for the next dispatch: ModelRateLimitError: …`, while the other claims are decided and the dispatch finishes. The same holds for a timeout. The next dispatch carries the claim on as the same attempt
-- [ ] Stub model test: a claim that finishes without a decision on its first attempt is worked once more in the same dispatch, as attempt 2 on a new thread, and decided. One that fails both times is left for a handler and not tried a third time, and the dispatch still finishes
-- [ ] Stub model test: when `start_claim` is refused because the claim is no longer waiting, the dispatch reports it and works the rest
-- [ ] Backend pytest: with one claim of a dispatch paid, one declined, one referred, one waiting for sign-off for 2,240.00, one left for a handler, one in progress and one back in the queue, `finish_run` gives the summary `{approved: 2, declined: 1, referred: 1, waiting_for_sign_off: [{claim_id, payout: 2240.0}], left_for_handler: [...], unfinished: [the last two]}` and a finish time, and the summary stays the same after the held claim is signed off and paid. A second `finish_run` returns 409. A running dispatch has no summary yet
-- [ ] pytest: with `DATABASE_URL`, the pool has at most 4 connections and `timeout=120`, and two claim runs get two `PostgresSaver`s on that pool (the pool replaced by a stand-in, so nothing connects); without it, every claim run shares the one `InMemorySaver`. The backend's engine on Postgres has `pool_timeout=120`
-- [ ] Stub model test: each claim's run in a dispatch is a root run in its own session, tagged with the dispatch's id in `langfuse_tags`; a claim worked on its own has no tag
-- [ ] Stub model test: `uv run -m agent CLM-1001` works the claim with no run and prints its line; `uv run -m agent` without a claim id exits with argparse's usage message
-- [ ] `agent/queue.py` and `backend/instructions/queue.md` are gone, and `grep -rn "update_todos\|todos\|QUEUE_TOOLS\|RunContext\|run_queue_agent\|catch_up" agent backend dashboard/src e2e` finds nothing
-- [ ] `curl -s localhost:8000/api/instructions` returns `claim` only
-- [ ] The OpenAPI rules test passes, for the backend and the agent's service
-- [ ] vitest: the run panel shows the latest dispatch's claims with their status, decision and payout, and its summary in sentences once it finishes; "No dispatches yet." before the first
-- [ ] e2e: the queue page follows a dispatch the test plays out through the API: each claim appears as the test starts it, and the summary once the test finishes the dispatch
-- [ ] After `npm run seed`, with `npm run dev` running: `open_dispatch` through curl, then `list_claims_to_work` returns the 25 claims oldest submitted first, and `get_latest_dispatch` returns the dispatch with no claims yet
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] A pytest test checks the dispatcher's nodes, `list_claims`, `work_claim` and `finish_run`, and its edges against the design, and that `work_claim` has the real `RETRY`: three attempts on `TRANSIENT`, waiting 10 seconds first
+- [x] pytest: in the tests the dispatcher's `RETRY` has `initial_interval` 0 and `jitter` off, with its three attempts, and `uv run pytest agent -q --durations=5` lists no dispatcher or service test taking a second or more
+- [x] A test records LangGraph's behavior: a graph whose worker has an `error_handler` and fails beside another worker raises from `invoke` after the handler has run
+- [x] Backend pytest: `list_claims_to_work` gives a dispatch the queue's claims in progress and waiting, oldest submitted first, and none decided, waiting for a sign-off or left for a handler. `record_run_claims` keeps their order, and needs a running dispatch (404, 409) and known claims (404)
+- [x] Stub model test: a dispatch of six claims at N=2 decides all six, with never more than two in the claim agent at once and two at some point
+- [x] Stub model test: a dispatch carries on a claim left in progress, on its thread, with `attempts` unchanged and one decision. The claim is among the new dispatch's claims and still among the stopped one's
+- [x] Stub model test: a claim in progress that is in `resuming` is skipped and stays as it was
+- [x] Stub model test: the stub raises a rate limit on every try of the `agent` node, once, then replies. The worker's retry carries the claim on: same thread, `attempts` 0, one decision, no `error` step, both stretches with the dispatch, and the dispatch's other claims are decided
+- [x] Stub model test: the stub always rate-limits one claim. The worker tries it three times, in under a second with the waits at zero, then the claim stays `in_progress` with no `error` step and its line is `CLM-…  left for the next dispatch: ModelRateLimitError: …`, while the other claims are decided and the dispatch finishes. The same holds for a timeout. The next dispatch carries the claim on as the same attempt
+- [x] Stub model test: a claim that finishes without a decision on its first attempt is worked once more in the same dispatch, as attempt 2 on a new thread, and decided. One that fails both times is left for a handler and not tried a third time, and the dispatch still finishes
+- [x] Stub model test: when `start_claim` is refused because the claim is no longer waiting, the dispatch reports it and works the rest
+- [x] Backend pytest: with one claim of a dispatch paid, one declined, one referred, one waiting for sign-off for 2,240.00, one left for a handler, one in progress and one back in the queue, `finish_run` gives the summary `{approved: 2, declined: 1, referred: 1, waiting_for_sign_off: [{claim_id, payout: 2240.0}], left_for_handler: [...], unfinished: [the last two]}` and a finish time, and the summary stays the same after the held claim is signed off and paid. A second `finish_run` returns 409. A running dispatch has no summary yet
+- [x] pytest: with `DATABASE_URL`, the pool has at most 4 connections and `timeout=120`, and two claim runs get two `PostgresSaver`s on that pool (the pool replaced by a stand-in, so nothing connects); without it, every claim run shares the one `InMemorySaver`. The backend's engine on Postgres has `pool_timeout=120`
+- [x] Stub model test: each claim's run in a dispatch is a root run in its own session, tagged with the dispatch's id in `langfuse_tags`; a claim worked on its own has no tag
+- [x] Stub model test: `uv run -m agent CLM-1001` works the claim with no run and prints its line; `uv run -m agent` without a claim id exits with argparse's usage message
+- [x] `agent/queue.py` and `backend/instructions/queue.md` are gone, and `grep -rn "update_todos\|todos\|QUEUE_TOOLS\|RunContext\|run_queue_agent\|catch_up" agent backend dashboard/src e2e` finds nothing
+- [x] `curl -s localhost:8000/api/instructions` returns `claim` only
+- [x] The OpenAPI rules test passes, for the backend and the agent's service
+- [x] vitest: the run panel shows the latest dispatch's claims with their status, decision and payout, and its summary in sentences once it finishes; "No dispatches yet." before the first
+- [x] e2e: the queue page follows a dispatch the test plays out through the API: each claim appears as the test starts it, and the summary once the test finishes the dispatch
+- [x] After `npm run seed`, with `npm run dev` running: `open_dispatch` through curl, then `list_claims_to_work` returns the 25 claims oldest submitted first, and `get_latest_dispatch` returns the dispatch with no claims yet
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 3: Starting a dispatch from the dashboard
 
