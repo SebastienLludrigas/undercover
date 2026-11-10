@@ -284,17 +284,17 @@ Reshape `runs`, add `run_claims`, and add `open_dispatch`, `get_run`'s claims an
 
 The agent's service gets `start_dispatch`, the lock and the lifespan that stops old runs, and the backend `start_dispatch` and `stop_runs`. The run panel gets its start form, its model cost and time, and Running, Finished or Stopped.
 
-- [ ] pytest, service in process: `start_dispatch` with N=3 answers 202 with a run id at once. The dispatch is then recorded with N, the model and the reasoning effort, works every claim, and finishes with its cost and seconds
-- [ ] pytest: a second `start_dispatch` while the first runs gets 409, and the first still finishes; a start after it is accepted
-- [ ] pytest: the service's startup marks a running dispatch `stopped` and leaves a finished one as it was. A dispatch whose dispatcher fails is marked `stopped`, and the next start is accepted
-- [ ] Backend pytest: `start_dispatch` sends N to the agent's service and returns its answer. The service's 409 comes back as 409 with its message. When the service can't be reached, it returns 503 "The agent's service isn't running." In every case the backend has written no run
-- [ ] pytest: N of 0 or 26 gets 422 from the backend and from the service
-- [ ] `grep -rn "UNDERCOVER_AGENT\|8002" backend --include=*.py` finds them only in `backend/agent_service.py`
-- [ ] vitest: the start form starts at 3, takes 1 to 25 and sends N; a refusal shows the backend's message; the panel shows the dispatch's status, N, model cost and time
-- [ ] e2e: a handler sets 5 claim agents and starts a dispatch, and the stand-in gets `POST /dispatches` with `{"n": 5}`
-- [ ] Browser, with `npm run dev:backend` and `npm run dev:dashboard` running and not the service: pressing Start shows "The agent's service isn't running."
-- [ ] Browser: screenshots of the run panel with a dispatch played out through curl, in light and dark mode, show rounded panels with no outlines, no one-edge borders and no gradients, and `browser_console_messages` shows no errors
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] pytest, service in process: `start_dispatch` with N=3 answers 202 with a run id at once. The dispatch is then recorded with N, the model and the reasoning effort, works every claim, and finishes with its cost and seconds
+- [x] pytest: a second `start_dispatch` while the first runs gets 409, and the first still finishes; a start after it is accepted
+- [x] pytest: the service's startup marks a running dispatch `stopped` and leaves a finished one as it was. A dispatch whose dispatcher fails is marked `stopped`, and the next start is accepted
+- [x] Backend pytest: `start_dispatch` sends N to the agent's service and returns its answer. The service's 409 comes back as 409 with its message. When the service can't be reached, it returns 503 "The agent's service isn't running." In every case the backend has written no run
+- [x] pytest: N of 0 or 26 gets 422 from the backend and from the service
+- [x] `grep -rn "UNDERCOVER_AGENT\|8002" backend --include=*.py` finds them only in `backend/agent_service.py`
+- [x] vitest: the start form starts at 3, takes 1 to 25 and sends N; a refusal shows the backend's message; the panel shows the dispatch's status, N, model cost and time
+- [x] e2e: a handler sets 5 claim agents and starts a dispatch, and the stand-in gets `POST /dispatches` with `{"n": 5}`
+- [x] Browser, with `npm run dev:backend` and `npm run dev:dashboard` running and not the service: pressing Start shows "The agent's service isn't running."
+- [x] Browser: screenshots of the run panel with a dispatch played out through curl, in light and dark mode, show rounded panels with no outlines, no one-edge borders and no gradients, and `browser_console_messages` shows no errors
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 4: Evaluations
 

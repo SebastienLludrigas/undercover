@@ -1,9 +1,12 @@
-"""The backend's one way to the agent's service: its address and `resume_claim`."""
+"""The backend's one way to the agent's service: its address, `resume_claim` and
+the starts of its runs."""
 
 import logging
 import os
+from typing import Any
 
 import httpx
+from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -23,3 +26,22 @@ def resume_claim(claim_id: str) -> None:
             http.post(f"/claims/{claim_id}/resume").raise_for_status()
     except httpx.HTTPError as error:
         logger.warning("The agent's service didn't pick up %s: %s", claim_id, error)
+
+
+def start_run(path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Ask the agent's service to start a run, and return its run id. Its 409 comes
+    back as a 409 with its message, and a service that can't be reached as a 503."""
+    try:
+        with client() as http:
+            response = http.post(path, json=body)
+    except httpx.TransportError as error:
+        raise HTTPException(503, "The agent's service isn't running.") from error
+    if response.status_code == httpx.codes.CONFLICT:
+        raise HTTPException(response.status_code, response.json()["detail"])
+    response.raise_for_status()
+    return response.json()
+
+
+def start_dispatch(n: int) -> dict[str, Any]:
+    """Ask the agent's service to start a dispatch with n claim agents at once."""
+    return start_run("/dispatches", {"n": n})

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { date, label, money } from "./format";
+import { cost, date, duration, label, money } from "./format";
 
 it("formats money in US dollars", () => {
   expect(money(1150)).toBe("$1,150.00");
@@ -12,4 +12,16 @@ it("formats ISO dates", () => {
 
 it("turns codes into labels", () => {
   expect(label("trip_delay")).toBe("Trip delay");
+});
+
+it("formats a model cost to four decimal places", () => {
+  expect(cost(0.0163)).toBe("$0.0163");
+  expect(cost(1.5)).toBe("$1.5000");
+  expect(cost(0)).toBe("$0.0000");
+});
+
+it("formats seconds as a time", () => {
+  expect(duration(41.4)).toBe("41s");
+  expect(duration(300)).toBe("5m 0s");
+  expect(duration(152.6)).toBe("2m 33s");
 });

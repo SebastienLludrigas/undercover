@@ -1,7 +1,20 @@
+import { useState, type SubmitEvent } from "react";
 import { Link } from "react-router";
-import { paths, type Run, type RunClaim, type Summary } from "./api";
-import { DecisionBadge, Pending, StatusBadge } from "./components";
-import { listing, moment, money } from "./format";
+import {
+  paths,
+  startDispatch,
+  type Run,
+  type RunClaim,
+  type Summary,
+} from "./api";
+import {
+  ClaimAgentsField,
+  DecisionBadge,
+  Pending,
+  RunStatusBadge,
+  StatusBadge,
+} from "./components";
+import { cost, duration, listing, moment, money } from "./format";
 import { useResource } from "./useResource";
 
 /** Write a dispatch's summary in sentences, leaving out what is empty. */
@@ -42,9 +55,55 @@ function ClaimLine({ claim }: Readonly<{ claim: RunClaim }>) {
   );
 }
 
+/** Start a dispatch with the claim agents the handler sets; the latest dispatch
+ * shows it once the agent's service opens it. */
+function StartForm() {
+  const [n, setN] = useState("3");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSending(true);
+    setError("");
+    startDispatch(Number(n))
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        setSending(false);
+      });
+  };
+
+  return (
+    <form className="start-form" onSubmit={submit}>
+      <ClaimAgentsField value={n} onChange={setN} />
+      <button type="submit" disabled={sending}>
+        Start
+      </button>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function RunView({ run }: Readonly<{ run: Run }>) {
   return (
     <>
+      <ul className="run-facts" aria-label="About the dispatch">
+        <li>
+          <RunStatusBadge status={run.status} />
+        </li>
+        <li>
+          {run.n === 1 ? "1 claim agent" : `${String(run.n)} claim agents`} at
+          once
+        </li>
+        <li>Model cost {cost(run.cost)}</li>
+        {run.seconds !== null && <li>Took {duration(run.seconds)}</li>}
+      </ul>
       <p className="muted">
         Started {moment(run.started_at)}
         {run.finished_at && `, finished ${moment(run.finished_at)}`}
@@ -72,6 +131,7 @@ export function RunPanel() {
   return (
     <section className="panel run" aria-label="Latest dispatch">
       <h2>Latest dispatch</h2>
+      <StartForm />
       {run.state !== "loaded" && <Pending resource={run} />}
       {run.state === "loaded" &&
         (run.data ? (

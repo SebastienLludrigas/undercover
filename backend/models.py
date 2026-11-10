@@ -5,6 +5,10 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 
+class StartDispatch(BaseModel):
+    n: int = Field(ge=1, le=25)
+
+
 class OpenDispatch(BaseModel):
     run_id: str = Field(min_length=1)
     n: int = Field(ge=1, le=25)

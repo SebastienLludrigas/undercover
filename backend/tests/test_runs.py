@@ -1,9 +1,13 @@
+import json
+
+import httpx
 import pytest
 from sqlalchemy import update
 
-from backend import runs
+from backend import agent_service, runs
 from backend.db import engine
 from backend.tables import claims
+from backend.tests.conftest import agent_client
 
 DISPATCH = {"n": 3, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
@@ -197,6 +201,68 @@ def test_a_finished_run_has_its_seconds(client, monkeypatch):
     open_dispatch(client)
     monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:02:30+00:00")
     assert client.post("/api/runs/run-1/finish").json()["seconds"] == 150
+
+
+def service_answers(monkeypatch, response):
+    """Make the agent's service record each request's path and body, and answer
+    with `response`."""
+    seen = []
+
+    def service(request):
+        seen.append((request.method, request.url.path, json.loads(request.content)))
+        return response
+
+    monkeypatch.setattr(agent_service, "client", agent_client(service))
+    return seen
+
+
+def test_start_dispatch_asks_the_agents_service(client, monkeypatch):
+    answer = httpx.Response(202, json={"run_id": "run-7"})
+    seen = service_answers(monkeypatch, answer)
+    response = client.post("/api/dispatches", json={"n": 5})
+    assert response.status_code == 202
+    assert response.json() == {"run_id": "run-7"}
+    assert seen == [("POST", "/dispatches", {"n": 5})]
+    assert client.get("/api/dispatches/latest").json() is None
+
+
+def test_start_dispatch_relays_the_services_refusal(client, monkeypatch):
+    detail = "A dispatch or evaluation is already running"
+    service_answers(monkeypatch, httpx.Response(409, json={"detail": detail}))
+    response = client.post("/api/dispatches", json={"n": 3})
+    assert response.status_code == 409
+    assert response.json() == {"detail": detail}
+    assert client.get("/api/dispatches/latest").json() is None
+
+
+def test_start_dispatch_when_the_service_isnt_running(client, monkeypatch):
+    def unreachable(request):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(agent_service, "client", agent_client(unreachable))
+    response = client.post("/api/dispatches", json={"n": 3})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "The agent's service isn't running."}
+    assert client.get("/api/dispatches/latest").json() is None
+
+
+@pytest.mark.parametrize("n", [0, 26])
+def test_start_dispatch_takes_1_to_25_claim_agents(client, agent_calls, n):
+    assert client.post("/api/dispatches", json={"n": n}).status_code == 422
+    assert agent_calls == []
+
+
+def test_stop_runs_stops_every_running_run(client):
+    open_dispatch(client, "run-1")
+    client.post("/api/runs/run-1/finish")
+    open_dispatch(client, "run-2")
+    finished = get_run(client, "run-1")
+    response = client.post("/api/runs/stop")
+    assert response.status_code == 200
+    assert response.json() == ["run-2"]
+    assert get_run(client, "run-2")["status"] == "stopped"
+    assert get_run(client, "run-1") == finished
+    assert client.post("/api/runs/stop").json() == []
 
 
 @pytest.mark.parametrize(

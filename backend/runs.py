@@ -7,8 +7,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, Select, delete, func, insert, select, update
 
+from backend import agent_service
 from backend.db import DB, all_rows, first_row, now
-from backend.models import OpenDispatch, RunClaims
+from backend.models import OpenDispatch, RunClaims, StartDispatch
 from backend.tables import claims, decisions, model_calls, run_claims, runs, work_times
 
 router = APIRouter(prefix="/api")
@@ -123,6 +124,12 @@ def require_claims(db: Connection, claim_ids: list[str]) -> None:
             raise HTTPException(404, f"Claim {claim_id} not found")
 
 
+@router.post("/dispatches", operation_id="start_dispatch", status_code=202)
+def start_dispatch(body: StartDispatch) -> dict[str, Any]:
+    """Ask the agent's service to start a dispatch with N claim agents at once."""
+    return agent_service.start_dispatch(body.n)
+
+
 @router.post("/runs/dispatches", operation_id="open_dispatch")
 def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
     """Open a running dispatch with its N, model and reasoning effort."""
@@ -180,6 +187,19 @@ def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
         if rows:
             db.execute(insert(run_claims), rows)
     return full_run(db, run_id)
+
+
+@router.post("/runs/stop", operation_id="stop_runs")
+def stop_runs(db: DB) -> list[str]:
+    """Mark every running run stopped, and list their ids."""
+    with db.begin():
+        running = list(
+            db.scalars(select(runs.c.run_id).where(runs.c.status == "running"))
+        )
+        db.execute(
+            update(runs).where(runs.c.run_id.in_(running)).values(status="stopped")
+        )
+    return running
 
 
 @router.post("/runs/{run_id}/finish", operation_id="finish_run")

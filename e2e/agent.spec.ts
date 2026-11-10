@@ -1,15 +1,31 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 
-/** The requests the stand-in for the agent's service gets, such as
- * `POST /claims/CLM-1020/resume`. */
-const agentRequests: string[] = [];
+/** A request the stand-in for the agent's service gets, such as
+ * `POST /dispatches` with `{ n: 5 }`. */
+interface AgentRequest {
+  request: string;
+  body: unknown;
+}
+
+const agentRequests: AgentRequest[] = [];
 let agent: Server;
 
 test.beforeAll(async () => {
   agent = createServer((request, response) => {
-    agentRequests.push(`${request.method ?? ""} ${request.url ?? ""}`);
-    response.writeHead(202).end();
+    let body = "";
+    request.on("data", (chunk: Buffer) => {
+      body += chunk.toString();
+    });
+    request.on("end", () => {
+      agentRequests.push({
+        request: `${request.method ?? ""} ${request.url ?? ""}`,
+        body: body ? JSON.parse(body) : null,
+      });
+      response
+        .writeHead(202, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ run_id: "stand-in" }));
+    });
   });
   await new Promise<void>((resolve) => {
     agent.listen(8003, "127.0.0.1", resolve);
@@ -91,7 +107,7 @@ test("a handler signs off a held payout", async ({ page, request }) => {
   await expect(page.getByText("Signed off by Dana Whitfield on")).toBeVisible();
   await expect
     .poll(() => agentRequests)
-    .toContain("POST /claims/CLM-1020/resume");
+    .toContainEqual({ request: "POST /claims/CLM-1020/resume", body: null });
 
   await request.post(`${api}/payment`, { data: { amount: 1350 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
@@ -145,6 +161,18 @@ test("the queue page follows a dispatch", async ({ page, request }) => {
       "Not finished, for the next dispatch: CLM-1007 and CLM-1008.",
     ),
   ).toBeVisible();
+});
+
+test("a handler starts a dispatch", async ({ page }) => {
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: "Latest dispatch" });
+  await panel.getByLabel("Claim agents at once").fill("5");
+  await panel.getByRole("button", { name: "Start" }).click();
+  await expect
+    .poll(() => agentRequests)
+    .toContainEqual({ request: "POST /dispatches", body: { n: 5 } });
+  await expect(panel.getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
 test("a claim page shows what the agent read and its failures", async ({

@@ -1,4 +1,4 @@
-import type { DecisionKind, Status } from "./api";
+import type { DecisionKind, RunStatus, Status } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -15,6 +15,26 @@ export function listing(words: string[]): string {
 /** Format an amount in US dollars, such as $1,250.00. */
 export function money(amount: number): string {
   return dollars.format(amount);
+}
+
+const costs = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
+});
+
+/** Format a model cost in US dollars to four decimal places, such as $0.0163. */
+export function cost(amount: number): string {
+  return costs.format(amount);
+}
+
+/** Format seconds as a time, such as 41s or 2m 33s. */
+export function duration(seconds: number): string {
+  const whole = Math.round(seconds);
+  const minutes = Math.floor(whole / 60);
+  const rest = `${String(whole % 60)}s`;
+  return minutes ? `${String(minutes)}m ${rest}` : rest;
 }
 
 const days = new Intl.DateTimeFormat("en-US", {
@@ -55,4 +75,10 @@ export const DECISIONS: Record<DecisionKind, string> = {
   approve: "Approved",
   decline: "Declined",
   refer: "Referred",
+};
+
+export const RUN_STATUSES: Record<RunStatus, string> = {
+  running: "Running",
+  finished: "Finished",
+  stopped: "Stopped",
 };

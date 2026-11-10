@@ -257,8 +257,32 @@ td.mono,
   color: #ffffff;
 }
 
+.run-running {
+  background: var(--marigold);
+}
+
+.run-finished {
+  background: var(--sea-green);
+}
+
+.run-stopped {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
 .run {
   margin-bottom: 24px;
+}
+
+.run-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+  font-weight: 500;
 }
 
 .run-claims,
@@ -364,34 +388,48 @@ td.mono,
   font-weight: 600;
 }
 
-.sign-off {
+.sign-off,
+.start-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
+.start-form {
+  margin-bottom: 16px;
+}
+
 .sign-off select,
-.sign-off button {
+.sign-off button,
+.start-form input,
+.start-form button {
   padding: 8px 14px;
   border: none;
   border-radius: 999px;
   font: inherit;
 }
 
-.sign-off select {
+.sign-off select,
+.start-form input {
   background: var(--soft);
   color: var(--ink);
 }
 
-.sign-off button {
+.start-form input {
+  width: 5.5em;
+}
+
+.sign-off button,
+.start-form button {
   background: var(--sea-green);
   color: var(--midnight);
   font-weight: 600;
   cursor: pointer;
 }
 
-.sign-off button:disabled {
+.sign-off button:disabled,
+.start-form button:disabled {
   opacity: 0.6;
   cursor: default;
 }

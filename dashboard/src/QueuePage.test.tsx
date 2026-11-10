@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Run } from "./api";
@@ -163,6 +170,79 @@ it("says when a dispatch had no claims to work", async () => {
   renderQueue();
   const panel = await runPanel();
   expect(await panel.findByText("No claims to work.")).toBeDefined();
+});
+
+it("shows the dispatch's status, claim agents and model cost while it runs", async () => {
+  stubApi({ ...ROUTES, "/dispatches/latest": DISPATCH });
+  renderQueue();
+  const panel = await runPanel();
+  const facts = await panel.findByRole("list", { name: "About the dispatch" });
+  expect(
+    within(facts)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Running", "3 claim agents at once", "Model cost $0.0163"]);
+});
+
+it("shows a finished dispatch's time", async () => {
+  stubApi({ ...ROUTES, "/dispatches/latest": FINISHED });
+  renderQueue();
+  const panel = await runPanel();
+  const facts = await panel.findByRole("list", { name: "About the dispatch" });
+  expect(within(facts).getByText("Finished")).toBeDefined();
+  expect(within(facts).getByText("Took 5m 0s")).toBeDefined();
+});
+
+it("shows a stopped dispatch", async () => {
+  const stopped = { ...DISPATCH, status: "stopped" as const };
+  stubApi({ ...ROUTES, "/dispatches/latest": stopped });
+  renderQueue();
+  const panel = await runPanel();
+  expect(await panel.findByText("Stopped")).toBeDefined();
+});
+
+it("starts a dispatch with the claim agents the handler sets", async () => {
+  const fetch = stubApi({
+    ...ROUTES,
+    "POST /dispatches": { run_id: "run-2" },
+  });
+  renderQueue();
+  const panel = await runPanel();
+  const field = await panel.findByLabelText("Claim agents at once");
+  expect(field).toHaveProperty("value", "3");
+  expect(field.getAttribute("min")).toBe("1");
+  expect(field.getAttribute("max")).toBe("25");
+  fireEvent.change(field, { target: { value: "5" } });
+  fireEvent.click(panel.getByRole("button", { name: "Start" }));
+  expect(panel.getByRole("button", { name: "Start" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(post?.[0]).toBe("/api/dispatches");
+  expect(post?.[1]?.body).toBe(JSON.stringify({ n: 5 }));
+  await vi.waitFor(() => {
+    expect(panel.getByRole("button", { name: "Start" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+});
+
+it("shows the backend's reason when a start is refused", async () => {
+  stubApi({
+    ...ROUTES,
+    "POST /dispatches": Response.json(
+      { detail: "The agent's service isn't running." },
+      { status: 503 },
+    ),
+  });
+  renderQueue();
+  const panel = await runPanel();
+  fireEvent.click(await panel.findByRole("button", { name: "Start" }));
+  expect((await panel.findByRole("alert")).textContent).toBe(
+    "The agent's service isn't running.",
+  );
 });
 
 it("counts the claims left for a handler", async () => {

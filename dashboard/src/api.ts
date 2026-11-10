@@ -167,21 +167,29 @@ export const paths = {
 
 export class NotFound extends Error {}
 
-/** Sign off a held payout as a handler; the error carries the backend's message. */
-export async function signOff(
-  claimId: string,
-  handlerId: string,
-): Promise<Claim> {
-  const response = await fetch(`${API}/claims/${claimId}/sign-off`, {
+/** Send a request to one of the backend's write operations; the error carries the
+ * backend's message. */
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ handler_id: handlerId }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     const { detail } = (await response.json()) as { detail: string };
     throw new Error(detail);
   }
-  return (await response.json()) as Claim;
+  return (await response.json()) as T;
+}
+
+/** Sign off a held payout as a handler. */
+export function signOff(claimId: string, handlerId: string): Promise<Claim> {
+  return post(`/claims/${claimId}/sign-off`, { handler_id: handlerId });
+}
+
+/** Ask for a dispatch with n claim agents at once. */
+export function startDispatch(n: number): Promise<{ run_id: string }> {
+  return post("/dispatches", { n });
 }
 
 /** Fetch one resource from the backend's API. */

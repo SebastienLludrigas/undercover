@@ -55,8 +55,10 @@ class Line(BaseModel):
 
 
 def client() -> httpx.Client:
-    """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=30)
+    """Return a client for the UnderCover backend. It retries a refused connection
+    for about 7 seconds, while the backend comes up beside the agent's service."""
+    transport = httpx.HTTPTransport(retries=5)
+    return httpx.Client(base_url=BACKEND_URL, timeout=30, transport=transport)
 
 
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -111,6 +113,24 @@ def calculate_payout(
 def get_instructions() -> dict[str, str]:
     """Get the claim agent's instructions: `claim`."""
     return request("GET", "/instructions")
+
+
+def open_dispatch(
+    run_id: str, n: int, model: str, reasoning_effort: str
+) -> dict[str, Any]:
+    """Open a running dispatch with its N, model and reasoning effort."""
+    body = {
+        "run_id": run_id,
+        "n": n,
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+    }
+    return request("POST", "/runs/dispatches", body)
+
+
+def stop_runs() -> list[str]:
+    """Mark every running run stopped, and list their ids."""
+    return request("POST", "/runs/stop")
 
 
 def get_run(run_id: str) -> dict[str, Any]:
