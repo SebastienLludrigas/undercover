@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cost, date, duration, label, money } from "./format";
+import { cost, date, duration, label, money, percent } from "./format";
 
 it("formats money in US dollars", () => {
   expect(money(1150)).toBe("$1,150.00");
@@ -24,4 +24,10 @@ it("formats seconds as a time", () => {
   expect(duration(41.4)).toBe("41s");
   expect(duration(300)).toBe("5m 0s");
   expect(duration(152.6)).toBe("2m 33s");
+});
+
+it("formats a share as a percentage", () => {
+  expect(percent(0.4)).toBe("40%");
+  expect(percent(2 / 3)).toBe("67%");
+  expect(percent(1)).toBe("100%");
 });

@@ -1,4 +1,4 @@
-import type { DecisionKind, RunStatus, Status } from "./api";
+import type { DecisionKind, EvalSet, RunStatus, Status } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -27,6 +27,16 @@ const costs = new Intl.NumberFormat("en-US", {
 /** Format a model cost in US dollars to four decimal places, such as $0.0163. */
 export function cost(amount: number): string {
   return costs.format(amount);
+}
+
+const shares = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 0,
+});
+
+/** Format a share as a percentage, such as 40%. */
+export function percent(share: number): string {
+  return shares.format(share);
 }
 
 /** Format seconds as a time, such as 41s or 2m 33s. */
@@ -81,4 +91,9 @@ export const RUN_STATUSES: Record<RunStatus, string> = {
   running: "Running",
   finished: "Finished",
   stopped: "Stopped",
+};
+
+export const EVAL_SETS: Record<EvalSet, string> = {
+  evaluation: "Evaluation set",
+  held_out: "Held-out set",
 };

@@ -162,6 +162,12 @@ main {
   justify-content: space-between;
 }
 
+.scores .count {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .count-number {
   font-size: 1.6rem;
   font-weight: 500;
@@ -217,6 +223,10 @@ td.mono,
   white-space: nowrap;
 }
 
+thead th.amount {
+  white-space: normal;
+}
+
 .summary {
   min-width: 220px;
 }
@@ -268,6 +278,26 @@ td.mono,
 .run-stopped {
   background: var(--raspberry);
   color: #ffffff;
+}
+
+.right {
+  background: var(--sea-green);
+}
+
+.wrong {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+tbody tr.miss {
+  background: var(--soft);
+}
+
+.answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
 }
 
 .run {
@@ -400,9 +430,20 @@ td.mono,
   margin-bottom: 16px;
 }
 
+.start-form.panel {
+  margin-bottom: 24px;
+}
+
+.start-form .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .sign-off select,
 .sign-off button,
-.start-form input,
+.start-form select,
+.start-form input[type="number"],
 .start-form button {
   padding: 8px 14px;
   border: none;
@@ -411,13 +452,18 @@ td.mono,
 }
 
 .sign-off select,
-.start-form input {
+.start-form select,
+.start-form input[type="number"] {
   background: var(--soft);
   color: var(--ink);
 }
 
-.start-form input {
+.start-form input[type="number"] {
   width: 5.5em;
+}
+
+.start-form input[type="checkbox"] {
+  accent-color: var(--sea-green);
 }
 
 .sign-off button,

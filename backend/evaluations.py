@@ -1,16 +1,17 @@
 """Evaluations: runs of the claim agents on copies of a labelled set's claims, kept
-apart from the queue. The handlers' decisions stay in the answer key, which no claim
-operation reads."""
+apart from the queue, and scored against the handlers' decisions. The answer key
+stays here: no claim operation reads it."""
 
 from typing import Any
 
-from fastapi import APIRouter
-from sqlalchemy import Connection, insert, select
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import Connection, Select, insert, select
 
 from backend import agent_service
 from backend.db import DB, all_rows, now
 from backend.models import OpenEvaluation, StartEvaluation
 from backend.runs import full_run
+from backend.scores import Answer, agents_answer, is_right, mistake_cost, quality
 from backend.tables import claims, handler_decisions, held_out_claims, run_claims, runs
 
 router = APIRouter(prefix="/api")
@@ -71,3 +72,68 @@ def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
             ],
         )
     return full_run(db, body.run_id)
+
+
+def answer_key(run_id: str) -> Select[*tuple[Any, ...]]:
+    """The evaluation's copies, each with the handler's decision and payout."""
+    return (
+        select(
+            claims.c.claim_id,
+            claims.c.copy_of,
+            handler_decisions.c.decision.label("handler_decision"),
+            handler_decisions.c.payout.label("handler_payout"),
+        )
+        .join_from(run_claims, claims)
+        .join(handler_decisions, handler_decisions.c.claim_id == claims.c.copy_of)
+        .where(run_claims.c.run_id == run_id)
+    )
+
+
+def answers(copy: dict[str, Any]) -> tuple[Answer, Answer]:
+    """The agent's answer on a copy, and the handler's."""
+    handler: Answer = {
+        "decision": copy["handler_decision"],
+        "payout": copy["handler_payout"],
+    }
+    return agents_answer(copy["decision"], copy["payout"]), handler
+
+
+def scored_evaluation(db: Connection, run_id: str) -> dict[str, Any]:
+    """Return the evaluation with its scores, and each copy with the handler's
+    decision beside the agent's, whether it's right and its mistake cost, or raise
+    a 404."""
+    if db.scalar(select(runs.c.kind).where(runs.c.run_id == run_id)) != "evaluation":
+        raise HTTPException(404, f"Evaluation {run_id} not found")
+    run = full_run(db, run_id)
+    key = {row["claim_id"]: row for row in all_rows(db, answer_key(run_id))}
+    copies = [{**claim, **key[claim["claim_id"]]} for claim in run["claims"]]
+    pairs = [answers(copy) for copy in copies]
+    scores = {
+        **quality(pairs),
+        "cost_per_claim": run["cost"] / len(copies),
+        "seconds_per_claim": sum(copy["seconds"] for copy in copies) / len(copies),
+        "seconds": run["seconds"],
+    }
+    copies = [
+        {**copy, "right": is_right(*pair), "mistake_cost": mistake_cost(*pair)}
+        for copy, pair in zip(copies, pairs, strict=True)
+    ]
+    return {**run, "claims": copies, "scores": scores}
+
+
+@router.get("/evaluations", operation_id="list_evaluations")
+def list_evaluations(db: DB) -> list[dict[str, Any]]:
+    """List the evaluations, newest first, each with its scores."""
+    query = (
+        select(runs.c.run_id)
+        .where(runs.c.kind == "evaluation")
+        .order_by(runs.c.run_no.desc())
+    )
+    found = [scored_evaluation(db, run_id) for run_id in list(db.scalars(query))]
+    return [{k: v for k, v in run.items() if k != "claims"} for run in found]
+
+
+@router.get("/evaluations/{run_id}", operation_id="get_evaluation")
+def get_evaluation(run_id: str, db: DB) -> dict[str, Any]:
+    """Get an evaluation's scores, and each copy beside the handler's decision."""
+    return scored_evaluation(db, run_id)

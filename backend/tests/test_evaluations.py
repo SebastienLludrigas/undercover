@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from backend import agent_service
+from backend import agent_service, evaluations, runs
 from backend.db import ROOT
 from backend.tests.conftest import agent_client
 
@@ -207,3 +207,111 @@ def test_start_evaluation_needs_a_known_set_and_1_to_25(client, agent_calls, cha
     body = {"n": 5, "eval_set": "evaluation", "tiny": False} | change
     assert client.post("/api/evaluations", json=body).status_code == 422
     assert agent_calls == []
+
+
+def play_out(client, claim_id, answer, cost, seconds):
+    """Work a copy in eval-1 through the API: start it, record a model call, a
+    stretch of work and, unless answer is None, a decision and payout."""
+    run_id = "eval-1"
+    body = {"thread_id": f"t-{claim_id}", "run_id": run_id}
+    client.post(f"/api/claims/{claim_id}/start", json=body)
+    call = {"run_id": run_id, "model": "m", "prompt_tokens": 1}
+    call |= {"completion_tokens": 1, "cost": cost}
+    client.post(f"/api/claims/{claim_id}/model-calls", json=call)
+    stretch = {"run_id": run_id, "started_at": "2026-11-10T09:00:01+00:00"}
+    stretch |= {"seconds": seconds}
+    client.post(f"/api/claims/{claim_id}/work-times", json=stretch)
+    if answer:
+        decision, payout = answer
+        body = {"decision": decision, "payout": payout, "section": "3", "reason": "R."}
+        client.post(f"/api/claims/{claim_id}/decision", json=body)
+
+
+def tiny_evaluation_played_out(client, monkeypatch):
+    """The evaluation set's five tiny claims, worked so that each kind of answer
+    comes up once. The handlers approved CLM-1007 for $50, declined CLM-1015,
+    referred CLM-1017, and approved CLM-1020 for $240 and CLM-1021 for $825."""
+    monkeypatch.setattr(evaluations, "now", lambda: "2026-11-10T09:00:00+00:00")
+    open_evaluation(client, tiny=True)
+    play_out(client, "CLM-1007-E1", ("approve", 52.0), 0.01, 10.0)
+    play_out(client, "CLM-1015-E1", ("decline", 0.0), 0.02, 20.0)
+    play_out(client, "CLM-1017-E1", ("approve", 100.0), 0.03, 30.0)
+    play_out(client, "CLM-1020-E1", None, 0.04, 40.0)
+    play_out(client, "CLM-1021-E1", ("decline", 0.0), 0.0, 50.0)
+    monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:02:00+00:00")
+    client.post("/api/runs/eval-1/finish")
+
+
+def test_an_evaluation_is_scored_as_worked_out_by_hand(client, monkeypatch):
+    tiny_evaluation_played_out(client, monkeypatch)
+    found = client.get("/api/evaluations/eval-1").json()
+    assert found["scores"] == pytest.approx(
+        {
+            "decision_accuracy": 2 / 5,
+            "accuracy": 1 / 5,
+            "cost_of_mistakes": 2 + 0 + 100 + 50 + 1500,
+            "straight_through": 4 / 5,
+            "cost_per_claim": 0.10 / 5,
+            "seconds_per_claim": 150 / 5,
+            "seconds": 120,
+        }
+    )
+
+
+def test_an_evaluation_shows_each_copy_beside_the_handlers_decision(
+    client, monkeypatch
+):
+    tiny_evaluation_played_out(client, monkeypatch)
+    found = client.get("/api/evaluations/eval-1").json()
+    copies = {c["claim_id"]: c for c in found["claims"]}
+    assert set(copies) == {f"{c}-E1" for c in TINY}
+    assert copies["CLM-1007-E1"] | {"cost": 0.01} == {
+        "claim_id": "CLM-1007-E1",
+        "copy_of": "CLM-1007",
+        "status": "in_progress",
+        "decision": "approve",
+        "payout": 52.0,
+        "handler_decision": "approve",
+        "handler_payout": 50.0,
+        "right": False,
+        "mistake_cost": 2.0,
+        "started_at": "2026-11-10T09:00:01+00:00",
+        "seconds": 10.0,
+        "cost": 0.01,
+    }
+    assert copies["CLM-1007-E1"]["cost"] == pytest.approx(0.01)
+    assert (copies["CLM-1015-E1"]["right"], copies["CLM-1015-E1"]["mistake_cost"]) == (
+        True,
+        0,
+    )
+    unanswered = copies["CLM-1020-E1"]
+    assert (unanswered["decision"], unanswered["mistake_cost"]) == (None, 50)
+    assert (found["eval_set"], found["tiny"], found["status"]) == (
+        "evaluation",
+        True,
+        "finished",
+    )
+
+
+def test_evaluations_are_listed_newest_first_with_their_scores(client):
+    open_evaluation(client, "eval-1", tiny=True)
+    client.post("/api/runs/eval-1/finish")
+    client.post("/api/runs/dispatches", json={"run_id": "run-1", **EVALUATION})
+    open_evaluation(client, "eval-2", "held_out", tiny=True)
+    client.post("/api/runs/stop")
+    listed = client.get("/api/evaluations").json()
+    assert [(e["run_id"], e["status"]) for e in listed] == [
+        ("eval-2", "stopped"),
+        ("eval-1", "finished"),
+    ]
+    assert "claims" not in listed[0]
+    assert listed[1]["scores"] == client.get("/api/evaluations/eval-1").json()["scores"]
+    assert listed[1]["scores"]["straight_through"] == 0
+
+
+def test_an_unknown_evaluation(client):
+    client.post("/api/runs/dispatches", json={"run_id": "run-1", **EVALUATION})
+    for run_id in ["eval-9", "run-1"]:
+        response = client.get(f"/api/evaluations/{run_id}")
+        assert response.status_code == 404
+        assert response.json() == {"detail": f"Evaluation {run_id} not found"}

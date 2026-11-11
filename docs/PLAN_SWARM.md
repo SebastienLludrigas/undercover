@@ -317,14 +317,14 @@ Seed the answer key. `runs` gains `eval_set` and `tiny`, and `claims` `copy_of`.
 
 Add `backend/scores.py`, `list_evaluations` and `get_evaluation`, and the Scoreboard and evaluation pages.
 
-- [ ] pytest, `scores.py`: each mistake cost (a wrongful decline, a wrongful approval, a needless referral, a right approval with the wrong amount, a right answer), a payout within a dollar counting as right, and a claim with no decision counting as a referral
-- [ ] Backend pytest: an evaluation of the five tiny claims, played out through the API with decisions, model calls and work times chosen for the test, gets `decision_accuracy`, `accuracy`, `cost_of_mistakes`, `straight_through`, `cost_per_claim`, `seconds_per_claim` and `seconds` equal to the values worked out by hand in the test
-- [ ] Backend pytest: `list_evaluations` is newest first, with a stopped evaluation shown as stopped; `get_evaluation` gives each copy the handler's decision and payout beside the agent's, whether it's right, and its mistake cost, cost and time
-- [ ] vitest: the scoreboard lists the evaluations with the set, N, model, reasoning effort, status and every measure, and its start form sends N, the set and `tiny`; an evaluation's page marks its misses and links each claim to its page
-- [ ] e2e: a handler starts an evaluation of the held-out set's five tiny claims at N=5, and the stand-in gets `POST /evaluations` with `{"n": 5, "eval_set": "held_out", "tiny": true}`
-- [ ] e2e: the scoreboard shows an evaluation the test plays out through the API, with its measures, and it opens to its claims, with a miss marked and each claim linking to its page
-- [ ] Browser: screenshots of the scoreboard and of an evaluation, played out through curl, in light and dark mode, follow the brand, and `browser_console_messages` shows no errors
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] pytest, `scores.py`: each mistake cost (a wrongful decline, a wrongful approval, a needless referral, a right approval with the wrong amount, a right answer), a payout within a dollar counting as right, and a claim with no decision counting as a referral
+- [x] Backend pytest: an evaluation of the five tiny claims, played out through the API with decisions, model calls and work times chosen for the test, gets `decision_accuracy`, `accuracy`, `cost_of_mistakes`, `straight_through`, `cost_per_claim`, `seconds_per_claim` and `seconds` equal to the values worked out by hand in the test
+- [x] Backend pytest: `list_evaluations` is newest first, with a stopped evaluation shown as stopped; `get_evaluation` gives each copy the handler's decision and payout beside the agent's, whether it's right, and its mistake cost, cost and time
+- [x] vitest: the scoreboard lists the evaluations with the set, N, model, reasoning effort, status and every measure, and its start form sends N, the set and `tiny`; an evaluation's page marks its misses and links each claim to its page
+- [x] e2e: a handler starts an evaluation of the held-out set's five tiny claims at N=5, and the stand-in gets `POST /evaluations` with `{"n": 5, "eval_set": "held_out", "tiny": true}`
+- [x] e2e: the scoreboard shows an evaluation the test plays out through the API, with its measures, and it opens to its claims, with a miss marked and each claim linking to its page
+- [x] Browser: screenshots of the scoreboard and of an evaluation, played out through curl, in light and dark mode, follow the brand, and `browser_console_messages` shows no errors
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Phase 6: The live runs and the documents
 

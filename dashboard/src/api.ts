@@ -116,6 +116,8 @@ export interface Step {
 
 export type RunStatus = "running" | "finished" | "stopped";
 
+export type EvalSet = "evaluation" | "held_out";
+
 /** One of a run's claims: where it stands, and its time and model cost in the run. */
 export interface RunClaim {
   claim_id: string;
@@ -152,6 +154,48 @@ export interface Run {
   seconds: number | null;
 }
 
+/** The lab's measures of an evaluation. */
+export interface Scores {
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+  seconds: number | null;
+}
+
+/** An evaluation as the scoreboard lists it, with its scores. */
+export interface Evaluation {
+  run_id: string;
+  kind: "evaluation";
+  n: number;
+  model: string;
+  reasoning_effort: string;
+  eval_set: EvalSet;
+  tiny: boolean;
+  status: RunStatus;
+  started_at: string;
+  finished_at: string | null;
+  cost: number;
+  seconds: number | null;
+  scores: Scores;
+}
+
+/** An evaluation's copy, with the agent's answer beside the handler's. */
+export interface ScoredClaim extends RunClaim {
+  copy_of: string;
+  handler_decision: DecisionKind;
+  handler_payout: number;
+  right: boolean;
+  mistake_cost: number;
+}
+
+/** An evaluation with each of its copies scored. */
+export interface EvaluationDetail extends Evaluation {
+  claims: ScoredClaim[];
+}
+
 const API = "/api";
 
 /** The paths of the backend's operations that the dashboard reads. */
@@ -163,6 +207,8 @@ export const paths = {
   claimHistory: (customerId: string) => `/customers/${customerId}/claims`,
   handlers: "/handlers",
   latestDispatch: "/dispatches/latest",
+  evaluations: "/evaluations",
+  evaluation: (runId: string) => `/evaluations/${runId}`,
   instructions: "/instructions",
 };
 
@@ -191,6 +237,16 @@ export function signOff(claimId: string, handlerId: string): Promise<Claim> {
 /** Ask for a dispatch with n claim agents at once. */
 export function startDispatch(n: number): Promise<{ run_id: string }> {
   return post("/dispatches", { n });
+}
+
+/** Ask for an evaluation of a set, all of it or its tiny claims, with n claim
+ * agents at once. */
+export function startEvaluation(
+  n: number,
+  evalSet: EvalSet,
+  tiny: boolean,
+): Promise<{ run_id: string }> {
+  return post("/evaluations", { n, eval_set: evalSet, tiny });
 }
 
 /** Fetch one resource from the backend's API. */

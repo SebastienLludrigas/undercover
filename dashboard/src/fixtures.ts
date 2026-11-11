@@ -94,6 +94,7 @@ export const ROUTES: Record<string, unknown> = {
   "/policies/POL-2002": POLICY,
   "/customers/CUS-3002/claims": HISTORY,
   "/dispatches/latest": null,
+  "/evaluations": [],
   "/instructions": {
     claim: "Decide the claim from the sections you read.",
   },

@@ -1,0 +1,195 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Evaluation, EvaluationDetail, ScoredClaim } from "./api";
+import { App } from "./App";
+import { ROUTES, stubApi } from "./fixtures";
+import { moment } from "./format";
+
+const EVALUATION: Evaluation = {
+  run_id: "eval-1",
+  kind: "evaluation",
+  n: 5,
+  model: "openai/gpt-6-luna",
+  reasoning_effort: "low",
+  eval_set: "evaluation",
+  tiny: true,
+  status: "finished",
+  started_at: "2026-11-10T09:00:00+00:00",
+  finished_at: "2026-11-10T09:02:00+00:00",
+  cost: 0.1,
+  seconds: 120,
+  scores: {
+    decision_accuracy: 0.4,
+    accuracy: 0.2,
+    cost_of_mistakes: 1652,
+    straight_through: 0.8,
+    cost_per_claim: 0.02,
+    seconds_per_claim: 30,
+    seconds: 120,
+  },
+};
+
+function scored(claim: Partial<ScoredClaim>): ScoredClaim {
+  return {
+    claim_id: "CLM-1015-E1",
+    copy_of: "CLM-1015",
+    status: "decided",
+    decision: "decline",
+    payout: 0,
+    handler_decision: "decline",
+    handler_payout: 0,
+    right: true,
+    mistake_cost: 0,
+    started_at: "2026-11-10T09:00:01+00:00",
+    seconds: 20,
+    cost: 0.02,
+    ...claim,
+  };
+}
+
+const DETAIL: EvaluationDetail = {
+  ...EVALUATION,
+  claims: [
+    scored({}),
+    scored({
+      claim_id: "CLM-1017-E1",
+      copy_of: "CLM-1017",
+      decision: "approve",
+      payout: 100,
+      handler_decision: "refer",
+      right: false,
+      mistake_cost: 100,
+    }),
+    scored({
+      claim_id: "CLM-1020-E1",
+      copy_of: "CLM-1020",
+      status: "in_progress",
+      decision: null,
+      payout: null,
+      handler_decision: "approve",
+      handler_payout: 240,
+      right: false,
+      mistake_cost: 50,
+    }),
+  ],
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+it("opens the scoreboard from the header", async () => {
+  stubApi();
+  renderAt("/");
+  fireEvent.click(screen.getByRole("link", { name: "Scoreboard" }));
+  expect(
+    await screen.findByRole("heading", { name: "Scoreboard" }),
+  ).toBeDefined();
+  expect(await screen.findByText("No evaluations yet.")).toBeDefined();
+});
+
+it("lists each evaluation with its set, N, model, status and measures", async () => {
+  stubApi({ ...ROUTES, "/evaluations": [EVALUATION] });
+  renderAt("/scoreboard");
+  const table = await screen.findByRole("table", { name: "Evaluations" });
+  const cells = within(table).getAllByRole("row")[1].querySelectorAll("td");
+  expect([...cells].map((cell) => cell.textContent)).toEqual([
+    moment(EVALUATION.started_at),
+    "Evaluation set, tiny",
+    "5",
+    "openai/gpt-6-luna",
+    "low",
+    "Finished",
+    "40%",
+    "20%",
+    "$1,652.00",
+    "80%",
+    "$0.0200",
+    "30s",
+    "2m 0s",
+  ]);
+  expect(within(table).getByRole("link").getAttribute("href")).toBe(
+    "/scoreboard/eval-1",
+  );
+});
+
+it("starts an evaluation of the set the handler picks", async () => {
+  const fetch = stubApi({
+    ...ROUTES,
+    "/evaluations": [],
+    "POST /evaluations": { run_id: "eval-2" },
+  });
+  renderAt("/scoreboard");
+  const field = await screen.findByLabelText("Claim agents at once");
+  expect(field).toHaveProperty("value", "3");
+  fireEvent.change(screen.getByLabelText("Set"), {
+    target: { value: "held_out" },
+  });
+  fireEvent.click(screen.getByLabelText("Only its five tiny claims"));
+  fireEvent.change(field, { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(post?.[0]).toBe("/api/evaluations");
+  expect(post?.[1]?.body).toBe(
+    JSON.stringify({ n: 5, eval_set: "held_out", tiny: true }),
+  );
+});
+
+it("shows the backend's reason when an evaluation can't start", async () => {
+  stubApi({
+    ...ROUTES,
+    "/evaluations": [],
+    "POST /evaluations": Response.json(
+      { detail: "A dispatch or evaluation is already running" },
+      { status: 409 },
+    ),
+  });
+  renderAt("/scoreboard");
+  fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "A dispatch or evaluation is already running",
+  );
+});
+
+it("shows an evaluation's measures and marks its misses", async () => {
+  stubApi({ ...ROUTES, "/evaluations/eval-1": DETAIL });
+  renderAt("/scoreboard/eval-1");
+  const measures = await screen.findByRole("list", { name: "Scores" });
+  expect(within(measures).getByText("Decision accuracy")).toBeDefined();
+  expect(within(measures).getByText("$1,652.00")).toBeDefined();
+  const table = screen.getByRole("table", { name: "Claims" });
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.map((row) => row.className)).toEqual(["", "miss", "miss"]);
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "CLM-1015-E1CLM-1015Declined$0.00Declined$0.00Right$0.00$0.020020s",
+    "CLM-1017-E1CLM-1017Referred$0.00Approved$100.00Miss$100.00$0.020020s",
+    "CLM-1020-E1CLM-1020Approved$240.00No decisionMiss$50.00$0.020020s",
+  ]);
+  expect(
+    within(table)
+      .getByRole("link", { name: "CLM-1017-E1" })
+      .getAttribute("href"),
+  ).toBe("/claims/CLM-1017-E1");
+});
+
+it("says when an evaluation does not exist", async () => {
+  stubApi();
+  renderAt("/scoreboard/eval-9");
+  expect(await screen.findByText("Evaluation not found")).toBeDefined();
+});

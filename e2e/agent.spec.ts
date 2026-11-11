@@ -175,6 +175,20 @@ test("a handler starts a dispatch", async ({ page }) => {
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
+test("a handler starts an evaluation", async ({ page }) => {
+  await page.goto("/scoreboard");
+  await page.getByLabel("Set").selectOption({ label: "Held-out set" });
+  await page.getByLabel("Only its five tiny claims").check();
+  await page.getByLabel("Claim agents at once").fill("5");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect
+    .poll(() => agentRequests)
+    .toContainEqual({
+      request: "POST /evaluations",
+      body: { n: 5, eval_set: "held_out", tiny: true },
+    });
+});
+
 test("a claim page shows what the agent read and its failures", async ({
   page,
   request,

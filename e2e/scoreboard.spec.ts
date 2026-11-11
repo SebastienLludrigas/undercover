@@ -1,0 +1,72 @@
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+/** Decide one of an evaluation's copies through the API, as the agent does. */
+async function decide(
+  request: APIRequestContext,
+  claimId: string,
+  decision: string,
+  payout: number,
+) {
+  await request.post(`/api/claims/${claimId}/start`, {
+    data: { thread_id: `e2e-${claimId}`, run_id: "e2e-eval" },
+  });
+  await request.post(`/api/claims/${claimId}/decision`, {
+    data: { decision, payout, section: "3", reason: "The reason." },
+  });
+}
+
+test("the scoreboard shows an evaluation and opens to its claims", async ({
+  page,
+  request,
+}) => {
+  const opened = await request.post("/api/runs/evaluations", {
+    data: {
+      run_id: "e2e-eval",
+      n: 5,
+      eval_set: "evaluation",
+      tiny: true,
+      model: "openai/gpt-6-luna",
+      reasoning_effort: "low",
+    },
+  });
+  const { claims } = (await opened.json()) as {
+    claims: { claim_id: string }[];
+  };
+  const copy = (claimId: string) =>
+    claims.map((c) => c.claim_id).find((id) => id.startsWith(`${claimId}-E`)) ??
+    "";
+  await decide(request, copy("CLM-1007"), "approve", 50);
+  await decide(request, copy("CLM-1015"), "decline", 0);
+  await decide(request, copy("CLM-1017"), "refer", 0);
+  await decide(request, copy("CLM-1020"), "approve", 240);
+  await decide(request, copy("CLM-1021"), "decline", 0);
+  await request.post("/api/runs/e2e-eval/finish");
+
+  await page.goto("/scoreboard");
+  const row = page
+    .getByRole("table", { name: "Evaluations" })
+    .getByRole("row")
+    .nth(1);
+  await expect(row).toContainText("Evaluation set, tiny");
+  await expect(row).toContainText("Finished");
+  await expect(row.getByRole("cell", { name: "80%" })).toHaveCount(3);
+  await expect(row).toContainText("$1,500.00");
+
+  await row.getByRole("link").click();
+  const table = page.getByRole("table", { name: "Claims" });
+  await expect(table.getByRole("row")).toHaveCount(6);
+  const miss = table.locator("tr.miss");
+  await expect(miss).toHaveCount(1);
+  await expect(miss).toContainText(copy("CLM-1021"));
+  await expect(miss).toContainText("Miss");
+  for (const { claim_id } of claims) {
+    await expect(table.getByRole("link", { name: claim_id })).toHaveAttribute(
+      "href",
+      `/claims/${claim_id}`,
+    );
+  }
+  await table.getByRole("link", { name: copy("CLM-1021") }).click();
+  await expect(
+    page.getByText("A copy of CLM-1021 for an evaluation."),
+  ).toBeVisible();
+});
