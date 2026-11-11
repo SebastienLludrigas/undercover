@@ -330,19 +330,19 @@ Add `backend/scores.py`, `list_evaluations` and `get_evaluation`, and the Scoreb
 
 After one `npm run seed`, with `npm run dev` running and the default model, checked through the Playwright MCP server. Then bring the product's documents up to date.
 
-- [ ] Live: start a dispatch at N=3 on the queue page. Once a few claims are decided and others in progress, stop it with `kill -9` on every process from `lsof -ti tcp:8002` (uvicorn's reloader and its worker), which makes `npm run dev` stop the others, then start `npm run dev` again. The dispatch shows Stopped
-- [ ] Live: a dispatch at N=25 carries on the claims left in progress, each on the same thread with the same `attempts` and one decision, and works the rest with 25 at once: their stretches in `work_times` all start within a few seconds. Its run takes well under the sum of its claims' times
-- [ ] Live: comparing claims worked from the start, each takes about as long at N=25 as at N=3. If they are slower, report where the time goes, keeping to 4 connections
-- [ ] Live: claims held for sign-off wait. Signed off on the dashboard, one is paid within five seconds, with the handler and the time
-- [ ] Live: no claim fails for want of a database connection, and Supabase MCP, checked several times during the N=25 dispatch, never shows more than 12 connections in `pg_stat_activity` whose user is `postgres`
-- [ ] Live: through Langfuse's API, `api.trace.list(tags=[<the N=25 dispatch's id>])` finds a trace for each of its claims
-- [ ] Live: an evaluation of the evaluation set at N=25 and one of the held-out set's five tiny claims at N=5 appear on the scoreboard with every measure, and the queue page's counts are the same before and after them
-- [ ] `docs/SPEC.md`'s sections on working the queue and on what the team needs to see describe dispatches with N claim agents, the retries, one run at a time, the summary from our records, cost and time, evaluations and the scoreboard. Its Rules are unchanged
-- [ ] `docs/TECH_STACK.md` describes GPT-6 Luna, the dispatcher, the service's operations, a saver per claim run, cost from OpenRouter, the Langfuse tags and the answer key's tables, without the queue agent
-- [ ] `docs/PROCESS.md` says live runs with the real model come after one reseed and keep to the runs a plan names
-- [ ] `docs/CODE_STANDARDS.md`: rule 9 names five parts, the dispatcher being the fifth, without the queue agent's middleware; rule 8 still holds
-- [ ] `docs/STATUS.md` describes what's built, how to start a dispatch and an evaluation, and the live runs' results
-- [ ] `npm run check` passes, and passes with `.env` moved away
+- [x] Live: start a dispatch at N=3 on the queue page. Once a few claims are decided and others in progress, stop it with `kill -9` on every process from `lsof -ti tcp:8002` (uvicorn's reloader and its worker), which makes `npm run dev` stop the others, then start `npm run dev` again. The dispatch shows Stopped
+- [x] Live: a dispatch at N=25 carries on the claims left in progress, each on the same thread with the same `attempts` and one decision, and works the rest with 25 at once: their stretches in `work_times` all start within a few seconds. Its run takes well under the sum of its claims' times
+- [x] Live: comparing claims worked from the start, each takes about as long at N=25 as at N=3. If they are slower, report where the time goes, keeping to 4 connections
+- [x] Live: claims held for sign-off wait. Signed off on the dashboard, one is paid within five seconds, with the handler and the time
+- [x] Live: no claim fails for want of a database connection, and Supabase MCP, checked several times during the N=25 dispatch, never shows more than 12 connections in `pg_stat_activity` whose user is `postgres`
+- [x] Live: through Langfuse's API, `api.trace.list(tags=[<the N=25 dispatch's id>])` finds a trace for each of its claims (checked through the v2 observations API, filtering root observations on the tag: `api.trace.list` now answers 410 Gone)
+- [x] Live: an evaluation of the evaluation set at N=25 and one of the held-out set's five tiny claims at N=5 appear on the scoreboard with every measure, and the queue page's counts are the same before and after them
+- [x] `docs/SPEC.md`'s sections on working the queue and on what the team needs to see describe dispatches with N claim agents, the retries, one run at a time, the summary from our records, cost and time, evaluations and the scoreboard. Its Rules are unchanged
+- [x] `docs/TECH_STACK.md` describes GPT-6 Luna, the dispatcher, the service's operations, a saver per claim run, cost from OpenRouter, the Langfuse tags and the answer key's tables, without the queue agent
+- [x] `docs/PROCESS.md` says live runs with the real model come after one reseed and keep to the runs a plan names
+- [x] `docs/CODE_STANDARDS.md`: rule 9 names five parts, the dispatcher being the fifth, without the queue agent's middleware; rule 8 still holds
+- [x] `docs/STATUS.md` describes what's built, how to start a dispatch and an evaluation, and the live runs' results
+- [x] `npm run check` passes, and passes with `.env` moved away
 
 ## Not in this plan
 

@@ -45,6 +45,7 @@ The review is part of the change: fix what it finds before you commit.
 ## Rules
 
 - Add tests with each change. Tests never call a model or reach the network: use a stub model, and run the backend and the agent's service in the test process. They never read `.env`, and always run on SQLite.
+- Live runs with the real model come after one `npm run seed`, and keep to the runs the plan names.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` and the review before you hand work over.
 - Never use `git commit --no-verify`.
