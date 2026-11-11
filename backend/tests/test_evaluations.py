@@ -2,9 +2,10 @@ import json
 
 import httpx
 import pytest
+from sqlalchemy import event
 
 from backend import agent_service, evaluations, runs
-from backend.db import ROOT
+from backend.db import ROOT, engine
 from backend.tests.conftest import agent_client
 
 EVALUATION = {"n": 5, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
@@ -307,6 +308,28 @@ def test_evaluations_are_listed_newest_first_with_their_scores(client):
     assert "claims" not in listed[0]
     assert listed[1]["scores"] == client.get("/api/evaluations/eval-1").json()["scores"]
     assert listed[1]["scores"]["straight_through"] == 0
+
+
+def statements(client, path):
+    """Count the SQL statements the backend runs to answer a GET of path."""
+    count = 0
+
+    def counted(*_):
+        nonlocal count
+        count += 1
+
+    event.listen(engine(), "before_cursor_execute", counted)
+    client.get(path)
+    event.remove(engine(), "before_cursor_execute", counted)
+    return count
+
+
+def test_the_scoreboard_takes_as_many_queries_however_many_evaluations(client):
+    open_evaluation(client, "eval-1", tiny=True)
+    one = statements(client, "/api/evaluations")
+    open_evaluation(client, "eval-2", tiny=True)
+    open_evaluation(client, "eval-3", tiny=True)
+    assert statements(client, "/api/evaluations") == one
 
 
 def test_an_unknown_evaluation(client):

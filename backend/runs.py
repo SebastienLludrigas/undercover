@@ -5,7 +5,18 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import Connection, Select, delete, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Select,
+    Subquery,
+    and_,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
 
 from backend import agent_service
 from backend.db import DB, all_rows, first_row, now
@@ -33,27 +44,33 @@ def require_running(run: dict[str, Any]) -> None:
         raise HTTPException(409, f"Run {run['run_id']} is {run['status']}, not running")
 
 
-def claims_in(run_id: str) -> Select[*tuple[Any, ...]]:
-    """The run's claims in order, each with where it stands, and the start of its
-    first stretch, its seconds and its model cost in the run."""
+def claims_in(run_ids: list[str]) -> Select[*tuple[Any, ...]]:
+    """The runs' claims in order, each with its run, where it stands, and the start
+    of its first stretch, its seconds and its model cost in its run."""
     stretches = (
         select(
+            work_times.c.run_id,
             work_times.c.claim_id,
             func.min(work_times.c.started_at).label("started_at"),
             func.sum(work_times.c.seconds).label("seconds"),
         )
-        .where(work_times.c.run_id == run_id)
-        .group_by(work_times.c.claim_id)
+        .where(work_times.c.run_id.in_(run_ids))
+        .group_by(work_times.c.run_id, work_times.c.claim_id)
         .subquery()
     )
     costs = (
-        select(model_calls.c.claim_id, func.sum(model_calls.c.cost).label("cost"))
-        .where(model_calls.c.run_id == run_id)
-        .group_by(model_calls.c.claim_id)
+        select(
+            model_calls.c.run_id,
+            model_calls.c.claim_id,
+            func.sum(model_calls.c.cost).label("cost"),
+        )
+        .where(model_calls.c.run_id.in_(run_ids))
+        .group_by(model_calls.c.run_id, model_calls.c.claim_id)
         .subquery()
     )
     return (
         select(
+            run_claims.c.run_id,
             run_claims.c.claim_id,
             claims.c.status,
             decisions.c.decision,
@@ -64,10 +81,18 @@ def claims_in(run_id: str) -> Select[*tuple[Any, ...]]:
         )
         .join_from(run_claims, claims)
         .outerjoin(decisions, decisions.c.claim_id == run_claims.c.claim_id)
-        .outerjoin(stretches, stretches.c.claim_id == run_claims.c.claim_id)
-        .outerjoin(costs, costs.c.claim_id == run_claims.c.claim_id)
-        .where(run_claims.c.run_id == run_id)
-        .order_by(run_claims.c.position)
+        .outerjoin(stretches, in_same_run(stretches))
+        .outerjoin(costs, in_same_run(costs))
+        .where(run_claims.c.run_id.in_(run_ids))
+        .order_by(run_claims.c.run_id, run_claims.c.position)
+    )
+
+
+def in_same_run(found: Subquery) -> ColumnElement[bool]:
+    """Match a claim's rows in found with the claim in its run."""
+    return and_(
+        found.c.run_id == run_claims.c.run_id,
+        found.c.claim_id == run_claims.c.claim_id,
     )
 
 
@@ -79,18 +104,33 @@ def seconds(run: dict[str, Any]) -> float | None:
     return (datetime.fromisoformat(run["finished_at"]) - started).total_seconds()
 
 
+def with_claims(db: Connection, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give each run its claims, its model cost and its time, in the same few
+    queries however many runs there are."""
+    run_ids = [run["run_id"] for run in found]
+    claims_of: dict[str, list[dict[str, Any]]] = {run_id: [] for run_id in run_ids}
+    for claim in all_rows(db, claims_in(run_ids)):
+        claims_of[claim.pop("run_id")].append(claim)
+    cost = (
+        select(model_calls.c.run_id, func.sum(model_calls.c.cost).label("cost"))
+        .where(model_calls.c.run_id.in_(run_ids))
+        .group_by(model_calls.c.run_id)
+    )
+    costs = {row.run_id: row.cost for row in db.execute(cost)}
+    return [
+        {
+            **run,
+            "claims": claims_of[run["run_id"]],
+            "cost": costs.get(run["run_id"], 0),
+            "seconds": seconds(run),
+        }
+        for run in found
+    ]
+
+
 def full_run(db: Connection, run_id: str) -> dict[str, Any]:
     """Return the run with its claims, its model cost and its time, or raise a 404."""
-    run = find_run(db, run_id)
-    cost = select(func.coalesce(func.sum(model_calls.c.cost), 0)).where(
-        model_calls.c.run_id == run_id
-    )
-    return {
-        **run,
-        "claims": all_rows(db, claims_in(run_id)),
-        "cost": db.scalar(cost),
-        "seconds": seconds(run),
-    }
+    return with_claims(db, [find_run(db, run_id)])[0]
 
 
 def summary(found: list[dict[str, Any]]) -> dict[str, Any]:
@@ -212,7 +252,7 @@ def finish_run(run_id: str, db: DB) -> dict[str, Any]:
     with db.begin():
         run = find_run(db, run_id)
         require_running(run)
-        found = all_rows(db, claims_in(run_id))
+        found = all_rows(db, claims_in([run_id]))
         summed = summary(found) if run["kind"] == "dispatch" else None
         db.execute(
             update(runs)
