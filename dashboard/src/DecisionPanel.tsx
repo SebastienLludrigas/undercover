@@ -1,5 +1,10 @@
-import { useState, type SubmitEvent } from "react";
-import { paths, signOff, type Claim, type Handler } from "./api";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type SubmitEvent,
+} from "react";
+import { failure, paths, signOff, type Claim, type Handler } from "./api";
 import { DecisionBadge, Pending } from "./components";
 import { moment, money } from "./format";
 import { useResource } from "./useResource";
@@ -7,19 +12,19 @@ import { useResource } from "./useResource";
 function SignOffForm({ claimId }: Readonly<{ claimId: string }>) {
   const handlers = useResource<Handler[]>(paths.handlers, false);
   const [chosen, setChosen] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, send, sending] = useActionState<
+    string | null,
+    () => Promise<unknown>
+  >(failure, null);
 
   if (handlers.state !== "loaded") return <Pending resource={handlers} />;
   const handlerId = chosen || handlers.data[0].handler_id;
+  const signedOff = error === "";
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSending(true);
-    setError("");
-    signOff(claimId, handlerId).catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : String(reason));
-      setSending(false);
+    startTransition(() => {
+      send(() => signOff(claimId, handlerId));
     });
   };
 
@@ -39,10 +44,10 @@ function SignOffForm({ claimId }: Readonly<{ claimId: string }>) {
           </option>
         ))}
       </select>
-      <button type="submit" disabled={sending}>
+      <button type="submit" disabled={sending || signedOff}>
         Sign off
       </button>
-      {error && (
+      {error && !sending && (
         <p role="alert" className="error">
           {error}
         </p>

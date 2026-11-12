@@ -221,6 +221,11 @@ it("signs off a held payout as the chosen handler", async () => {
   const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
   expect(post?.[0]).toBe("/api/claims/CLM-1002/sign-off");
   expect(post?.[1]?.body).toBe(JSON.stringify({ handler_id: "HND-03" }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 
 it("shows a copy for an evaluation with no sign-off form", async () => {
@@ -253,10 +258,14 @@ it("shows the backend's reason when a sign-off is refused", async () => {
     ),
   });
   renderClaim();
-  fireEvent.click(await screen.findByRole("button", { name: "Sign off" }));
+  fireEvent.change(await screen.findByLabelText("Handler"), {
+    target: { value: "HND-03" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Priya Raman can't sign off payouts over the limit",
   );
+  expect(screen.getByLabelText("Handler")).toHaveProperty("value", "HND-03");
   expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
     "disabled",
     false,

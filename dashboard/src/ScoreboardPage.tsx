@@ -1,6 +1,17 @@
-import { useState, type SubmitEvent } from "react";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type SubmitEvent,
+} from "react";
 import { Link } from "react-router";
-import { paths, startEvaluation, type EvalSet, type Evaluation } from "./api";
+import {
+  failure,
+  paths,
+  startEvaluation,
+  type EvalSet,
+  type Evaluation,
+} from "./api";
 import { ClaimAgentsField, Pending, RunStatusBadge } from "./components";
 import { EVAL_SETS, cost, duration, moment, money, percent } from "./format";
 import { useResource } from "./useResource";
@@ -11,20 +22,13 @@ function StartForm() {
   const [evalSet, setEvalSet] = useState<EvalSet>("evaluation");
   const [tiny, setTiny] = useState(false);
   const [n, setN] = useState("3");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, send, sending] = useActionState(failure, "");
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSending(true);
-    setError("");
-    startEvaluation(Number(n), evalSet, tiny)
-      .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        setSending(false);
-      });
+    startTransition(() => {
+      send(() => startEvaluation(Number(n), evalSet, tiny));
+    });
   };
 
   return (
@@ -57,7 +61,7 @@ function StartForm() {
       <button type="submit" disabled={sending}>
         Start
       </button>
-      {error && (
+      {error && !sending && (
         <p role="alert" className="error">
           {error}
         </p>

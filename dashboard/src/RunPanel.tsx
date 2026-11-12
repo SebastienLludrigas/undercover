@@ -1,6 +1,12 @@
-import { useState, type SubmitEvent } from "react";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type SubmitEvent,
+} from "react";
 import { Link } from "react-router";
 import {
+  failure,
   paths,
   startDispatch,
   type Run,
@@ -59,20 +65,13 @@ function ClaimLine({ claim }: Readonly<{ claim: RunClaim }>) {
  * shows it once the agent's service opens it. */
 function StartForm() {
   const [n, setN] = useState("3");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, send, sending] = useActionState(failure, "");
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSending(true);
-    setError("");
-    startDispatch(Number(n))
-      .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        setSending(false);
-      });
+    startTransition(() => {
+      send(() => startDispatch(Number(n)));
+    });
   };
 
   return (
@@ -81,7 +80,7 @@ function StartForm() {
       <button type="submit" disabled={sending}>
         Start
       </button>
-      {error && (
+      {error && !sending && (
         <p role="alert" className="error">
           {error}
         </p>

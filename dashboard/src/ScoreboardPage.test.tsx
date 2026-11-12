@@ -144,11 +144,27 @@ it("starts an evaluation of the set the handler picks", async () => {
   fireEvent.click(screen.getByLabelText("Only its five tiny claims"));
   fireEvent.change(field, { target: { value: "5" } });
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(screen.getByRole("button", { name: "Start" })).toHaveProperty(
+    "disabled",
+    true,
+  );
   const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
   expect(post?.[0]).toBe("/api/evaluations");
   expect(post?.[1]?.body).toBe(
     JSON.stringify({ n: 5, eval_set: "held_out", tiny: true }),
   );
+  await vi.waitFor(() => {
+    expect(screen.getByRole("button", { name: "Start" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+  expect(screen.getByLabelText("Set")).toHaveProperty("value", "held_out");
+  expect(screen.getByLabelText("Only its five tiny claims")).toHaveProperty(
+    "checked",
+    true,
+  );
+  expect(field).toHaveProperty("value", "5");
 });
 
 it("shows the backend's reason when an evaluation can't start", async () => {

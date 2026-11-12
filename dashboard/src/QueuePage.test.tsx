@@ -227,6 +227,7 @@ it("starts a dispatch with the claim agents the handler sets", async () => {
       false,
     );
   });
+  expect(field).toHaveProperty("value", "5");
 });
 
 it("shows the backend's reason when a start is refused", async () => {

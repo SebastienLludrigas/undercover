@@ -229,6 +229,20 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Run a write and give back why it failed, or "" when it succeeds: the reducer of
+ * a form's Action, whose state is the failure. */
+export async function failure(
+  _: unknown,
+  write: () => Promise<unknown>,
+): Promise<string> {
+  try {
+    await write();
+    return "";
+  } catch (reason: unknown) {
+    return reason instanceof Error ? reason.message : String(reason);
+  }
+}
+
 /** Sign off a held payout as a handler. */
 export function signOff(claimId: string, handlerId: string): Promise<Claim> {
   return post(`/claims/${claimId}/sign-off`, { handler_id: handlerId });
