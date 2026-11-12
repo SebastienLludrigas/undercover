@@ -85,7 +85,7 @@ def decide(decision, payout):
     )
 
 
-def stub(*replies, errors=0, error=SERVER_ERROR):
+def stub(*replies, errors=0, error: Exception = SERVER_ERROR):
     """A stub that gives the replies, then finishes without a decision."""
     return StubModel(
         messages=iter([*replies, AIMessage(content=NO_DECISION)]),
@@ -370,6 +370,23 @@ def test_a_refused_decision_goes_back_to_the_model(client, run_id):
     assert found["payment"]["amount"] == 420.0
 
 
+def test_invalid_tool_arguments_go_back_to_the_model(client, run_id):
+    line = {"description": "Hotel", "amount": 112, "quantity": 1, "kind": "hotel"}
+    payout = call(
+        "calculate_payout",
+        policy_id="POL-2001",
+        benefit="trip_delay",
+        lines=[{**line, "nights": 1}],
+        paid_by_others=0,
+    )
+    model = stub(payout, decide("approve", 420.0))
+    assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
+    invalid = model.prompts[1][-1]
+    assert isinstance(invalid, ToolMessage)
+    assert invalid.status == "error"
+    assert "lines.0.hours: Field required" in invalid.text
+
+
 def test_a_model_error_is_retried(client, run_id):
     model = stub(decide("approve", 420.0), errors=1)
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
@@ -384,6 +401,13 @@ def test_retries_that_run_out_put_the_claim_back(client, run_id):
         "CLM-1001  failed: OpenAIAPIError: Internal server error; back in the queue"
     )
     assert len(model.prompts) == 4
+
+
+def test_any_other_error_puts_the_claim_back(client, run_id):
+    line = claim.work("CLM-1001", run_id, stub(errors=1, error=RuntimeError("a bug")))
+    assert line == "CLM-1001  failed: RuntimeError: a bug; back in the queue"
+    found = backend_claim(client, "CLM-1001")
+    assert (found["status"], found["attempts"]) == ("waiting", 1)
 
 
 @pytest.mark.parametrize("error", [RATE_LIMIT, TIMEOUT])

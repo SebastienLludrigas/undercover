@@ -14,7 +14,6 @@ from typing import Any
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
-from openai import OpenAIError
 
 from agent import api, harness
 
@@ -78,15 +77,17 @@ def report(
 ) -> str:
     """Run the claim graph in a timed stretch, recording its messages as steps on
     the claim, and report back in a line built from the backend's record of the
-    claim. A claim left without a decision is failed; a claim with one never is. An
-    evaluation's copy held for a sign-off is finished, so its progress is cleared."""
+    claim. A rate limit or a timeout is raised for the caller to wait out. After any
+    other error, or with no decision, the claim is failed; a claim with a decision
+    never is. An evaluation's copy held for a sign-off is finished, so its progress
+    is cleared."""
     error = NO_DECISION
     try:
         with stretch(claim_id, run_id):
             harness.in_own_trace(lambda: record(claim_id, run()))
     except harness.TRANSIENT:
         raise
-    except (httpx.HTTPError, OpenAIError, harness.TooManyModelCalls) as raised:
+    except Exception as raised:
         error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
     claim = api.get_claim(claim_id)
     if claim["copy_of"] and claim["status"] == "waiting_for_sign_off":

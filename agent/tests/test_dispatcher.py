@@ -287,6 +287,19 @@ def test_a_failed_claim_is_tried_once_more_in_the_same_dispatch(client):
     assert len(saved(client, "CLM-1001").values["messages"]) == 3
 
 
+def test_an_error_in_a_claim_run_puts_it_back_for_a_second_try(client):
+    only_waiting(TWO)
+    model = ClaimStub(raises={"CLM-1001": 1}, error=RuntimeError("a bug"))
+    lines = run_dispatch(client, model)
+    assert sorted(lines) == [
+        "CLM-1001  failed: RuntimeError: a bug; back in the queue",
+        refer("CLM-1001"),
+        refer("CLM-1002"),
+    ]
+    found = backend_claim(client, "CLM-1001")
+    assert (found["status"], found["attempts"]) == ("decided", 1)
+
+
 def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
     only_waiting(TWO)
     model = ClaimStub(failures={"CLM-1001": 5})

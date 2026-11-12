@@ -29,6 +29,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
 from langgraph.types import Command, RetryPolicy, interrupt
 from openai import OpenAIError
@@ -137,8 +138,11 @@ def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
 
-def refusal(error: httpx.HTTPStatusError) -> str:
-    """Give the backend's refusal back to the model as the tool's result."""
+def refusal(error: httpx.HTTPStatusError | ToolInvocationError) -> str:
+    """Give the backend's refusal, or what was wrong with the tool's arguments, back
+    to the model as the tool's result."""
+    if isinstance(error, ToolInvocationError):
+        return error.message
     return error.response.text
 
 
