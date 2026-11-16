@@ -1,37 +1,91 @@
-import { Link, NavLink, Route, Routes } from "react-router";
+import { Link, Navigate, NavLink, Route, Routes, useMatch } from "react-router";
+import { paths, type Handler } from "./api";
+import { HandlerContext, signOut, useSession } from "./auth";
 import { ClaimPage } from "./ClaimPage";
+import { Pending } from "./components";
+import { ConfigurationPage } from "./ConfigurationPage";
 import { EvaluationPage } from "./EvaluationPage";
-import { InstructionsPage } from "./InstructionsPage";
+import { ImprovementPage } from "./ImprovementPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
-import { ThemeToggle } from "./ThemeToggle";
+import { SettingsPage } from "./SettingsPage";
+import { SignInPage } from "./SignInPage";
+import { useResource } from "./useResource";
 
-export function App() {
+function SignedOut() {
   return (
-    <>
-      <header className="header">
-        <Link to="/" className="brand">
-          UnderCover
-        </Link>
-        <span className="tagline">Travel insurance claims</span>
-        <nav>
-          <NavLink to="/" end>
-            Queue
-          </NavLink>
-          <NavLink to="/scoreboard">Scoreboard</NavLink>
-          <NavLink to="/instructions">Instructions</NavLink>
-        </nav>
-        <ThemeToggle />
-      </header>
+    <Routes>
+      <Route path="/sign-in" element={<SignInPage />} />
+      <Route path="*" element={<Navigate to="/sign-in" replace />} />
+    </Routes>
+  );
+}
+
+/** The queue's link, which shows where you are on the queue and on a claim. */
+function QueueLink() {
+  const queue = useMatch("/");
+  const claim = useMatch("/claims/:claimId");
+  const here = queue !== null || claim !== null;
+  return (
+    <Link
+      to="/"
+      className={here ? "active" : undefined}
+      aria-current={here ? "page" : undefined}
+    >
+      Queue
+    </Link>
+  );
+}
+
+function Header({ handler }: Readonly<{ handler: Handler }>) {
+  return (
+    <header className="header">
+      <Link to="/" className="brand">
+        UnderCover
+      </Link>
+      <span className="tagline">Travel insurance claims</span>
+      <nav>
+        <QueueLink />
+        <NavLink to="/scoreboard">Scoreboard</NavLink>
+        <NavLink to="/improvement">Improvement</NavLink>
+        <NavLink to="/configuration">Configuration</NavLink>
+        <NavLink to="/settings">Settings</NavLink>
+      </nav>
+      <span className="signed-in">
+        <span>{handler.name}</span>
+        <span className="muted">{handler.role}</span>
+      </span>
+      <button type="button" className="sign-out" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </header>
+  );
+}
+
+function SignedIn() {
+  const handler = useResource<Handler>(paths.signedInHandler, false);
+  if (handler.state !== "loaded") return <Pending resource={handler} />;
+  return (
+    <HandlerContext value={handler.data}>
+      <Header handler={handler.data} />
       <main>
         <Routes>
           <Route path="/" element={<QueuePage />} />
           <Route path="/claims/:claimId" element={<ClaimPage />} />
           <Route path="/scoreboard" element={<ScoreboardPage />} />
           <Route path="/scoreboard/:runId" element={<EvaluationPage />} />
-          <Route path="/instructions" element={<InstructionsPage />} />
+          <Route path="/improvement" element={<ImprovementPage />} />
+          <Route path="/configuration" element={<ConfigurationPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/sign-in" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-    </>
+    </HandlerContext>
   );
+}
+
+export function App() {
+  const session = useSession();
+  if (session === undefined) return null;
+  return session ? <SignedIn /> : <SignedOut />;
 }

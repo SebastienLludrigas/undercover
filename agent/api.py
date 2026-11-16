@@ -1,4 +1,5 @@
-"""The backend's API, the agent's only way to the claims, runs and instructions.
+"""The backend's API, the claim agent's only way to the claims, runs and its
+configuration. It has no way to the scores or the handlers' decisions.
 
 Each function calls one backend operation and returns its JSON. When the backend
 refuses a request, it raises httpx.HTTPStatusError with the backend's message.
@@ -110,28 +111,29 @@ def calculate_payout(
     return request("POST", f"/policies/{policy_id}/payout", body)
 
 
-def get_instructions() -> dict[str, str]:
-    """Get the claim agent's instructions: `claim`."""
-    return request("GET", "/instructions")
+def get_current_version() -> dict[str, Any]:
+    """Get the current version of the claim agent's configuration: its
+    instructions, model and reasoning effort."""
+    return request("GET", "/versions/current")
+
+
+def get_version(version: int) -> dict[str, Any]:
+    """Get one version of the claim agent's configuration."""
+    return request("GET", f"/versions/{version}")
 
 
 def open_dispatch(run_id: str, n: int, settings: tuple[str, str]) -> dict[str, Any]:
-    """Open a running dispatch with its N, and the model and reasoning effort in
-    settings."""
+    """Open a running dispatch of the current version with its N, and the model
+    and reasoning effort in settings."""
     model, effort = settings
     body = {"run_id": run_id, "n": n, "model": model, "reasoning_effort": effort}
     return request("POST", "/runs/dispatches", body)
 
 
-def open_evaluation(
-    run_id: str, n: int, eval_set: str, tiny: bool, settings: tuple[str, str]
-) -> dict[str, Any]:
-    """Open a running evaluation with a waiting copy of each of its set's claims,
-    and the model and reasoning effort in settings."""
-    model, effort = settings
-    body = {"run_id": run_id, "n": n, "eval_set": eval_set, "tiny": tiny}
-    body |= {"model": model, "reasoning_effort": effort}
-    return request("POST", "/runs/evaluations", body)
+def open_evaluation(evaluation: dict[str, Any]) -> dict[str, Any]:
+    """Open a running evaluation with a waiting copy of each of its set's claims:
+    its run id, N, set, tiny or not, version, model and reasoning effort."""
+    return request("POST", "/runs/evaluations", evaluation)
 
 
 def stop_runs() -> list[str]:

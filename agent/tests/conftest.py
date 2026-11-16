@@ -8,6 +8,12 @@ from backend import agent_service
 from backend.db import engine
 from backend.main import app
 from backend.seed import seed
+from backend.tests.conftest import (  # noqa: F401
+    DANA,
+    judge_calls,
+    signed_in_as,
+    test_keys,
+)
 
 
 class Recorder(BaseCallbackHandler):
@@ -87,7 +93,8 @@ class AppTransport(httpx.BaseTransport):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """Point the agent at the backend on a freshly seeded temporary database, and
-    the backend at the agent's service, both in process."""
+    the backend at the agent's service, both in process. The test's own client is
+    signed in as Dana Whitfield."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
     monkeypatch.setattr(
@@ -102,4 +109,4 @@ def client(tmp_path, monkeypatch):
             base_url="http://agent", transport=AppTransport(service.app)
         ),
     )
-    return TestClient(app)
+    return TestClient(app, headers=signed_in_as(DANA))

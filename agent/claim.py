@@ -95,19 +95,43 @@ def report(
     return outcome(claim) if claim["decision"] else fail(claim_id, error)
 
 
-def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) -> str:
-    """Work one claim, in a run or in none, and report back in a line: carry a claim
-    in progress on, on its thread and as the same attempt, or start a waiting claim
-    on a new thread. The backend refuses to start any other claim, and the line
-    says why. A rate limit or a timeout leaves the claim in progress and is raised
-    for the caller to wait out."""
+def context(
+    run_id: str | None,
+    llm: BaseChatModel | None,
+    instructions: str | None,
+    round_id: str | None,
+) -> harness.ClaimContext:
+    """The claim agent's model and instructions, as the run's version gives them,
+    or the current version's for what isn't given, with its run and round."""
+    if llm is not None and instructions is not None:
+        return harness.ClaimContext(llm, instructions, run_id, round_id)
+    current = api.get_current_version()
+    return harness.ClaimContext(
+        llm or harness.model(current),
+        instructions or current["instructions"],
+        run_id,
+        round_id,
+    )
+
+
+def work(
+    claim_id: str,
+    run_id: str | None,
+    llm: BaseChatModel | None = None,
+    instructions: str | None = None,
+    round_id: str | None = None,
+) -> str:
+    """Work one claim, in a run or in none and in a run's round if any, with a
+    version's model and instructions, and report back in a line: carry a claim in
+    progress on, on its thread and as the same attempt, or start a waiting claim on
+    a new thread. The backend refuses to start any other claim, and the line says
+    why. A rate limit or a timeout leaves the claim in progress and is raised for
+    the caller to wait out."""
     claim = api.get_claim(claim_id)
-    model = llm or harness.model()
+    agent = context(run_id, llm, instructions, round_id)
     if claim["status"] == "in_progress":
         return report(
-            claim_id,
-            run_id,
-            lambda: harness.carry_on_claim_agent(model, claim, run_id),
+            claim_id, run_id, lambda: harness.carry_on_claim_agent(agent, claim)
         )
     thread_id = str(uuid.uuid4())
     try:
@@ -115,7 +139,5 @@ def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) ->
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
     return report(
-        claim_id,
-        run_id,
-        lambda: harness.run_claim_agent(model, claim_id, thread_id, run_id),
+        claim_id, run_id, lambda: harness.run_claim_agent(agent, claim_id, thread_id)
     )

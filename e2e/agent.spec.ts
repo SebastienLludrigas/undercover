@@ -101,7 +101,8 @@ test("a handler signs off a held payout", async ({ page, request }) => {
   await expect(
     page.locator("h1").getByText("Waiting for sign-off"),
   ).toBeVisible();
-  await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
+  await expect(page.getByText("You sign off as Dana Whitfield.")).toBeVisible();
+  await expect(page.getByRole("combobox")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(page.locator("h1").getByText("In progress")).toBeVisible();
   await expect(page.getByText("Signed off by Dana Whitfield on")).toBeVisible();
@@ -229,4 +230,58 @@ test("a claim page shows what the agent read and its failures", async ({
   await expect(
     page.locator("h1").getByText("Left for a handler"),
   ).toBeVisible();
+});
+
+interface Version {
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+}
+
+test("a handler approves the improver's change", async ({ page, request }) => {
+  const current = (await (
+    await request.get("/api/versions/current")
+  ).json()) as Version;
+  await request.post("/api/improver/rounds", {
+    data: {
+      round_id: "e2e-round",
+      thread_id: "e2e-round-thread",
+      started_by: "Dana Whitfield",
+    },
+  });
+  await request.post("/api/improver/rounds/e2e-round/proposals", {
+    data: {
+      kind: "change",
+      content: {
+        instructions: `${current.instructions}\nCheck the dates first.`,
+        model: current.model,
+        reasoning_effort: current.reasoning_effort,
+      },
+      reason: "Most misses were claims filed too late.",
+    },
+  });
+
+  await page.goto("/improvement");
+  const proposal = page.getByRole("region", { name: "Proposed change" });
+  await expect(
+    proposal.locator("ins", { hasText: "Check the dates first." }),
+  ).toBeVisible();
+  await expect(
+    proposal.getByText("Most misses were claims filed too late."),
+  ).toBeVisible();
+  await proposal.getByRole("button", { name: "Approve" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Approve this change?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve" }).click();
+  await expect
+    .poll(() => agentRequests)
+    .toContainEqual({
+      request: "POST /rounds/e2e-round/decision",
+      body: {
+        proposal_id: 1,
+        decision: "approve",
+        reason: "",
+        handler: "Dana Whitfield",
+      },
+    });
 });

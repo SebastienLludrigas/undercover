@@ -1,11 +1,85 @@
-import httpx
-import pytest
-from fastapi.testclient import TestClient
+import time
+from types import SimpleNamespace
 
-from backend import agent_service
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from openrouter import components
+
+from backend import agent_service, auth, judge
 from backend.db import engine
 from backend.main import app
 from backend.seed import seed
+
+KEY = ec.generate_private_key(ec.SECP256R1())
+"""The key the tests sign handlers' tokens with, in place of Supabase Auth's."""
+
+DANA = "dana.whitfield@undercover.example"
+MARCUS = "marcus.oyelaran@undercover.example"
+PRIYA = "priya.raman@undercover.example"
+
+
+def token(email, key=KEY, expires_in=3600):
+    """A Supabase-style access token for a handler's email."""
+    claims = {
+        "email": email,
+        "aud": "authenticated",
+        "exp": int(time.time()) + expires_in,
+    }
+    return jwt.encode(claims, key, algorithm="ES256")
+
+
+def signed_in_as(email, **kwargs):
+    """The headers of a request from a signed-in handler."""
+    return {"Authorization": f"Bearer {token(email, **kwargs)}"}
+
+
+@pytest.fixture(autouse=True)
+def test_keys(monkeypatch):
+    """Check tokens against the tests' key, in place of Supabase's public keys."""
+    found = SimpleNamespace(key=KEY.public_key())
+    keys = SimpleNamespace(get_signing_key_from_jwt=lambda _: found)
+    monkeypatch.setattr(auth, "keys", lambda: keys)
+
+
+def jev(score, probabilities, same_grounds, same_section, cost):
+    """Jev's answer to the judge's three questions, as the SDK gives it back."""
+    return components.DecisionsResponse.model_validate(
+        {
+            "answers": {
+                "grade": {
+                    "type": "score",
+                    "score": score,
+                    "probabilities": probabilities,
+                },
+                "same_grounds": {"type": "noul", "noul": same_grounds},
+                "same_section": {"type": "noul", "noul": same_section},
+            },
+            "model": judge.JEV,
+            "usage": {"input_tokens": 400, "output_tokens": 3, "cost": cost},
+        }
+    )
+
+
+B = jev(2.0, {"0": 0.05, "1": 0.15, "2": 0.6, "3": 0.2}, 0.9, 0.8, 0.0001)
+"""A B, with the same grounds and section, for $0.0001."""
+
+
+@pytest.fixture(autouse=True)
+def judge_calls(monkeypatch):
+    """Stub Jev's one call so no test reaches it: it keeps each state it is asked
+    about and grades it B. MODEL_NAME is unset, so the judge is called."""
+    calls = []
+
+    def ask(state):
+        calls.append(state)
+        return B
+
+    monkeypatch.setattr(judge, "ask", ask)
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    return calls
 
 
 @pytest.fixture(autouse=True)
@@ -16,10 +90,11 @@ def no_database_url(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    """A client for the backend on a freshly seeded temporary database."""
+    """A client for the backend on a freshly seeded temporary database, signed in
+    as Dana Whitfield."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
-    return TestClient(app)
+    return TestClient(app, headers=signed_in_as(DANA))
 
 
 def agent_client(handle):

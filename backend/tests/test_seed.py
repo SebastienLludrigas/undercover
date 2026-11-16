@@ -35,7 +35,16 @@ def test_seed_the_answer_key(sqlite):
     assert held_out[0]["claim_id"] == "CLM-1101"
     assert "status" not in held_out[0]
     assert held_out[0]["items"]
-    assert set(key[0]) == {"claim_id", "eval_set", "decision", "payout", "tiny"}
+    assert set(key[0]) == {
+        "claim_id",
+        "eval_set",
+        "decision",
+        "payout",
+        "tiny",
+        "reason",
+        "reference",
+    }
+    assert all(d["reason"] and d["reference"] for d in key)
     for eval_set, first in [("evaluation", "CLM-1001"), ("held_out", "CLM-1101")]:
         found = [d for d in key if d["eval_set"] == eval_set]
         assert len(found) == 25

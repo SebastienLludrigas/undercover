@@ -1,18 +1,22 @@
-"""The claim agent's tools.
+"""The claim agent's tools, and the improver's.
 
-Each tool is named after the backend operation it calls and returns the backend's
-JSON as text. `record_decision` also puts the decision and the claim's status in
-the claim graph's state.
+Each claim tool is named after the backend operation it calls and returns the
+backend's JSON as text. `record_decision` also puts the decision and the claim's
+status in the claim graph's state. The improver's tools have the lab's names, and
+what they need from the round comes through its runtime context.
 """
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Literal
 
+import httpx
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from agent import api
+from agent import api, improver_api
 from agent.api import Benefit, Document, Line
 
 
@@ -110,3 +114,94 @@ CLAIM_TOOLS = [
     calculate_payout,
     record_decision,
 ]
+
+
+@dataclass
+class ImproverContext:
+    """What the improver's tools need from its round: its id, its models allowed,
+    and `evaluate`, its one way to run an evaluation of a version on a set, which
+    raises the backend's refusal."""
+
+    round_id: str
+    models_allowed: dict[str, Any]
+    evaluate: Callable[[int, str], None]
+
+
+ROUND_EVALUATIONS = ["evaluation", "held_out", "held_out"]
+"""A new version's evaluations, in order."""
+
+
+def is_allowed(models_allowed: dict[str, Any], model: str, effort: str) -> bool:
+    """Whether a model at a reasoning effort is among the models allowed."""
+    return effort in models_allowed.get(model, {}).get("reasoning_efforts", [])
+
+
+@tool(parse_docstring=True)
+def read_results(runtime: ToolRuntime[ImproverContext]) -> str:
+    """Read the current version of the claim agent's configuration, its scores,
+    its mistakes and weakest explanations on the evaluation set, the earlier
+    rounds, the objectives, the rule, what's left of the spending limit and the
+    models allowed."""
+    return text(improver_api.get_results(runtime.context.round_id))
+
+
+@tool(parse_docstring=True)
+def propose_change(
+    instructions: str,
+    model: str,
+    reasoning_effort: str,
+    reason: str,
+    runtime: ToolRuntime[ImproverContext],
+) -> str:
+    """Propose a new version of the claim agent's configuration. A handler
+    approves or rejects it before it is tried.
+
+    Args:
+        instructions: The claim agent's complete instructions
+        model: One of the models allowed
+        reasoning_effort: A reasoning effort allowed for that model
+        reason: Why this change should improve the scores
+    """
+    if not is_allowed(runtime.context.models_allowed, model, reasoning_effort):
+        allowed = "Choose from the models allowed."
+        return f"{model} at {reasoning_effort} isn't allowed. {allowed}"
+    found = improver_api.get_round(runtime.context.round_id)
+    return f"Approved as version {found['version']}. Run the evaluation next."
+
+
+@tool(parse_docstring=True)
+def run_evaluation(runtime: ToolRuntime[ImproverContext]) -> str:
+    """Run the version this round tries once on the evaluation set and twice on
+    the held-out set, then keep it or roll it back by the rule."""
+    round_id = runtime.context.round_id
+    found = improver_api.get_round(round_id)
+    if found["version"] is None or found["verdict"] is not None:
+        return "There's no new version to evaluate. Propose a change first."
+    refusal = ""
+    for eval_set in ROUND_EVALUATIONS:
+        try:
+            runtime.context.evaluate(found["version"], eval_set)
+        except httpx.HTTPStatusError as refused:
+            refusal = f"{refused.response.json()['detail']}. "
+            break
+    judged = improver_api.record_verdict(round_id)
+    scores = {k: judged[k] for k in ["held_out_before", "held_out_after"]}
+    verdict = "Kept" if judged["verdict"] == "kept" else "Rolled back"
+    said = f"{verdict} version {judged['version']}: {judged['why']}."
+    return f"{refusal}{said}\n{text(scores)}"
+
+
+@tool(parse_docstring=True)
+def propose_recipe(recipe: str, reason: str) -> str:
+    """Propose a new version of your recipe for improving the claim agent. A
+    handler approves or rejects it before it is kept.
+
+    Args:
+        recipe: The complete new recipe
+        reason: What this round showed, and why the new recipe should lead to
+            better changes
+    """
+    return f"Approved as recipe version {improver_api.get_current_recipe()['version']}."
+
+
+IMPROVER_TOOLS = [read_results, propose_change, run_evaluation, propose_recipe]

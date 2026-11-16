@@ -6,7 +6,7 @@
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
-- Playwright end-to-end tests
+- Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's service, Supabase Auth and the judge
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
@@ -35,7 +35,7 @@ When the last phase is done, run `npm run check`, review the whole build as belo
 
 Green checks are not a review: lint, types and coverage all pass on code that is badly organized. Read the diff as a reviewer would, against `docs/CODE_STANDARDS.md`, and look for:
 
-- Code in the wrong module: a module that holds odds and ends, a module that reaches into another, a backend URL or path outside an API module, tools outside `agent/tools.py`, or harness code outside `agent/harness.py`.
+- Code in the wrong module: a module that holds odds and ends, a module that reaches into another, a backend URL or path outside an API module, an improver's operation in the claim agent's `agent/api.py`, a Supabase client outside `dashboard/src/auth.ts`, tools outside `agent/tools.py`, or harness code outside `agent/harness.py`.
 - The same thing done two ways, or done by hand where the framework has a way to do it.
 - A long function that does several jobs.
 - Agent instructions written as a script of steps rather than a goal and the rules the work must meet.
@@ -44,7 +44,8 @@ The review is part of the change: fix what it finds before you commit.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model or reach the network: use a stub model, and run the backend and the agent's service in the test process. They never read `.env`, and always run on SQLite.
+- Add tests with each change. Tests never call a model, Jev or Supabase Auth, or reach the network: use a stub model and the stand-ins, and run the backend and the agent's service in the test process. They never read `.env`, and always run on SQLite.
+- Browser checks of the real product sign in as a handler with `HANDLER_PASSWORD` from `.env`, read by a script, never typed into a tool call or shown.
 - Live runs with the real model come after one `npm run seed`, and keep to the runs the plan names.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` and the review before you hand work over.

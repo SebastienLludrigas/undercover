@@ -52,11 +52,15 @@ function ClaimLine({ claim }: Readonly<{ claim: RunClaim }>) {
       <Link className="mono" to={`/claims/${claim.claim_id}`}>
         {claim.claim_id}
       </Link>
-      <StatusBadge status={claim.status} />
-      {claim.decision && <DecisionBadge decision={claim.decision} />}
-      {claim.payout !== null && (
-        <span className="mono">{money(claim.payout)}</span>
-      )}
+      <span>
+        <StatusBadge status={claim.status} />
+      </span>
+      <span>
+        {claim.decision && <DecisionBadge decision={claim.decision} />}
+      </span>
+      <span className="mono amount">
+        {claim.payout !== null && money(claim.payout)}
+      </span>
     </li>
   );
 }
@@ -100,8 +104,14 @@ function RunView({ run }: Readonly<{ run: Run }>) {
           {run.n === 1 ? "1 claim agent" : `${String(run.n)} claim agents`} at
           once
         </li>
-        <li>Model cost {cost(run.cost)}</li>
-        {run.seconds !== null && <li>Took {duration(run.seconds)}</li>}
+        <li>
+          Model cost <span className="mono">{cost(run.cost)}</span>
+        </li>
+        {run.seconds !== null && (
+          <li>
+            Took <span className="mono">{duration(run.seconds)}</span>
+          </li>
+        )}
       </ul>
       <p className="muted">
         Started {moment(run.started_at)}

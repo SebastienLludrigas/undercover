@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Evaluation, EvaluationDetail, ScoredClaim } from "./api";
 import { App } from "./App";
-import { ROUTES, stubApi } from "./fixtures";
+import { ROUTES, stubApi, posted } from "./fixtures";
 import { moment } from "./format";
 
 const EVALUATION: Evaluation = {
@@ -33,6 +33,8 @@ const EVALUATION: Evaluation = {
     cost_per_claim: 0.02,
     seconds_per_claim: 30,
     seconds: 120,
+    grade: 1.6,
+    judge_cost: 0.0004,
   },
 };
 
@@ -50,6 +52,11 @@ function scored(claim: Partial<ScoredClaim>): ScoredClaim {
     started_at: "2026-11-10T09:00:01+00:00",
     seconds: 20,
     cost: 0.02,
+    grade: 2,
+    letter: "B",
+    same_grounds: 0.9,
+    same_section: 0.3,
+    judge_cost: 0.0001,
     ...claim,
   };
 }
@@ -66,6 +73,11 @@ const DETAIL: EvaluationDetail = {
       handler_decision: "refer",
       right: false,
       mistake_cost: 100,
+      grade: null,
+      letter: null,
+      same_grounds: null,
+      same_section: null,
+      judge_cost: null,
     }),
     scored({
       claim_id: "CLM-1020-E1",
@@ -77,6 +89,11 @@ const DETAIL: EvaluationDetail = {
       handler_payout: 240,
       right: false,
       mistake_cost: 50,
+      grade: 0,
+      letter: "F",
+      same_grounds: 0,
+      same_section: 0,
+      judge_cost: 0,
     }),
   ],
 };
@@ -97,7 +114,7 @@ function renderAt(path: string) {
 it("opens the scoreboard from the header", async () => {
   stubApi();
   renderAt("/");
-  fireEvent.click(screen.getByRole("link", { name: "Scoreboard" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Scoreboard" }));
   expect(
     await screen.findByRole("heading", { name: "Scoreboard" }),
   ).toBeDefined();
@@ -113,20 +130,30 @@ it("lists each evaluation with its set, N, model, status and measures", async ()
     moment(EVALUATION.started_at),
     "Evaluation set, tiny",
     "5",
-    "openai/gpt-6-luna",
-    "low",
+    "openai/gpt-6-luna low",
     "Finished",
     "40%",
     "20%",
+    "1.60",
     "$1,652.00",
     "80%",
     "$0.0200",
+    "$0.0004",
     "30s",
     "2m 0s",
   ]);
   expect(within(table).getByRole("link").getAttribute("href")).toBe(
     "/scoreboard/eval-1",
   );
+});
+
+it("shows no grade for an evaluation with no graded claims", async () => {
+  const ungraded = { ...EVALUATION.scores, grade: null, judge_cost: 0 };
+  stubApi({ ...ROUTES, "/evaluations": [{ ...EVALUATION, scores: ungraded }] });
+  renderAt("/scoreboard");
+  const table = await screen.findByRole("table", { name: "Evaluations" });
+  const cells = within(table).getAllByRole("row")[1].querySelectorAll("td");
+  expect(cells[7].textContent).toBe("Not graded");
 });
 
 it("starts an evaluation of the set the handler picks", async () => {
@@ -148,9 +175,9 @@ it("starts an evaluation of the set the handler picks", async () => {
     "disabled",
     true,
   );
-  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
-  expect(post?.[0]).toBe("/api/evaluations");
-  expect(post?.[1]?.body).toBe(
+  const post = await posted(fetch);
+  expect(post[0]).toBe("/api/evaluations");
+  expect(post[1]?.body).toBe(
     JSON.stringify({ n: 5, eval_set: "held_out", tiny: true }),
   );
   await vi.waitFor(() => {
@@ -189,13 +216,17 @@ it("shows an evaluation's measures and marks its misses", async () => {
   const measures = await screen.findByRole("list", { name: "Scores" });
   expect(within(measures).getByText("Decision accuracy")).toBeDefined();
   expect(within(measures).getByText("$1,652.00")).toBeDefined();
+  expect(within(measures).getByText("Grade")).toBeDefined();
+  expect(within(measures).getByText("1.60")).toBeDefined();
+  expect(within(measures).getByText("Judge cost")).toBeDefined();
+  expect(within(measures).getByText("$0.0004")).toBeDefined();
   const table = screen.getByRole("table", { name: "Claims" });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((row) => row.className)).toEqual(["", "miss", "miss"]);
   expect(rows.map((row) => row.textContent)).toEqual([
-    "CLM-1015-E1CLM-1015Declined$0.00Declined$0.00Right$0.00$0.020020s",
-    "CLM-1017-E1CLM-1017Referred$0.00Approved$100.00Miss$100.00$0.020020s",
-    "CLM-1020-E1CLM-1020Approved$240.00No decisionMiss$50.00$0.020020s",
+    "CLM-1015-E1CLM-1015Declined$0.00Declined$0.00RightB 2.00YesNo$0.00$0.020020s",
+    "CLM-1017-E1CLM-1017Referred$0.00Approved$100.00MissNot graded——$100.00$0.020020s",
+    "CLM-1020-E1CLM-1020Approved$240.00No decisionMissF 0.00NoNo$50.00$0.020020s",
   ]);
   expect(
     within(table)
@@ -207,5 +238,15 @@ it("shows an evaluation's measures and marks its misses", async () => {
 it("says when an evaluation does not exist", async () => {
   stubApi();
   renderAt("/scoreboard/eval-9");
-  expect(await screen.findByText("Evaluation not found")).toBeDefined();
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Evaluation not found",
+    }),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "Back to the scoreboard" })
+      .getAttribute("href"),
+  ).toBe("/scoreboard");
 });

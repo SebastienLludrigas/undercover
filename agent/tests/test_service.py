@@ -19,22 +19,21 @@ from agent.tests.test_claim import (
     stub,
 )
 from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
+from backend.tests.test_versions import add_version
 
 
 @pytest.fixture
 def paused(client, monkeypatch):
     """Work CLM-1003 to its pause for a sign-off, with a stub the service uses too."""
     model = stub(decide("approve", 3750.0))
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     open_dispatch(client)
     claim.work("CLM-1003", "run-1", model)
     return model
 
 
 def sign_off(client):
-    response = client.post(
-        "/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"}
-    )
+    response = client.post("/api/claims/CLM-1003/sign-off")
     assert response.status_code == 200
     return response.json()
 
@@ -96,7 +95,7 @@ def test_a_claim_being_resumed_is_kept_until_its_carry_on_ends(
 @pytest.fixture(autouse=True)
 def no_run_going(monkeypatch):
     """Give each test a service with no run going."""
-    monkeypatch.setattr(service, "running", threading.Lock())
+    monkeypatch.setattr(service, "running", service.OneRun())
 
 
 @pytest.fixture
@@ -104,7 +103,7 @@ def referring(client, monkeypatch):
     """Leave six claims waiting, and give the service a stub that refers each."""
     only_waiting(SIX)
     model = ClaimStub()
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     monkeypatch.delenv("MODEL_NAME", raising=False)
     return model
 
@@ -177,14 +176,14 @@ def test_a_dispatch_starts_at_once_and_runs_in_the_background(client, referring)
 def test_one_dispatch_at_a_time(client, monkeypatch):
     only_waiting(SIX)
     model = HeldStub()
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     answers = []
     first = threading.Thread(target=lambda: answers.append(start()))
     first.start()
     assert model.entered.wait(5)
     second = start()
     assert second.status_code == 409
-    assert second.json() == {"detail": "A dispatch or evaluation is already running"}
+    assert second.json() == {"detail": "A dispatch is running"}
     model.release.set()
     first.join(5)
     assert answers[0].status_code == 202
@@ -239,7 +238,7 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
     client, monkeypatch
 ):
     model = ApprovingStub(approve={"CLM-1021-E1": 2000.0})
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     monkeypatch.delenv("MODEL_NAME", raising=False)
     queue = client.get("/api/claims").json()
     response = post(*TINY_EVALUATION)
@@ -264,21 +263,24 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
 
 
 @pytest.mark.parametrize(
-    ("first", "second"),
-    [(DISPATCH, TINY_EVALUATION), (TINY_EVALUATION, DISPATCH)],
+    ("first", "second", "holder"),
+    [
+        (DISPATCH, TINY_EVALUATION, "A dispatch"),
+        (TINY_EVALUATION, DISPATCH, "An evaluation"),
+    ],
     ids=["dispatch first", "evaluation first"],
 )
-def test_no_run_starts_while_another_runs(client, monkeypatch, first, second):
+def test_no_run_starts_while_another_runs(client, monkeypatch, first, second, holder):
     only_waiting(SIX[:2])
     model = HeldStub()
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     answers = []
     running = threading.Thread(target=lambda: answers.append(post(*first)))
     running.start()
     assert model.entered.wait(5)
     refused = post(*second)
     assert refused.status_code == 409
-    assert refused.json() == {"detail": "A dispatch or evaluation is already running"}
+    assert refused.json() == {"detail": f"{holder} is running"}
     model.release.set()
     running.join(5)
     assert answers[0].status_code == 202
@@ -288,3 +290,47 @@ def test_no_run_starts_while_another_runs(client, monkeypatch, first, second):
 def test_an_evaluation_needs_a_known_set_and_1_to_25(client, change):
     path, body = TINY_EVALUATION
     assert post(path, body | change).status_code == 422
+
+
+class PromptStub(ClaimStub):
+    """A referring stub that keeps the system prompt of each call."""
+
+    systems: list[str] = Field(default_factory=list)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.systems.append(messages[0].text)
+        return super()._generate(messages, stop, run_manager, **kwargs)
+
+
+def test_the_claim_agents_are_built_from_the_runs_version(client, monkeypatch):
+    add_version(2, instructions="Version 2's instructions.")
+    only_waiting(SIX[:1])
+    model = PromptStub()
+    built = []
+    monkeypatch.setattr(
+        harness, "model", lambda version: built.append(version) or model
+    )
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    run = api.get_run(start().json()["run_id"])
+    assert (run["version"], run["model"], run["reasoning_effort"]) == (
+        2,
+        "openai/gpt-6-luna",
+        "medium",
+    )
+    assert [version["version"] for version in built] == [2]
+    assert model.systems == ["Version 2's instructions."]
+
+
+def test_a_scoreboard_evaluation_records_the_current_version(client, monkeypatch):
+    add_version(2)
+    monkeypatch.setattr(harness, "model", lambda _: ClaimStub())
+    run = api.get_run(post(*TINY_EVALUATION).json()["run_id"])
+    assert run["version"] == 2
+
+
+def test_with_model_name_a_run_records_its_model_at_default(client, monkeypatch):
+    only_waiting(SIX[:1])
+    monkeypatch.setattr(harness, "model", lambda _: ClaimStub())
+    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
+    run = api.get_run(start().json()["run_id"])
+    assert (run["model"], run["reasoning_effort"]) == ("openrouter/free", "default")

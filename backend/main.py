@@ -6,7 +6,23 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import inspect
 
-from backend import claims, documents, evaluations, payouts, runs, usage, workflow
+from backend import (
+    claims,
+    configuration,
+    documents,
+    evaluations,
+    payouts,
+    proposals,
+    recipes,
+    results,
+    rounds,
+    runs,
+    settings,
+    usage,
+    verdicts,
+    versions,
+    workflow,
+)
 from backend.db import engine
 from backend.seed import seed
 
@@ -21,11 +37,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(claims.router)
+app.include_router(configuration.router)
 app.include_router(documents.router)
 app.include_router(evaluations.router)
 app.include_router(payouts.router)
+app.include_router(proposals.router)
+app.include_router(recipes.router)
+app.include_router(results.router)
+app.include_router(rounds.router)
 app.include_router(runs.router)
+app.include_router(settings.router)
 app.include_router(usage.router)
+app.include_router(verdicts.router)
+app.include_router(versions.router)
 app.include_router(workflow.router)
 
 

@@ -1,3 +1,4 @@
+import inspect
 import itertools
 import json
 import time
@@ -294,7 +295,7 @@ def test_system_prompt_is_the_claim_instructions(client, run_id):
     claim.work("CLM-1001", run_id, model)
     system = model.prompts[0][0]
     assert isinstance(system, SystemMessage)
-    assert system.content == client.get("/api/instructions").json()["claim"]
+    assert system.content == client.get("/api/versions/current").json()["instructions"]
 
 
 def test_work_claim_within_the_limit(client, run_id):
@@ -601,7 +602,7 @@ def test_message_with_tool_calls_records_both():
 
 
 def test_cli_works_one_claim_with_no_run(client, monkeypatch, capsys):
-    monkeypatch.setattr(harness, "model", lambda: stub(decide("approve", 420.0)))
+    monkeypatch.setattr(harness, "model", lambda _: stub(decide("approve", 420.0)))
     cli(["CLM-1001"])
     assert capsys.readouterr().out == "CLM-1001  approve  $420.00\n"
     assert client.get("/api/claims/CLM-1001").json()["run_id"] is None
@@ -615,20 +616,69 @@ def test_cli_needs_a_claim_id(capsys):
     assert "usage: agent [-h] claim_id" in capsys.readouterr().err
 
 
-def test_model(monkeypatch):
+VERSION = {
+    "version": 2,
+    "instructions": "Decide it.",
+    "model": "openai/gpt-6-luna",
+    "reasoning_effort": "none",
+}
+
+
+def test_the_model_comes_from_the_version(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = harness.model()
-    assert default.model_name == "openai/gpt-6-luna"
-    assert default.reasoning_effort == "low"
-    assert default.request_timeout == 120
-    assert default.max_retries == 0
-    assert harness.model_settings() == ("openai/gpt-6-luna", "low")
+    built = harness.model(VERSION)
+    assert built.model_name == "openai/gpt-6-luna"
+    assert built.reasoning_effort == "none"
+    assert built.request_timeout == 120
+    assert built.max_retries == 0
+    assert harness.model_settings(VERSION) == ("openai/gpt-6-luna", "none")
+
+
+def test_model_name_takes_the_place_of_the_versions_model(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    named = harness.model()
+    named = harness.model(VERSION)
     assert named.model_name == "openrouter/free"
     assert named.reasoning_effort is None
-    assert harness.model_settings() == ("openrouter/free", "none")
+    assert harness.model_settings(VERSION) == ("openrouter/free", "default")
+
+
+def test_the_agent_cant_read_the_scoreboard():
+    """The claim agent's client has no way to the scores or the handlers'
+    decisions: no operation on evaluations, rounds or results, nor any start."""
+    found = {
+        name
+        for name, function in inspect.getmembers(api, inspect.isfunction)
+        if function.__module__ == api.__name__
+    }
+    assert found == {
+        "client",
+        "request",
+        "list_claims",
+        "get_claim",
+        "get_policy",
+        "get_claim_history",
+        "list_sections",
+        "read_section",
+        "calculate_payout",
+        "get_current_version",
+        "get_version",
+        "open_dispatch",
+        "open_evaluation",
+        "stop_runs",
+        "get_run",
+        "list_claims_to_work",
+        "record_run_claims",
+        "finish_run",
+        "start_claim",
+        "fail_claim",
+        "record_step",
+        "record_decision",
+        "pay_claim",
+        "record_model_call",
+        "record_work_time",
+    }
 
 
 def test_each_model_call_and_the_stretch_are_recorded_with_the_run(client, run_id):
@@ -665,12 +715,12 @@ def test_a_claim_worked_on_its_own_is_one_root_run_with_no_tag(client, recorder)
 
 def test_the_wait_for_a_sign_off_is_not_work_time(client, run_id, monkeypatch):
     model = stub(decide("approve", 3750.0))
-    monkeypatch.setattr(harness, "model", lambda: model)
+    monkeypatch.setattr(harness, "model", lambda _: model)
     claim.work("CLM-1003", run_id, model)
     [paused] = records(work_times, "CLM-1003")
     assert paused["run_id"] == run_id
     time.sleep(1)
-    client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    client.post("/api/claims/CLM-1003/sign-off")
     assert backend_claim(client, "CLM-1003")["status"] == "decided"
     stretches = records(work_times, "CLM-1003")
     assert [s["run_id"] for s in stretches] == [run_id, None]

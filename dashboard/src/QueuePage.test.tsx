@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Run } from "./api";
 import { App } from "./App";
-import { QUEUE, ROUTES, stubApi } from "./fixtures";
+import { QUEUE, ROUTES, stubApi, posted } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
 const DISPATCH: Run = {
@@ -19,6 +19,7 @@ const DISPATCH: Run = {
   n: 3,
   model: "openai/gpt-6-luna",
   reasoning_effort: "low",
+  version: 1,
   status: "running",
   started_at: "2026-11-10T09:00:00+00:00",
   finished_at: null,
@@ -88,6 +89,23 @@ function renderQueue() {
 async function runPanel() {
   return within(await screen.findByRole("region", { name: "Latest dispatch" }));
 }
+
+it("says what the queue is for", async () => {
+  stubApi();
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Claims queue" }),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "The claims as they come in, and where each stands. Start a dispatch to have the agent work the queue.",
+    ),
+  ).toBeDefined();
+});
 
 it("says when there are no dispatches yet", async () => {
   stubApi();
@@ -190,7 +208,8 @@ it("shows a finished dispatch's time", async () => {
   const panel = await runPanel();
   const facts = await panel.findByRole("list", { name: "About the dispatch" });
   expect(within(facts).getByText("Finished")).toBeDefined();
-  expect(within(facts).getByText("Took 5m 0s")).toBeDefined();
+  const items = within(facts).getAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toContain("Took 5m 0s");
 });
 
 it("shows a stopped dispatch", async () => {
@@ -218,9 +237,9 @@ it("starts a dispatch with the claim agents the handler sets", async () => {
     "disabled",
     true,
   );
-  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
-  expect(post?.[0]).toBe("/api/dispatches");
-  expect(post?.[1]?.body).toBe(JSON.stringify({ n: 5 }));
+  const post = await posted(fetch);
+  expect(post[0]).toBe("/api/dispatches");
+  expect(post[1]?.body).toBe(JSON.stringify({ n: 5 }));
   await vi.waitFor(() => {
     expect(panel.getByRole("button", { name: "Start" })).toHaveProperty(
       "disabled",

@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -59,29 +53,33 @@ it("shows a claim with its items, documents, policy and history", async () => {
 it("says when a claim does not exist", async () => {
   stubApi();
   renderAt("/claims/CLM-9999");
-  expect(await screen.findByText("Claim not found")).toBeDefined();
-});
-
-it("shows the claim agent's instructions, read only", async () => {
-  stubApi();
-  renderAt("/");
-  fireEvent.click(screen.getByRole("link", { name: "Instructions" }));
   expect(
-    await screen.findByRole("heading", { name: "Working a claim" }),
+    await screen.findByRole("heading", { level: 1, name: "Claim not found" }),
   ).toBeDefined();
+  expect(screen.getByText(/There's no claim CLM-9999/)).toBeDefined();
   expect(
-    screen.queryByRole("heading", { name: "Running the queue" }),
-  ).toBeNull();
-  expect(screen.getByText(/from the sections you read/)).toBeDefined();
-  const page = within(screen.getByRole("main"));
-  expect(page.queryByRole("textbox")).toBeNull();
-  expect(page.queryByRole("button")).toBeNull();
+    screen
+      .getByRole("link", { name: "Back to the queue" })
+      .getAttribute("href"),
+  ).toBe("/");
 });
 
 it("says when the backend can't be reached", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   renderAt("/");
   expect(
-    await screen.findByText("The backend could not be reached."),
+    await screen.findByText(/The backend could not be reached/),
   ).toBeDefined();
+});
+
+it("shows the queue as where you are on a claim's page", async () => {
+  stubApi();
+  renderAt("/claims/CLM-1002");
+  const queue = await screen.findByRole("link", { name: "Queue" });
+  expect(queue.getAttribute("aria-current")).toBe("page");
+  expect(
+    screen
+      .getByRole("link", { name: "Scoreboard" })
+      .getAttribute("aria-current"),
+  ).toBeNull();
 });

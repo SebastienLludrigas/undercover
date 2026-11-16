@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { paths, type QueueRow, type Status } from "./api";
-import { DecisionBadge, Pending, StatusBadge } from "./components";
+import { DecisionBadge, PageHeader, Pending, StatusBadge } from "./components";
 import { date, label, money } from "./format";
 import { RunPanel } from "./RunPanel";
 import { useResource } from "./useResource";
@@ -34,7 +34,7 @@ function Row({ claim }: Readonly<{ claim: QueueRow }>) {
       <td className="mono">
         <Link to={`/claims/${claim.claim_id}`}>{claim.claim_id}</Link>
       </td>
-      <td>{claim.customer_name}</td>
+      <td className="nowrap">{claim.customer_name}</td>
       <td>{label(claim.claim_type)}</td>
       <td className="summary">{claim.summary}</td>
       <td className="mono amount">{money(claim.amount_claimed)}</td>
@@ -52,11 +52,25 @@ function Row({ claim }: Readonly<{ claim: QueueRow }>) {
 
 export function QueuePage() {
   const queue = useResource<QueueRow[]>(paths.claims, true);
-  if (queue.state !== "loaded") return <Pending resource={queue} />;
   return (
     <>
-      <h1>Claims queue</h1>
-      <Counts claims={queue.data} />
+      <PageHeader title="Claims queue">
+        The claims as they come in, and where each stands. Start a dispatch to
+        have the agent work the queue.
+      </PageHeader>
+      {queue.state === "loaded" ? (
+        <Queue claims={queue.data} />
+      ) : (
+        <Pending resource={queue} />
+      )}
+    </>
+  );
+}
+
+function Queue({ claims }: Readonly<{ claims: QueueRow[] }>) {
+  return (
+    <>
+      <Counts claims={claims} />
       <RunPanel />
       <div className="panel table-panel">
         <table>
@@ -74,7 +88,7 @@ export function QueuePage() {
             </tr>
           </thead>
           <tbody>
-            {queue.data.map((claim) => (
+            {claims.map((claim) => (
               <Row key={claim.claim_id} claim={claim} />
             ))}
           </tbody>

@@ -1,11 +1,32 @@
 import { defineConfig } from "@playwright/test";
 
+const AUTH = "http://127.0.0.1:8004";
+const JUDGE = "http://127.0.0.1:8005";
+
 export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e/test-results",
   reporter: "list",
   use: { baseURL: "http://localhost:5174" },
+  projects: [
+    { name: "sign-in", testMatch: /auth\.setup\.ts/ },
+    {
+      name: "signed in",
+      dependencies: ["sign-in"],
+      use: { storageState: "e2e/.auth/dana.json" },
+    },
+  ],
   webServer: [
+    {
+      command: "node e2e/stand-ins/auth.mjs",
+      url: `${AUTH}/auth/v1/.well-known/jwks.json`,
+      reuseExistingServer: false,
+    },
+    {
+      command: "node e2e/stand-ins/judge.mjs",
+      url: JUDGE,
+      reuseExistingServer: false,
+    },
     {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
@@ -13,13 +34,20 @@ export default defineConfig({
       env: {
         UNDERCOVER_DB: "e2e/undercover.db",
         UNDERCOVER_AGENT: "http://127.0.0.1:8003",
+        VITE_SUPABASE_URL: AUTH,
+        OPENROUTER_URL: JUDGE,
+        OPENROUTER_API_KEY: "stand-in",
       },
       reuseExistingServer: false,
     },
     {
-      command: "npx vite dashboard --port 5174 --strictPort",
+      command: "npx vite dashboard --port 5174 --strictPort --mode e2e",
       url: "http://localhost:5174",
-      env: { UNDERCOVER_API: "http://127.0.0.1:8001" },
+      env: {
+        UNDERCOVER_API: "http://127.0.0.1:8001",
+        VITE_SUPABASE_URL: AUTH,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_stand_in",
+      },
       reuseExistingServer: false,
     },
   ],

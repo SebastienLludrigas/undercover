@@ -1,4 +1,12 @@
-import type { DecisionKind, EvalSet, RunStatus, Status } from "./api";
+import type {
+  DecisionKind,
+  EvalSet,
+  ProposalStatus,
+  RoundStage,
+  RunStatus,
+  Status,
+  VersionStatus,
+} from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -67,6 +75,16 @@ export function moment(iso: string): string {
   return moments.format(new Date(iso));
 }
 
+/** Format the judge's grade from 0 to 3, such as 1.60. */
+export function grade(value: number): string {
+  return value.toFixed(2);
+}
+
+/** Show one of the judge's checks as Yes, from a probability of 0.5, or No. */
+export function check(probability: number): string {
+  return probability >= 0.5 ? "Yes" : "No";
+}
+
 /** Turn a code such as trip_delay into a label such as Trip delay. */
 export function label(code: string): string {
   const words = code.replaceAll("_", " ");
@@ -96,4 +114,26 @@ export const RUN_STATUSES: Record<RunStatus, string> = {
 export const EVAL_SETS: Record<EvalSet, string> = {
   evaluation: "Evaluation set",
   held_out: "Held-out set",
+};
+
+export const VERSION_STATUSES: Record<VersionStatus, string> = {
+  kept: "Kept",
+  trying: "Being tried",
+  rolled_back: "Rolled back",
+};
+
+export const PROPOSAL_STATUSES: Record<ProposalStatus, string> = {
+  waiting: "Waiting",
+  approved: "Approved",
+  rejected: "Rejected",
+};
+
+export const ROUND_STAGES: Record<RoundStage, string> = {
+  first_evaluations: "First evaluations",
+  improving: "Improver working",
+  waiting_for_change: "Change waiting",
+  evaluating: "Evaluating",
+  waiting_for_recipe: "Recipe waiting",
+  finished: "Finished",
+  stopped: "Stopped",
 };

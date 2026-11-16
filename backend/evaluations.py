@@ -2,17 +2,36 @@
 apart from the queue, and scored against the handlers' decisions. The answer key
 stays here: no claim operation reads it."""
 
+import os
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, Select, insert, select
 
 from backend import agent_service
+from backend.auth import signed_in
 from backend.db import DB, all_rows, now
 from backend.models import OpenEvaluation, StartEvaluation
+from backend.rounds import COUNTED, NEEDED, find_round, move, require_open
 from backend.runs import RUN, full_run, with_claims
-from backend.scores import Answer, agents_answer, is_right, mistake_cost, quality
-from backend.tables import claims, handler_decisions, held_out_claims, run_claims, runs
+from backend.scores import (
+    Answer,
+    agents_answer,
+    average,
+    is_right,
+    mistake_cost,
+    quality,
+)
+from backend.spending import estimate, left
+from backend.tables import (
+    claims,
+    grades,
+    handler_decisions,
+    held_out_claims,
+    run_claims,
+    runs,
+)
+from backend.versions import current_version, find_version
 
 router = APIRouter(prefix="/api")
 
@@ -42,16 +61,46 @@ def originals(db: Connection, eval_set: str, tiny: bool) -> list[dict[str, Any]]
     return all_rows(db, query)
 
 
-@router.post("/evaluations", operation_id="start_evaluation", status_code=202)
+@router.post(
+    "/evaluations",
+    operation_id="start_evaluation",
+    status_code=202,
+    dependencies=[Depends(signed_in)],
+)
 def start_evaluation(body: StartEvaluation) -> dict[str, Any]:
     """Ask the agent's service to start an evaluation of a set with N claim agents."""
     return agent_service.start_evaluation(body.n, body.eval_set, body.tiny)
 
 
+def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
+    """Check that an evaluation of `count` claims in a round may run: its round
+    open, and its estimate within what's left of the round's spending limit. An
+    evaluation of the version the round tries moves the round to evaluating."""
+    if body.round_id is None:
+        return
+    found = find_round(db, body.round_id)
+    require_open(found)
+    current = os.getenv("MODEL_NAME") or current_version(db)["model"]
+    models = found["settings"]["models_allowed"]
+    cost = estimate(db, body.model, count, models, current)
+    remaining = left(db, found)
+    if cost > remaining:
+        raise HTTPException(
+            409,
+            f"Round {found['round_no']} can't afford the evaluation: it could cost "
+            f"about ${cost:.2f} and ${remaining:.2f} of its spending limit is left",
+        )
+    if body.version == found["version"]:
+        move(db, found["round_id"], stage="evaluating")
+
+
 @router.post("/runs/evaluations", operation_id="open_evaluation")
 def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
-    """Open a running evaluation with a waiting copy of each of its set's claims."""
+    """Open a running evaluation of a version, in a round or none, with its copies."""
     with db.begin():
+        find_version(db, body.version)
+        records = originals(db, body.eval_set, body.tiny)
+        in_round(db, body, len(records))
         opened = insert(runs).values(
             **body.model_dump(), kind="evaluation", status="running", started_at=now()
         )
@@ -66,7 +115,7 @@ def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
                 "run_id": None,
                 "attempts": 0,
             }
-            for record in originals(db, body.eval_set, body.tiny)
+            for record in records
         ]
         db.execute(insert(claims), copies)
         db.execute(
@@ -80,16 +129,23 @@ def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
 
 
 def answer_key(run_ids: list[str]) -> Select[*tuple[Any, ...]]:
-    """The evaluations' copies, each with the handler's decision and payout."""
+    """The evaluations' copies, each with the handler's decision and payout, and
+    the judge's grade once it has one."""
     return (
         select(
             claims.c.claim_id,
             claims.c.copy_of,
             handler_decisions.c.decision.label("handler_decision"),
             handler_decisions.c.payout.label("handler_payout"),
+            grades.c.grade,
+            grades.c.letter,
+            grades.c.same_grounds,
+            grades.c.same_section,
+            grades.c.cost.label("judge_cost"),
         )
         .join_from(run_claims, claims)
         .join(handler_decisions, handler_decisions.c.claim_id == claims.c.copy_of)
+        .outerjoin(grades, grades.c.claim_id == claims.c.claim_id)
         .where(run_claims.c.run_id.in_(run_ids))
     )
 
@@ -105,15 +161,19 @@ def answers(copy: dict[str, Any]) -> tuple[Answer, Answer]:
 
 def scored(run: dict[str, Any], key: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Return the evaluation with its scores against the answer key, and each copy
-    with the handler's decision beside the agent's, whether it's right and its
-    mistake cost."""
+    with the handler's decision beside the agent's, whether it's right, its
+    mistake cost and the judge's grade. The run's grade is the average of its
+    graded copies, and the judge's cost is kept apart from the claim agents'."""
     copies = [{**claim, **key[claim["claim_id"]]} for claim in run["claims"]]
     pairs = [answers(copy) for copy in copies]
+    graded = [copy["grade"] for copy in copies if copy["grade"] is not None]
     scores = {
         **quality(pairs),
         "cost_per_claim": run["cost"] / len(copies),
         "seconds_per_claim": sum(copy["seconds"] for copy in copies) / len(copies),
         "seconds": run["seconds"],
+        "grade": sum(graded) / len(graded) if graded else None,
+        "judge_cost": sum(copy["judge_cost"] or 0 for copy in copies),
     }
     copies = [
         {**copy, "right": is_right(*pair), "mistake_cost": mistake_cost(*pair)}
@@ -130,6 +190,26 @@ def scored_evaluations(
     run_ids = [run["run_id"] for run in found]
     key = {row["claim_id"]: row for row in all_rows(db, answer_key(run_ids))}
     return [scored(run, key) for run in with_claims(db, found)]
+
+
+def version_scores(
+    db: Connection, versions: list[int]
+) -> dict[int, dict[str, dict[str, Any] | None]]:
+    """Each version's scores on each set: the averages over the evaluations they
+    count, or none before the first."""
+    found = all_rows(db, EVALUATIONS.where(COUNTED, runs.c.version.in_(versions)))
+    evaluated = scored_evaluations(db, found)
+    scores: dict[int, dict[str, dict[str, Any] | None]] = {}
+    for version in versions:
+        scores[version] = {}
+        for eval_set in NEEDED:
+            on_set = [
+                run["scores"]
+                for run in evaluated
+                if (run["version"], run["eval_set"]) == (version, eval_set)
+            ]
+            scores[version][eval_set] = average(on_set) if on_set else None
+    return scores
 
 
 @router.get("/evaluations", operation_id="list_evaluations")

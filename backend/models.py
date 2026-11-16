@@ -1,6 +1,6 @@
 """The request bodies of the backend's write operations."""
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -26,6 +26,59 @@ class OpenDispatch(BaseModel):
 class OpenEvaluation(OpenDispatch):
     eval_set: EvalSet
     tiny: bool
+    version: int = Field(ge=1)
+    round_id: str | None
+
+
+class OpenRound(BaseModel):
+    round_id: str = Field(min_length=1)
+    thread_id: str = Field(min_length=1)
+    started_by: str = Field(min_length=1)
+
+
+class Configuration(BaseModel):
+    instructions: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    reasoning_effort: str = Field(min_length=1)
+
+
+class Recipe(BaseModel):
+    recipe: str = Field(min_length=1)
+
+
+class ChangeProposal(BaseModel):
+    """A new version of the claim agent's configuration, with the improver's reason."""
+
+    kind: Literal["change"]
+    content: Configuration
+    reason: str = Field(min_length=1)
+
+
+class RecipeProposal(BaseModel):
+    """A new version of the improver's recipe, with its reason."""
+
+    kind: Literal["recipe"]
+    content: Recipe
+    reason: str = Field(min_length=1)
+
+
+Proposal = Annotated[ChangeProposal | RecipeProposal, Field(discriminator="kind")]
+
+
+class ProposalDecision(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: str
+
+
+class RecordedDecision(ProposalDecision):
+    handler: str = Field(min_length=1)
+
+
+class ImproverCall(BaseModel):
+    model: str = Field(min_length=1)
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
 
 
 class RunClaims(BaseModel):
@@ -110,5 +163,28 @@ class PayoutRequest(BaseModel):
     paid_by_others: float
 
 
-class SignOff(BaseModel):
-    handler_id: str
+class Objectives(BaseModel):
+    """The business objectives: floors on held-out accuracy and the judge's grade."""
+
+    accuracy: float = Field(ge=0, le=1)
+    grade: float = Field(ge=0, le=3)
+
+
+class Measures(BaseModel):
+    """A value for each measure a new version is compared on."""
+
+    accuracy: float = Field(ge=0)
+    grade: float = Field(ge=0)
+    cost_per_claim: float = Field(ge=0)
+    seconds_per_claim: float = Field(ge=0)
+
+
+class PlatformSettings(BaseModel):
+    """Every setting a handler can change."""
+
+    payout_approval_limit: float = Field(gt=0)
+    objectives: Objectives
+    noise: Measures
+    tolerance: Measures
+    round_spending_limit: float = Field(gt=0)
+    round_claim_agents: int = Field(ge=1, le=25)

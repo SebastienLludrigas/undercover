@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, select
 
+from backend.auth import SignedIn
 from backend.db import DB, all_rows, first_row
 from backend.tables import claims, customers, decisions, handlers, payments, policies
 
@@ -33,6 +34,7 @@ DECISION = [
     decisions.c.payout,
     decisions.c.section,
     decisions.c.reason,
+    decisions.c.approval_limit,
     decisions.c.decided_at,
     decisions.c.signed_off_by,
     decisions.c.signed_off_at,
@@ -109,3 +111,9 @@ def get_claim_history(customer_id: str, db: DB) -> dict[str, Any]:
 def list_handlers(db: DB) -> list[dict[str, Any]]:
     """List the claims handlers and whether each can sign off payouts over the limit."""
     return all_rows(db, select(handlers).order_by(handlers.c.handler_id))
+
+
+@router.get("/handlers/me", operation_id="get_signed_in_handler")
+def get_signed_in_handler(handler: SignedIn) -> dict[str, Any]:
+    """Get the signed-in handler and whether they can sign off over the limit."""
+    return handler

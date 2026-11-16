@@ -1,11 +1,8 @@
 import httpx
 import pytest
-from sqlalchemy import update
 
 from backend import agent_service
-from backend.db import engine
-from backend.tables import handlers
-from backend.tests.conftest import agent_client
+from backend.tests.conftest import PRIYA, agent_client, signed_in_as
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -38,10 +35,8 @@ def pay(client, claim_id, amount):
     return client.post(f"/api/claims/{claim_id}/payment", json={"amount": amount})
 
 
-def sign_off(client, claim_id, handler_id="HND-01"):
-    return client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": handler_id}
-    )
+def sign_off(client, claim_id, headers=None):
+    return client.post(f"/api/claims/{claim_id}/sign-off", headers=headers)
 
 
 def held(client, claim_id="CLM-1010", payout=1350.0):
@@ -250,27 +245,14 @@ def test_the_sign_off_stands_when_the_agent_cannot_be_reached(
     assert "The agent's service didn't pick up CLM-1010" in caplog.text
 
 
-def test_sign_off_unknown_handler(client):
-    held(client)
-    response = sign_off(client, "CLM-1010", "HND-99")
-    assert response.status_code == 404
-    assert response.json() == {"detail": "Handler HND-99 not found"}
-
-
 def test_sign_off_needs_a_held_claim(client):
     response = sign_off(client, "CLM-1001")
     assert response.status_code == 409
 
 
 def test_sign_off_needs_a_handler_who_can_approve(client):
-    with engine().begin() as db:
-        db.execute(
-            update(handlers)
-            .where(handlers.c.handler_id == "HND-03")
-            .values(can_approve_over_limit=False)
-        )
     held(client)
-    response = sign_off(client, "CLM-1010", "HND-03")
+    response = sign_off(client, "CLM-1010", signed_in_as(PRIYA))
     assert response.status_code == 403
     assert response.json() == {
         "detail": "Priya Raman can't sign off payouts over the limit"
@@ -294,7 +276,7 @@ def test_list_handlers(client):
         "Marcus Oyelaran",
         "Priya Raman",
     ]
-    assert all(h["can_approve_over_limit"] is True for h in handlers)
+    assert [h["can_approve_over_limit"] for h in handlers] == [True, False, False]
 
 
 @pytest.mark.parametrize(
@@ -315,8 +297,20 @@ def test_unknown_claims(client, path):
         "steps": {"kind": "message", "content": "x"},
         "decision": {"decision": "refer", "payout": 0, "section": "s", "reason": "r"},
         "payment": {"amount": 1},
-        "sign-off": {"handler_id": "HND-01"},
+        "sign-off": None,
     }
     response = client.post(path, json=bodies[path.split("/")[-1]])
     assert response.status_code == 404
     assert client.get("/api/claims/CLM-9999/steps").status_code == 404
+
+
+def test_a_new_approval_limit_applies_to_the_decisions_after_it(client):
+    held(client, "CLM-1010", payout=1200.0)
+    settings = client.get("/api/settings").json()["values"]
+    client.put("/api/settings", json=settings | {"payout_approval_limit": 1500.0})
+    start(client, "CLM-1011")
+    assert decide(client, "CLM-1011", payout=1200.0).json()["status"] == "in_progress"
+    assert pay(client, "CLM-1011", 1200.0).status_code == 200
+    first = pay(client, "CLM-1010", 1200.0)
+    assert first.status_code == 403
+    assert first.json() == {"detail": SIGN_OFF_MESSAGE}

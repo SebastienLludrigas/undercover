@@ -21,6 +21,94 @@ settings = Table(
     Column("value", JSON, nullable=False),
 )
 
+setting_changes = Table(
+    "setting_changes",
+    metadata,
+    Column("change_id", Integer, primary_key=True),
+    Column("key", String, nullable=False),
+    Column("value", JSON, nullable=False),
+    Column("changed_by", String, nullable=False),
+    Column("changed_at", String, nullable=False),
+)
+
+configuration_versions = Table(
+    "configuration_versions",
+    metadata,
+    Column("version", Integer, primary_key=True, autoincrement=False),
+    Column("instructions", String, nullable=False),
+    Column("model", String, nullable=False),
+    Column("reasoning_effort", String, nullable=False),
+    Column("reason", String, nullable=False),
+    Column("proposed_by", String, nullable=False),
+    Column("approved_by", String, nullable=False),
+    Column("approved_at", String, nullable=False),
+    Column("based_on", Integer),
+    Column("round_id", String),
+    Column("status", String, nullable=False),
+    Column("why", String),
+)
+
+rounds = Table(
+    "rounds",
+    metadata,
+    Column("round_no", Integer, primary_key=True),
+    Column("round_id", String, unique=True, nullable=False),
+    Column("thread_id", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("stage", String, nullable=False),
+    Column("recipe_version", Integer, nullable=False),
+    Column("settings", JSON, nullable=False),
+    Column("version", Integer),
+    Column("reason", String),
+    Column("held_out_before", JSON),
+    Column("held_out_after", JSON),
+    Column("verdict", String),
+    Column("why", String),
+    Column("started_by", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("finished_at", String),
+    Column("stopped_by", String),
+)
+
+proposals = Table(
+    "proposals",
+    metadata,
+    Column("proposal_id", Integer, primary_key=True),
+    Column("round_id", ForeignKey("rounds.round_id"), nullable=False),
+    Column("kind", String, nullable=False),
+    Column("content", JSON, nullable=False),
+    Column("reason", String, nullable=False),
+    Column("based_on", Integer, nullable=False),
+    Column("status", String, nullable=False),
+    Column("decided_by", String),
+    Column("decided_at", String),
+    Column("rejection", String),
+)
+
+recipe_versions = Table(
+    "recipe_versions",
+    metadata,
+    Column("version", Integer, primary_key=True, autoincrement=False),
+    Column("recipe", String, nullable=False),
+    Column("reason", String, nullable=False),
+    Column("proposed_by", String, nullable=False),
+    Column("approved_by", String, nullable=False),
+    Column("approved_at", String, nullable=False),
+    Column("round_id", String),
+)
+
+improver_calls = Table(
+    "improver_calls",
+    metadata,
+    Column("call_id", Integer, primary_key=True),
+    Column("round_id", ForeignKey("rounds.round_id"), nullable=False),
+    Column("model", String, nullable=False),
+    Column("prompt_tokens", Integer, nullable=False),
+    Column("completion_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
 handlers = Table(
     "handlers",
     metadata,
@@ -67,12 +155,14 @@ runs = Table(
     Column("n", Integer, nullable=False),
     Column("model", String, nullable=False),
     Column("reasoning_effort", String, nullable=False),
+    Column("version", ForeignKey("configuration_versions.version"), nullable=False),
     Column("eval_set", String),
     Column("tiny", Boolean),
     Column("status", String, nullable=False),
     Column("started_at", String, nullable=False),
     Column("finished_at", String),
     Column("summary", JSON),
+    Column("round_id", ForeignKey("rounds.round_id")),
 )
 
 claims = Table(
@@ -122,6 +212,8 @@ handler_decisions = Table(
     Column("decision", String, nullable=False),
     Column("payout", Float, nullable=False),
     Column("tiny", Boolean, nullable=False),
+    Column("reason", String, nullable=False),
+    Column("reference", String, nullable=False),
 )
 
 run_claims = Table(
@@ -132,6 +224,18 @@ run_claims = Table(
     Column("position", Integer, nullable=False),
 )
 
+grades = Table(
+    "grades",
+    metadata,
+    Column("claim_id", ForeignKey("claims.claim_id"), primary_key=True),
+    Column("run_id", ForeignKey("runs.run_id"), nullable=False),
+    Column("grade", Float),
+    Column("letter", String),
+    Column("same_grounds", Float),
+    Column("same_section", Float),
+    Column("cost", Float),
+)
+
 decisions = Table(
     "decisions",
     metadata,
@@ -140,6 +244,7 @@ decisions = Table(
     Column("payout", Float, nullable=False),
     Column("section", String, nullable=False),
     Column("reason", String, nullable=False),
+    Column("approval_limit", Float, nullable=False),
     Column("decided_at", String, nullable=False),
     Column("signed_off_by", String),
     Column("signed_off_at", String),

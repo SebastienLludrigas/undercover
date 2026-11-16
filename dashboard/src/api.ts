@@ -105,6 +105,8 @@ export interface Handler {
   handler_id: string;
   name: string;
   role: string;
+  email: string;
+  can_approve_over_limit: boolean;
 }
 
 export interface Step {
@@ -145,6 +147,7 @@ export interface Run {
   n: number;
   model: string;
   reasoning_effort: string;
+  version: number;
   status: RunStatus;
   started_at: string;
   finished_at: string | null;
@@ -163,6 +166,9 @@ export interface Scores {
   cost_per_claim: number;
   seconds_per_claim: number;
   seconds: number | null;
+  /** The judge's average grade on the graded claims, from 0 (F) to 3 (A). */
+  grade: number | null;
+  judge_cost: number;
 }
 
 /** An evaluation as the scoreboard lists it, with its scores. */
@@ -189,11 +195,181 @@ export interface ScoredClaim extends RunClaim {
   handler_payout: number;
   right: boolean;
   mistake_cost: number;
+  grade: number | null;
+  letter: Letter | null;
+  /** The judge's probability that the agent gave the handler's grounds. */
+  same_grounds: number | null;
+  /** The judge's probability that the agent named the handler's section. */
+  same_section: number | null;
+  judge_cost: number | null;
 }
+
+export type Letter = "F" | "C" | "B" | "A";
 
 /** An evaluation with each of its copies scored. */
 export interface EvaluationDetail extends Evaluation {
   claims: ScoredClaim[];
+}
+
+import { accessToken } from "./auth";
+
+export interface DiffLine {
+  kind: "added" | "removed" | "unchanged";
+  text: string;
+}
+
+/** The lines that changed between two texts, in hunks with their context. */
+export type Diff = DiffLine[][];
+
+/** What a version changed from the version it was built on. */
+export interface Change {
+  from_version: number;
+  instructions: Diff;
+  model: [string, string];
+  reasoning_effort: [string, string];
+}
+
+export type VersionStatus = "kept" | "trying" | "rolled_back";
+
+/** One version of the claim agent's configuration. */
+export interface ConfigurationVersion {
+  version: number;
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+  reason: string;
+  proposed_by: string;
+  approved_by: string;
+  approved_at: string;
+  based_on: number | null;
+  round_id: string | null;
+  status: VersionStatus;
+  why: string | null;
+  current: boolean;
+  change: Change | null;
+  /** The averages of the evaluations rounds ran on it, on each set, or none yet. */
+  scores: Record<EvalSet, Scores | null>;
+}
+
+/** What a recipe changed from the version before it. */
+export interface RecipeChange {
+  from_version: number;
+  recipe: Diff;
+}
+
+/** One version of the improver's recipe. */
+export interface RecipeVersion {
+  version: number;
+  recipe: string;
+  reason: string;
+  proposed_by: string;
+  approved_by: string;
+  approved_at: string;
+  round_id: string | null;
+  change: RecipeChange | null;
+}
+
+export type ProposalStatus = "waiting" | "approved" | "rejected";
+
+interface ProposalRecord {
+  proposal_id: number;
+  round_id: string;
+  reason: string;
+  based_on: number;
+  status: ProposalStatus;
+  decided_by: string | null;
+  decided_at: string | null;
+  rejection: string | null;
+}
+
+/** A new version of the claim agent's configuration the improver proposes. */
+export interface ChangeProposal extends ProposalRecord {
+  kind: "change";
+  content: { instructions: string; model: string; reasoning_effort: string };
+  change: Change;
+}
+
+/** A new version of the recipe the improver proposes. */
+export interface RecipeProposal extends ProposalRecord {
+  kind: "recipe";
+  content: { recipe: string };
+  change: RecipeChange;
+}
+
+export type Proposal = ChangeProposal | RecipeProposal;
+
+export type RoundStatus = "open" | "finished" | "stopped";
+
+export type RoundStage =
+  | "first_evaluations"
+  | "improving"
+  | "waiting_for_change"
+  | "evaluating"
+  | "waiting_for_recipe"
+  | "finished"
+  | "stopped";
+
+/** A round of improvement, with where it has got to and what it has spent. */
+export interface Round {
+  round_no: number;
+  round_id: string;
+  status: RoundStatus;
+  stage: RoundStage;
+  recipe_version: number;
+  /** The settings as they stood when the round started. */
+  settings: SettingValues;
+  /** The version the round tries, once a change is approved. */
+  version: number | null;
+  reason: string | null;
+  held_out_before: Scores | null;
+  held_out_after: Scores | null;
+  verdict: VersionStatus | null;
+  why: string | null;
+  started_by: string;
+  started_at: string;
+  finished_at: string | null;
+  stopped_by: string | null;
+  /** How many of the evaluations it is running have started. */
+  progress: { started: number; of: number } | null;
+  proposals: Proposal[];
+  cost: number;
+}
+
+/** A value for each measure a new version is compared on. */
+export interface Measures {
+  accuracy: number;
+  grade: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+}
+
+/** Every setting a handler who can sign off over the limit may change. */
+export interface SettingValues {
+  payout_approval_limit: number;
+  objectives: { accuracy: number; grade: number };
+  noise: Measures;
+  tolerance: Measures;
+  round_spending_limit: number;
+  round_claim_agents: number;
+}
+
+export interface SettingChange {
+  change_id: number;
+  key: keyof SettingValues;
+  value: SettingValues[keyof SettingValues];
+  changed_by: string;
+  changed_at: string;
+}
+
+export interface ModelAllowed {
+  reasoning_efforts: string[];
+  price_per_million_tokens: { input: number; output: number };
+}
+
+export interface Settings {
+  values: SettingValues;
+  changes: SettingChange[];
+  models_allowed: Record<string, ModelAllowed>;
 }
 
 const API = "/api";
@@ -205,22 +381,35 @@ export const paths = {
   steps: (claimId: string) => `/claims/${claimId}/steps`,
   policy: (policyId: string) => `/policies/${policyId}`,
   claimHistory: (customerId: string) => `/customers/${customerId}/claims`,
-  handlers: "/handlers",
+  signedInHandler: "/handlers/me",
   latestDispatch: "/dispatches/latest",
   evaluations: "/evaluations",
   evaluation: (runId: string) => `/evaluations/${runId}`,
-  instructions: "/instructions",
+  configuration: "/configuration",
+  settings: "/settings",
+  rounds: "/rounds",
+  recipes: "/recipes",
 };
 
 export class NotFound extends Error {}
 
-/** Send a request to one of the backend's write operations; the error carries the
- * backend's message. */
-async function post<T>(path: string, body: unknown): Promise<T> {
+/** The signed-in handler's access token as a header, for the backend to check. */
+async function authorization(): Promise<Record<string, string>> {
+  const token = await accessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** Send a request to one of the backend's write operations, with a body or none;
+ * the error carries the backend's message. */
+async function write<T>(
+  method: "POST" | "PUT",
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const response = await fetch(`${API}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    method,
+    headers: { "Content-Type": "application/json", ...(await authorization()) },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
     const { detail } = (await response.json()) as { detail: string };
@@ -243,14 +432,14 @@ export async function failure(
   }
 }
 
-/** Sign off a held payout as a handler. */
-export function signOff(claimId: string, handlerId: string): Promise<Claim> {
-  return post(`/claims/${claimId}/sign-off`, { handler_id: handlerId });
+/** Sign off a held payout as the signed-in handler. */
+export function signOff(claimId: string): Promise<Claim> {
+  return write("POST", `/claims/${claimId}/sign-off`);
 }
 
 /** Ask for a dispatch with n claim agents at once. */
 export function startDispatch(n: number): Promise<{ run_id: string }> {
-  return post("/dispatches", { n });
+  return write("POST", "/dispatches", { n });
 }
 
 /** Ask for an evaluation of a set, all of it or its tiny claims, with n claim
@@ -260,12 +449,40 @@ export function startEvaluation(
   evalSet: EvalSet,
   tiny: boolean,
 ): Promise<{ run_id: string }> {
-  return post("/evaluations", { n, eval_set: evalSet, tiny });
+  return write("POST", "/evaluations", { n, eval_set: evalSet, tiny });
+}
+
+/** Ask for a round of improvement as the signed-in handler. */
+export function startRound(): Promise<{ round_id: string }> {
+  return write("POST", "/rounds");
+}
+
+/** Stop an open round as the signed-in handler. */
+export function stopRound(roundId: string): Promise<Round> {
+  return write("POST", `/rounds/${roundId}/stop`);
+}
+
+/** Approve or reject a proposal as the signed-in handler, with a reason for a
+ * rejection. */
+export function decideProposal(
+  proposal: Proposal,
+  decision: "approve" | "reject",
+  reason: string,
+): Promise<{ round_id: string }> {
+  const path = `/rounds/${proposal.round_id}/proposals/${String(proposal.proposal_id)}`;
+  return write("POST", `${path}/decision`, { decision, reason });
+}
+
+/** Change the settings as the signed-in handler. */
+export function changeSettings(values: SettingValues): Promise<Settings> {
+  return write("PUT", "/settings", values);
 }
 
 /** Fetch one resource from the backend's API. */
 export async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`${API}${path}`);
+  const response = await fetch(`${API}${path}`, {
+    headers: await authorization(),
+  });
   if (response.status === 404) throw new NotFound(path);
   if (!response.ok)
     throw new Error(`${path} returned ${String(response.status)}`);

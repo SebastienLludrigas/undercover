@@ -1,4 +1,4 @@
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import {
   paths,
   type Claim,
@@ -6,7 +6,7 @@ import {
   type Policy,
   type Step,
 } from "./api";
-import { Pending, StatusBadge } from "./components";
+import { PageHeader, Pending, StatusBadge } from "./components";
 import { DecisionPanel } from "./DecisionPanel";
 import { date, label, money } from "./format";
 import { SectionsRead } from "./SectionsRead";
@@ -136,11 +136,16 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
   const steps = useResource<Step[]>(paths.steps(claim.claim_id), true);
   return (
     <>
-      <h1>
-        <span className="mono">{claim.claim_id}</span>{" "}
-        <StatusBadge status={claim.status} />
-      </h1>
-      <p className="lede">{claim.summary}</p>
+      <PageHeader
+        title={
+          <>
+            <span className="mono">{claim.claim_id}</span>{" "}
+            <StatusBadge status={claim.status} />
+          </>
+        }
+      >
+        {claim.summary}
+      </PageHeader>
       {claim.copy_of && (
         <p className="muted">A copy of {claim.copy_of} for an evaluation.</p>
       )}
@@ -165,7 +170,13 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
 export function ClaimPage() {
   const { claimId = "" } = useParams();
   const claim = useResource<Claim>(paths.claim(claimId), true);
-  if (claim.state === "missing") return <h1>Claim not found</h1>;
+  if (claim.state === "missing") {
+    return (
+      <PageHeader title="Claim not found">
+        There's no claim {claimId}. <Link to="/">Back to the queue</Link>
+      </PageHeader>
+    );
+  }
   if (claim.state !== "loaded") return <Pending resource={claim} />;
   return <ClaimView claim={claim.data} />;
 }

@@ -7,11 +7,13 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlalchemy import Connection, insert, select, update
 
 from backend import agent_service
+from backend.auth import Approver
 from backend.claims import find_claim
-from backend.db import DB, all_rows, first_row, now, setting
-from backend.models import Decision, Failure, Payment, SignOff, StartClaim, Step
+from backend.db import DB, all_rows, now, setting
+from backend.models import Decision, Failure, Payment, StartClaim, Step
+from backend.rounds import require_funds
 from backend.runs import find_run
-from backend.tables import claims, decisions, handlers, payments, steps
+from backend.tables import claims, decisions, payments, steps
 
 router = APIRouter(prefix="/api/claims/{claim_id}")
 
@@ -48,10 +50,12 @@ def add_step(db: Connection, claim_id: str, kind: str, content: str) -> dict[str
 
 @router.post("/start", operation_id="start_claim")
 def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
-    """Start the agent's work on a waiting claim, in a run or in none."""
+    """Start the agent's work on a waiting claim, unless its run's round can't spend."""
     with db.begin():
         if body.run_id is not None:
-            find_run(db, body.run_id)
+            run = find_run(db, body.run_id)
+            if run["round_id"] is not None:
+                require_funds(db, run["round_id"])
         require_status(find_claim(db, claim_id), "waiting")
         change_claim(
             db,
@@ -95,18 +99,23 @@ def list_steps(claim_id: str, db: DB) -> list[dict[str, Any]]:
 
 
 def decide(db: Connection, claim: dict[str, Any], body: Decision) -> None:
-    """Record a decision on a claim in progress. An approval stays in progress until
-    it is paid, held for a sign-off when its payout is over the limit."""
+    """Record a decision on a claim in progress, with the approval limit in force.
+    An approval stays in progress until it is paid, held for a sign-off when its
+    payout is over that limit."""
     require_status(claim, "in_progress")
     claim_id = claim["claim_id"]
+    limit = setting(db, "payout_approval_limit")
     db.execute(
         insert(decisions).values(
-            claim_id=claim_id, **body.model_dump(), decided_at=now()
+            claim_id=claim_id,
+            **body.model_dump(),
+            approval_limit=limit,
+            decided_at=now(),
         )
     )
     if body.decision != "approve":
         change_claim(db, claim_id, status="decided")
-    elif body.payout > setting(db, "payout_approval_limit"):
+    elif body.payout > limit:
         change_claim(db, claim_id, status="waiting_for_sign_off")
 
 
@@ -136,12 +145,12 @@ def record_decision(claim_id: str, body: Decision, db: DB) -> dict[str, Any]:
 
 
 def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> None:
-    """Raise unless the claim is approved, within the limit or signed off, and the
-    amount is its payout."""
+    """Raise unless the claim is approved, within the limit in force when it was
+    decided or signed off, and the amount is its payout."""
     claim_id, decision = claim["claim_id"], claim["decision"]
     if decision is None or decision["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} is not approved")
-    limit = setting(db, "payout_approval_limit")
+    limit = decision["approval_limit"]
     if decision["payout"] > limit and not decision["signed_off_by"]:
         raise HTTPException(
             403, f"A payout over {money(limit)} needs a handler's sign-off"
@@ -175,23 +184,11 @@ def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
-def find_signer(db: Connection, handler_id: str) -> dict[str, Any]:
-    """Return a handler who can sign off payouts over the limit, or raise."""
-    handler = first_row(db, select(handlers).where(handlers.c.handler_id == handler_id))
-    if handler is None:
-        raise HTTPException(404, f"Handler {handler_id} not found")
-    if not handler["can_approve_over_limit"]:
-        raise HTTPException(
-            403, f"{handler['name']} can't sign off payouts over the limit"
-        )
-    return handler
-
-
 @router.post("/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(
-    claim_id: str, body: SignOff, db: DB, background: BackgroundTasks
+    claim_id: str, handler: Approver, db: DB, background: BackgroundTasks
 ) -> dict[str, Any]:
-    """Sign off a held payout as a handler, so the agent picks the claim back up."""
+    """Sign off a held payout as the signed-in handler, so the agent picks it up."""
     with db.begin():
         claim = find_claim(db, claim_id)
         if claim["copy_of"]:
@@ -200,7 +197,6 @@ def sign_off_claim(
                 f"Claim {claim_id} is a copy for an evaluation, which nobody signs off",
             )
         require_status(claim, "waiting_for_sign_off")
-        handler = find_signer(db, body.handler_id)
         db.execute(
             update(decisions)
             .where(decisions.c.claim_id == claim_id)

@@ -9,6 +9,20 @@ from functools import cache
 from typing import Annotated, Any, TypedDict
 
 import httpx
+from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    AgentState,
+    HumanInTheLoopMiddleware,
+    InputAgentState,
+    InterruptOnConfig,
+    ModelCallLimitMiddleware,
+    ModelRequest,
+    ModelResponse,
+    ToolCallRequest,
+    after_model,
+    before_model,
+    wrap_model_call,
+)
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
@@ -38,15 +52,17 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
-from agent import api
-from agent.tools import CLAIM_TOOLS
+from agent import api, improver_api
+from agent.tools import CLAIM_TOOLS, IMPROVER_TOOLS, ImproverContext, is_allowed
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
 MODEL_RETRIES = 3
 RETRY_DELAY = 1.0
 MAX_MODEL_CALLS = 30
+IMPROVER = {"model": "openai/gpt-6-luna", "reasoning_effort": "medium"}
+"""The improver's model and reasoning effort."""
+MAX_IMPROVER_CALLS = 30
 SCHEMA = "undercover"
 CONNECTIONS = 4
 CONNECTION_WAIT = 120
@@ -60,24 +76,26 @@ TRANSIENT = (ModelRateLimitError, ModelTimeoutError)
 Agent = CompiledStateGraph[Any, Any, Any, Any]
 
 
-def model_settings() -> tuple[str, str]:
-    """Return the model's name and reasoning effort: GPT-6 Luna at low by default,
-    or the model in MODEL_NAME with none."""
+def model_settings(version: dict[str, Any]) -> tuple[str, str]:
+    """Return the model's name and reasoning effort: the version's, or the model in
+    MODEL_NAME at `default`, which sets none."""
     name = os.getenv("MODEL_NAME")
-    return (name, "none") if name else (DEFAULT_MODEL, "low")
+    if name:
+        return name, "default"
+    return version["model"], version["reasoning_effort"]
 
 
-def model() -> ChatOpenAI:
-    """Return the model from model_settings().
+def model(version: dict[str, Any]) -> ChatOpenAI:
+    """Return the model for a version of the configuration, from model_settings().
 
     The client doesn't retry on its own: the claim graph's `agent` node retries.
     """
-    name, effort = model_settings()
+    name, effort = model_settings(version)
     return ChatOpenAI(
         model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if effort == "none" else effort,
+        reasoning_effort=None if effort == "default" else effort,
         timeout=MODEL_TIMEOUT,
         max_retries=0,
     )
@@ -102,26 +120,30 @@ class ClaimState(TypedDict):
 
 @dataclass
 class ClaimContext:
-    """What the claim graph's nodes work with: the model, the claim instructions,
-    and the run the work happens in, if any."""
+    """What the claim graph's nodes work with: the model and the instructions of a
+    version of the configuration, and the run and round the work happens in, if
+    any."""
 
     model: BaseChatModel
     instructions: str
     run_id: str | None
+    round_id: str | None = None
 
 
-def record_model_call(claim_id: str, run_id: str | None, reply: BaseMessage) -> None:
-    """Record a reply's model, tokens and cost, as OpenRouter reports them, with
-    the run."""
+def model_call(reply: BaseMessage) -> dict[str, Any]:
+    """A reply's model, tokens and cost, as OpenRouter reports them."""
     usage = reply.response_metadata["token_usage"]
-    call = {
-        "run_id": run_id,
+    return {
         "model": reply.response_metadata["model_name"],
         "prompt_tokens": usage["prompt_tokens"],
         "completion_tokens": usage["completion_tokens"],
         "cost": usage["cost"],
     }
-    api.record_model_call(claim_id, call)
+
+
+def record_model_call(claim_id: str, run_id: str | None, reply: BaseMessage) -> None:
+    """Record a reply's model, tokens and cost with the run."""
+    api.record_model_call(claim_id, {"run_id": run_id, **model_call(reply)})
 
 
 def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
@@ -269,24 +291,24 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
 
 
 def run_claim_graph(
-    llm: BaseChatModel,
+    context: ClaimContext,
     claim_id: str,
     thread_id: str,
-    run_id: str | None,
     work: ClaimState | Command[Any] | None,
 ) -> Iterator[AnyMessage]:
-    """Run the claim graph on the claim's thread, in the run if any, traced in the
-    claim's session and tagged with the run, and yield each new message as it
-    comes. With no work, it goes on from the last saved step."""
+    """Run the claim graph on the claim's thread, in the context's run if any,
+    traced in the claim's session and tagged with the run and its round, and yield
+    each new message as it comes. With no work, it goes on from the last saved
+    step."""
     metadata: dict[str, Any] = {"langfuse_session_id": session(claim_id, thread_id)}
-    if run_id:
-        metadata["langfuse_tags"] = [run_id]
+    tags = [tag for tag in (context.run_id, context.round_id) if tag]
+    if tags:
+        metadata["langfuse_tags"] = tags
     config: RunnableConfig = {
         "configurable": {"thread_id": thread_id},
         "callbacks": tracing(),
         "metadata": metadata,
     }
-    context = ClaimContext(llm, api.get_instructions()["claim"], run_id)
     updates = claim_graph_with_saver().stream(
         work, config, context=context, stream_mode="updates", durability="sync"
     )
@@ -306,14 +328,14 @@ def start(claim_id: str) -> ClaimState:
 
 
 def run_claim_agent(
-    llm: BaseChatModel, claim_id: str, thread_id: str, run_id: str | None
+    context: ClaimContext, claim_id: str, thread_id: str
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on a claim from the start, on the claim's thread."""
-    return run_claim_graph(llm, claim_id, thread_id, run_id, start(claim_id))
+    return run_claim_graph(context, claim_id, thread_id, start(claim_id))
 
 
 def carry_on_claim_agent(
-    llm: BaseChatModel, claim: dict[str, Any], run_id: str | None
+    context: ClaimContext, claim: dict[str, Any]
 ) -> Iterator[AnyMessage]:
     """Carry the claim graph on where it stopped, on the claim's thread: past the
     sign-off, with the sign-off the backend recorded on the decision; from the
@@ -329,4 +351,92 @@ def carry_on_claim_agent(
         work = Command(resume=sign_off)
     elif saved.created_at is None and not decision:
         work = start(claim_id)
-    return run_claim_graph(llm, claim_id, thread_id, run_id, work)
+    return run_claim_graph(context, claim_id, thread_id, work)
+
+
+def improver_model() -> ChatOpenAI:
+    """The improver's model: GPT-6 Luna at medium, or MODEL_NAME at default."""
+    return model(IMPROVER)
+
+
+@before_model(can_jump_to=["end"])
+def stop_with_round(
+    state: AgentState[Any], runtime: Runtime[ImproverContext]
+) -> dict[str, Any] | None:
+    """End the improver's work once its round is stopped."""
+    if improver_api.get_round(runtime.context.round_id)["status"] == "stopped":
+        return {"jump_to": "end"}
+    return None
+
+
+@wrap_model_call
+def one_tool_call(
+    request: ModelRequest[ImproverContext],
+    handler: Callable[[ModelRequest[ImproverContext]], ModelResponse[Any]],
+) -> ModelResponse[Any]:
+    """Ask the model for one tool call at a time, so a reply never holds two
+    proposals."""
+    settings = {**request.model_settings, "parallel_tool_calls": False}
+    return handler(request.override(model_settings=settings))
+
+
+@after_model
+def record_improver_call(
+    state: AgentState[Any], runtime: Runtime[ImproverContext]
+) -> None:
+    """Record each of the improver's model calls with its round."""
+    reply = state["messages"][-1]
+    improver_api.record_improver_call(runtime.context.round_id, model_call(reply))
+
+
+def approval(models_allowed: dict[str, Any]) -> InterruptOnConfig:
+    """A handler approves or rejects each proposal that reaches them: a change
+    reaches them only with a model and effort allowed, so the tool refuses the
+    rest back to the improver."""
+
+    def reaches_handler(request: ToolCallRequest) -> bool:
+        call = request.tool_call
+        if call["name"] != "propose_change":
+            return True
+        model, effort = call["args"].get("model"), call["args"].get("reasoning_effort")
+        return is_allowed(models_allowed, str(model), str(effort))
+
+    return InterruptOnConfig(
+        allowed_decisions=["approve", "reject"], when=reaches_handler
+    )
+
+
+def run_improver(
+    instructions: str,
+    context: ImproverContext,
+    found: dict[str, Any],
+    work: InputAgentState | Command[Any],
+) -> dict[str, Any]:
+    """Run the improver on its round's thread until it pauses on a proposal or
+    finishes, traced in a session named after the round, and return its state."""
+    middleware = [
+        stop_with_round,
+        ModelCallLimitMiddleware(thread_limit=MAX_IMPROVER_CALLS),
+        HumanInTheLoopMiddleware(
+            interrupt_on={
+                "propose_change": approval(context.models_allowed),
+                "propose_recipe": approval(context.models_allowed),
+            }
+        ),
+        one_tool_call,
+        record_improver_call,
+    ]
+    improver = create_agent(
+        model=improver_model(),
+        tools=IMPROVER_TOOLS,
+        system_prompt=instructions,
+        middleware=middleware,
+        context_schema=ImproverContext,
+        checkpointer=checkpointer(),
+    )
+    config: RunnableConfig = {
+        "configurable": {"thread_id": found["thread_id"]},
+        "callbacks": tracing(),
+        "metadata": {"langfuse_session_id": f"Round {found['round_no']}"},
+    }
+    return improver.invoke(work, config, context=context, durability="sync")

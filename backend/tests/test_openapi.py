@@ -21,17 +21,22 @@ def component(schema, ref):
     return schema["components"]["schemas"][ref.split("/")[-1]]
 
 
-def body_schema(schema, operation):
+def refs(found):
+    """The models a schema refers to: itself, its items or each of its options."""
+    options = [found, found.get("items", {}), *found.get("oneOf", [])]
+    return [option["$ref"] for option in options if "$ref" in option]
+
+
+def body_models(schema, operation):
     content = operation["requestBody"]["content"]["application/json"]
-    return component(schema, content["schema"]["$ref"])
+    return [component(schema, ref) for ref in refs(content["schema"])]
 
 
 def models_in(schema, model):
     """Yield a body's model and every model nested in its properties."""
     yield model
     for prop in model["properties"].values():
-        ref = prop.get("$ref") or prop.get("items", {}).get("$ref")
-        if ref:
+        for ref in refs(prop):
             yield from models_in(schema, component(schema, ref))
 
 
@@ -52,11 +57,27 @@ def test_every_request_body_property_is_required(schema):
     for operation in operations(schema):
         if "requestBody" in operation:
             assert operation["requestBody"]["required"]
-            for model in models_in(schema, body_schema(schema, operation)):
-                assert set(model.get("required", [])) == set(model["properties"])
+            bodies = body_models(schema, operation)
+            assert bodies
+            for body in bodies:
+                for model in models_in(schema, body):
+                    assert set(model.get("required", [])) == set(model["properties"])
 
 
 def test_the_agent_services_operations():
     schema = TestClient(service.app).get("/openapi.json").json()
     found = [op["operationId"] for op in operations(schema)]
-    assert found == ["start_dispatch", "start_evaluation", "resume_claim"]
+    assert found == [
+        "start_dispatch",
+        "start_evaluation",
+        "resume_claim",
+        "start_round",
+        "decide_proposal",
+        "stop_round",
+    ]
+
+
+def test_a_sign_off_has_no_body():
+    schema = TestClient(main.app).get("/openapi.json").json()
+    operation = schema["paths"]["/api/claims/{claim_id}/sign-off"]["post"]
+    assert "requestBody" not in operation

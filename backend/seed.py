@@ -7,8 +7,13 @@ from typing import Any
 from sqlalchemy import Engine, insert
 from sqlalchemy.schema import CreateSchema
 
-from backend.db import ROOT, SCHEMA, db_path, engine, is_postgres
-from backend.tables import metadata, settings
+from backend.db import ROOT, SCHEMA, db_path, engine, is_postgres, now
+from backend.tables import (
+    configuration_versions,
+    metadata,
+    recipe_versions,
+    settings,
+)
 
 DATA = ROOT / "data"
 
@@ -21,7 +26,8 @@ def load(name: str) -> Any:
 
 
 def handler_decisions() -> list[dict[str, Any]]:
-    """Read the handlers' decisions on the evaluation set and the held-out set."""
+    """Read the handlers' decisions on the evaluation set and the held-out set, with
+    their reasons and references."""
     return [
         {
             "claim_id": found["claim_id"],
@@ -29,6 +35,8 @@ def handler_decisions() -> list[dict[str, Any]]:
             "decision": found["decision"],
             "payout": found["payout"],
             "tiny": found["tiny"],
+            "reason": found["reason"],
+            "reference": found["reference"],
         }
         for eval_set, name in [
             ("evaluation", "evals/decisions.json"),
@@ -66,15 +74,51 @@ def records() -> dict[str, list[dict[str, Any]]]:
 
 
 def company_settings() -> list[dict[str, Any]]:
-    """Read the company settings, the plans, the policy wording and the claims manual
-    as key and value."""
+    """Read the company settings, the improvement settings, the models allowed, the
+    plans, the policy wording and the claims manual as key and value."""
     values = {
         **load("company.json"),
+        **load("improvement.json"),
+        "models_allowed": load("models.json"),
         "plans": load("plans.json"),
         "policy_wording": (DATA / "policy_wording.md").read_text(encoding="utf-8"),
         "claims_manual": (DATA / "claims_manual.md").read_text(encoding="utf-8"),
     }
     return [{"key": key, "value": value} for key, value in values.items()]
+
+
+def first_version() -> dict[str, Any]:
+    """Version 1 of the claim agent's configuration: its instructions file on GPT-6
+    Luna at low reasoning effort."""
+    instructions = ROOT / "backend" / "instructions" / "claim.md"
+    return {
+        "version": 1,
+        "instructions": instructions.read_text(encoding="utf-8"),
+        "model": "openai/gpt-6-luna",
+        "reasoning_effort": "low",
+        "reason": "The claim agent as it stood before the improver",
+        "proposed_by": "UnderCover",
+        "approved_by": "UnderCover",
+        "approved_at": now(),
+        "based_on": None,
+        "round_id": None,
+        "status": "kept",
+        "why": None,
+    }
+
+
+def first_recipe() -> dict[str, Any]:
+    """Version 1 of the improver's recipe: the lab's first recipe."""
+    recipe = ROOT / "backend" / "instructions" / "recipe.md"
+    return {
+        "version": 1,
+        "recipe": recipe.read_text(encoding="utf-8"),
+        "reason": "The lab's first recipe",
+        "proposed_by": "UnderCover",
+        "approved_by": "UnderCover",
+        "approved_at": now(),
+        "round_id": None,
+    }
 
 
 def seed(on: Engine) -> dict[str, int]:
@@ -87,6 +131,8 @@ def seed(on: Engine) -> dict[str, int]:
         metadata.drop_all(db)
         metadata.create_all(db)
         db.execute(insert(settings), company_settings())
+        db.execute(insert(configuration_versions).values(first_version()))
+        db.execute(insert(recipe_versions).values(first_recipe()))
         for table, rows in tables.items():
             db.execute(insert(metadata.tables[table]), rows)
     return {table: len(rows) for table, rows in tables.items()}

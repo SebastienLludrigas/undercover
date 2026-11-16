@@ -25,6 +25,8 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
       n: 5,
       eval_set: "evaluation",
       tiny: true,
+      version: 1,
+      round_id: null,
       model: "openai/gpt-6-luna",
       reasoning_effort: "low",
     },
@@ -51,6 +53,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   await expect(row).toContainText("Finished");
   await expect(row.getByRole("cell", { name: "80%" })).toHaveCount(3);
   await expect(row).toContainText("$1,500.00");
+  await expect(row.getByRole("cell", { name: "2.40" })).toBeVisible();
 
   await row.getByRole("link").click();
   const table = page.getByRole("table", { name: "Claims" });
@@ -59,6 +62,8 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   await expect(miss).toHaveCount(1);
   await expect(miss).toContainText(copy("CLM-1021"));
   await expect(miss).toContainText("Miss");
+  await expect(miss).toContainText("A 2.40");
+  await expect(table.getByText("A 2.40")).toHaveCount(5);
   for (const { claim_id } of claims) {
     await expect(table.getByRole("link", { name: claim_id })).toHaveAttribute(
       "href",

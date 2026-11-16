@@ -6,17 +6,32 @@ import {
   type ScoredClaim,
   type Scores,
 } from "./api";
-import { DecisionBadge, Pending, RunStatusBadge } from "./components";
-import { EVAL_SETS, cost, duration, money, percent } from "./format";
+import {
+  DecisionBadge,
+  PageHeader,
+  Pending,
+  RunStatusBadge,
+} from "./components";
+import {
+  EVAL_SETS,
+  check,
+  cost,
+  duration,
+  grade,
+  money,
+  percent,
+} from "./format";
 import { useResource } from "./useResource";
 
 function Measures({ scores }: Readonly<{ scores: Scores }>) {
   const measures: [string, string][] = [
     ["Decision accuracy", percent(scores.decision_accuracy)],
     ["Accuracy", percent(scores.accuracy)],
+    ["Grade", scores.grade === null ? "Not graded" : grade(scores.grade)],
     ["Cost of mistakes", money(scores.cost_of_mistakes)],
     ["Straight through", percent(scores.straight_through)],
     ["Cost per claim", cost(scores.cost_per_claim)],
+    ["Judge cost", cost(scores.judge_cost)],
     ["Time per claim", duration(scores.seconds_per_claim)],
   ];
   if (scores.seconds !== null)
@@ -46,6 +61,29 @@ function Answer({
   );
 }
 
+/** The judge's grade on a claim, with its two checks, or Not graded. */
+function Graded({ claim }: Readonly<{ claim: ScoredClaim }>) {
+  if (claim.grade === null || claim.letter === null) {
+    return (
+      <>
+        <td className="muted">Not graded</td>
+        <td className="muted">—</td>
+        <td className="muted">—</td>
+      </>
+    );
+  }
+  return (
+    <>
+      <td className="nowrap">
+        <span className={`badge grade-${claim.letter}`}>{claim.letter}</span>{" "}
+        <span className="mono">{grade(claim.grade)}</span>
+      </td>
+      <td>{check(claim.same_grounds ?? 0)}</td>
+      <td>{check(claim.same_section ?? 0)}</td>
+    </>
+  );
+}
+
 function Row({ claim }: Readonly<{ claim: ScoredClaim }>) {
   return (
     <tr className={claim.right ? "" : "miss"}>
@@ -67,6 +105,7 @@ function Row({ claim }: Readonly<{ claim: ScoredClaim }>) {
           {claim.right ? "Right" : "Miss"}
         </span>
       </td>
+      <Graded claim={claim} />
       <td className="mono amount">{money(claim.mistake_cost)}</td>
       <td className="mono amount">{cost(claim.cost)}</td>
       <td className="mono amount">{duration(claim.seconds)}</td>
@@ -79,15 +118,18 @@ function EvaluationView({
 }: Readonly<{ evaluation: EvaluationDetail }>) {
   return (
     <>
-      <h1>
-        Evaluation <RunStatusBadge status={evaluation.status} />
-      </h1>
-      <p className="lede">
+      <PageHeader
+        title={
+          <>
+            Evaluation <RunStatusBadge status={evaluation.status} />
+          </>
+        }
+      >
         {EVAL_SETS[evaluation.eval_set]}
         {evaluation.tiny && ", its five tiny claims"}, with {evaluation.n} at
         once on <span className="mono">{evaluation.model}</span> (
         {evaluation.reasoning_effort})
-      </p>
+      </PageHeader>
       <Measures scores={evaluation.scores} />
       <div className="panel table-panel">
         <table aria-label="Claims">
@@ -98,6 +140,9 @@ function EvaluationView({
               <th>Handler</th>
               <th>Agent</th>
               <th>Result</th>
+              <th>Grade</th>
+              <th>Same grounds</th>
+              <th>Same section</th>
               <th className="amount">Mistake cost</th>
               <th className="amount">Model cost</th>
               <th className="amount">Time</th>
@@ -121,7 +166,14 @@ export function EvaluationPage() {
     paths.evaluation(runId),
     true,
   );
-  if (evaluation.state === "missing") return <h1>Evaluation not found</h1>;
+  if (evaluation.state === "missing") {
+    return (
+      <PageHeader title="Evaluation not found">
+        There's no evaluation {runId}.{" "}
+        <Link to="/scoreboard">Back to the scoreboard</Link>
+      </PageHeader>
+    );
+  }
   if (evaluation.state !== "loaded") return <Pending resource={evaluation} />;
   return <EvaluationView evaluation={evaluation.data} />;
 }

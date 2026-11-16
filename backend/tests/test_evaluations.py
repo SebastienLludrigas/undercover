@@ -8,7 +8,13 @@ from backend import agent_service, evaluations, runs
 from backend.db import ROOT, engine
 from backend.tests.conftest import agent_client
 
-EVALUATION = {"n": 5, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
+EVALUATION = {
+    "n": 5,
+    "model": "openai/gpt-6-luna",
+    "reasoning_effort": "low",
+    "version": 1,
+    "round_id": None,
+}
 TINY = ["CLM-1007", "CLM-1015", "CLM-1017", "CLM-1020", "CLM-1021"]
 HELD_OUT_TINY = ["CLM-1104", "CLM-1106", "CLM-1110", "CLM-1112", "CLM-1114"]
 
@@ -160,9 +166,7 @@ def test_a_copy_held_for_sign_off_cant_be_signed_off(client, agent_calls):
     client.post("/api/claims/CLM-1020-E1/decision", json=decision)
     held = client.get("/api/claims/CLM-1020-E1").json()
     assert held["status"] == "waiting_for_sign_off"
-    response = client.post(
-        "/api/claims/CLM-1020-E1/sign-off", json={"handler_id": "HND-01"}
-    )
+    response = client.post("/api/claims/CLM-1020-E1/sign-off")
     assert response.status_code == 409
     assert response.json() == {
         "detail": "Claim CLM-1020-E1 is a copy for an evaluation, "
@@ -255,6 +259,8 @@ def test_an_evaluation_is_scored_as_worked_out_by_hand(client, monkeypatch):
             "cost_per_claim": 0.10 / 5,
             "seconds_per_claim": 150 / 5,
             "seconds": 120,
+            "grade": (4 * 2.0 + 0) / 5,
+            "judge_cost": 4 * 0.0001,
         }
     )
 
@@ -279,6 +285,11 @@ def test_an_evaluation_shows_each_copy_beside_the_handlers_decision(
         "started_at": "2026-11-10T09:00:01+00:00",
         "seconds": 10.0,
         "cost": 0.01,
+        "grade": 2.0,
+        "letter": "B",
+        "same_grounds": 0.9,
+        "same_section": 0.8,
+        "judge_cost": 0.0001,
     }
     assert copies["CLM-1007-E1"]["cost"] == pytest.approx(0.01)
     assert (copies["CLM-1015-E1"]["right"], copies["CLM-1015-E1"]["mistake_cost"]) == (

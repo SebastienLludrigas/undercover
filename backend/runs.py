@@ -4,7 +4,7 @@ a dispatch's summary of where its claims stand once it finishes."""
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import (
     ColumnElement,
     Connection,
@@ -19,9 +19,13 @@ from sqlalchemy import (
 )
 
 from backend import agent_service
+from backend.auth import signed_in
 from backend.db import DB, all_rows, first_row, now
+from backend.grades import grade_evaluation
 from backend.models import OpenDispatch, RunClaims, StartDispatch
+from backend.rounds import can_spend, find_round, stop_working_rounds
 from backend.tables import claims, decisions, model_calls, run_claims, runs, work_times
+from backend.versions import current_version
 
 router = APIRouter(prefix="/api")
 
@@ -164,7 +168,12 @@ def require_claims(db: Connection, claim_ids: list[str]) -> None:
             raise HTTPException(404, f"Claim {claim_id} not found")
 
 
-@router.post("/dispatches", operation_id="start_dispatch", status_code=202)
+@router.post(
+    "/dispatches",
+    operation_id="start_dispatch",
+    status_code=202,
+    dependencies=[Depends(signed_in)],
+)
 def start_dispatch(body: StartDispatch) -> dict[str, Any]:
     """Ask the agent's service to start a dispatch with N claim agents at once."""
     return agent_service.start_dispatch(body.n)
@@ -172,11 +181,15 @@ def start_dispatch(body: StartDispatch) -> dict[str, Any]:
 
 @router.post("/runs/dispatches", operation_id="open_dispatch")
 def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
-    """Open a running dispatch with its N, model and reasoning effort."""
+    """Open a running dispatch of the current version, with its N and model."""
     with db.begin():
         db.execute(
             insert(runs).values(
-                **body.model_dump(), kind="dispatch", status="running", started_at=now()
+                **body.model_dump(),
+                version=current_version(db)["version"],
+                kind="dispatch",
+                status="running",
+                started_at=now(),
             )
         )
     return full_run(db, body.run_id)
@@ -235,7 +248,7 @@ def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
 
 @router.post("/runs/stop", operation_id="stop_runs")
 def stop_runs(db: DB) -> list[str]:
-    """Mark every running run stopped, and list their ids."""
+    """Mark every running run and working round stopped, and list the runs' ids."""
     with db.begin():
         running = list(
             db.scalars(select(runs.c.run_id).where(runs.c.status == "running"))
@@ -243,20 +256,39 @@ def stop_runs(db: DB) -> list[str]:
         db.execute(
             update(runs).where(runs.c.run_id.in_(running)).values(status="stopped")
         )
+        stop_working_rounds(db)
     return running
+
+
+def cut_short(db: Connection, run: dict[str, Any]) -> bool:
+    """Whether a round's evaluation left claims unstarted because its round stopped
+    or spent its limit."""
+    if run["round_id"] is None:
+        return False
+    unstarted = (
+        select(run_claims.c.claim_id)
+        .join(claims)
+        .where(run_claims.c.run_id == run["run_id"], claims.c.status == "waiting")
+    )
+    found = find_round(db, run["round_id"])
+    return first_row(db, unstarted) is not None and not can_spend(db, found)
 
 
 @router.post("/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: str, db: DB) -> dict[str, Any]:
-    """Finish a running run, and give a dispatch its summary."""
+    """Finish a running run, grading an evaluation or summing up a dispatch."""
     with db.begin():
         run = find_run(db, run_id)
         require_running(run)
+        status = "stopped" if cut_short(db, run) else "finished"
+    if run["kind"] == "evaluation" and status == "finished":
+        grade_evaluation(db, run_id)
+    with db.begin():
         found = all_rows(db, claims_in([run_id]))
         summed = summary(found) if run["kind"] == "dispatch" else None
         db.execute(
             update(runs)
             .where(runs.c.run_id == run_id)
-            .values(status="finished", finished_at=now(), summary=summed)
+            .values(status=status, finished_at=now(), summary=summed)
         )
     return full_run(db, run_id)

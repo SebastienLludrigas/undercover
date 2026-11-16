@@ -1,8 +1,7 @@
 """Read operations on what the agent reads: the policy wording and the claims
-manual, section by section, and its own instructions."""
+manual, section by section."""
 
 import re
-from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
@@ -14,8 +13,6 @@ router = APIRouter(prefix="/api")
 Document = Literal["policy_wording", "claims_manual"]
 
 HEADING = re.compile(r"^## (\d+)\. (.+)$", re.MULTILINE)
-
-INSTRUCTIONS = Path(__file__).parent / "instructions"
 
 
 def sections(text: str) -> list[dict[str, Any]]:
@@ -48,9 +45,3 @@ def read_section(document: Document, number: int, db: DB) -> dict[str, Any]:
         if section["number"] == number:
             return {"document": document, **section}
     raise HTTPException(404, f"Section {number} of {document} not found")
-
-
-@router.get("/instructions", operation_id="get_instructions")
-def get_instructions() -> dict[str, str]:
-    """Get the claim agent's instructions for working a claim."""
-    return {"claim": (INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")}

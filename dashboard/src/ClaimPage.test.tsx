@@ -11,13 +11,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Claim, Step } from "./api";
 import { App } from "./App";
 import { moment } from "./format";
-import { CLAIM, ROUTES, stubApi } from "./fixtures";
+import { CLAIM, MARCUS, ROUTES, stubApi, posted } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
-
-const HANDLERS = [
-  { handler_id: "HND-01", name: "Dana Whitfield", role: "Senior" },
-  { handler_id: "HND-03", name: "Priya Raman", role: "Handler" },
-];
 
 const STEPS: Step[] = [
   {
@@ -73,7 +68,6 @@ function routes(claim: Partial<Claim>, steps: Step[] = []) {
     ...ROUTES,
     "/claims/CLM-1002": { ...CLAIM, ...claim },
     "/claims/CLM-1002/steps": steps,
-    "/handlers": HANDLERS,
   };
 }
 
@@ -201,7 +195,7 @@ it("shows a payment signed off by a handler", async () => {
   ).toBeDefined();
 });
 
-it("signs off a held payout as the chosen handler", async () => {
+it("signs off a held payout as the signed-in handler", async () => {
   const fetch = stubApi({
     ...routes({ status: "waiting_for_sign_off", decision: APPROVAL }),
     "POST /claims/CLM-1002/sign-off": { ...CLAIM, status: "decided" },
@@ -210,17 +204,19 @@ it("signs off a held payout as the chosen handler", async () => {
   expect(
     await screen.findByText("The payment is held until a handler signs off."),
   ).toBeDefined();
-  fireEvent.change(await screen.findByLabelText("Handler"), {
-    target: { value: "HND-03" },
-  });
+  expect(screen.getByText("You sign off as Dana Whitfield.")).toBeDefined();
+  expect(screen.queryByRole("combobox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
     "disabled",
     true,
   );
-  const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
-  expect(post?.[0]).toBe("/api/claims/CLM-1002/sign-off");
-  expect(post?.[1]?.body).toBe(JSON.stringify({ handler_id: "HND-03" }));
+  const post = await posted(fetch);
+  expect(post[0]).toBe("/api/claims/CLM-1002/sign-off");
+  expect(post[1]?.body).toBeUndefined();
+  expect(new Headers(post[1]?.headers).get("Authorization")).toBe(
+    "Bearer dana-token",
+  );
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
     "disabled",
@@ -246,7 +242,23 @@ it("shows a copy for an evaluation with no sign-off form", async () => {
     ),
   ).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
-  expect(screen.queryByLabelText("Handler")).toBeNull();
+});
+
+it("tells a handler who can't approve over the limit why they can't sign off", async () => {
+  stubApi({
+    ...routes({ status: "waiting_for_sign_off", decision: APPROVAL }),
+    "/handlers/me": MARCUS,
+  });
+  renderClaim();
+  expect(
+    await screen.findByText(
+      "Marcus Oyelaran can't sign off payouts over the limit. Ask a senior handler.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 
 it("shows the backend's reason when a sign-off is refused", async () => {
@@ -258,14 +270,10 @@ it("shows the backend's reason when a sign-off is refused", async () => {
     ),
   });
   renderClaim();
-  fireEvent.change(await screen.findByLabelText("Handler"), {
-    target: { value: "HND-03" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sign off" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Priya Raman can't sign off payouts over the limit",
   );
-  expect(screen.getByLabelText("Handler")).toHaveProperty("value", "HND-03");
   expect(screen.getByRole("button", { name: "Sign off" })).toHaveProperty(
     "disabled",
     false,

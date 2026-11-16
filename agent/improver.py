@@ -1,0 +1,123 @@
+"""The improver, the sixth part: a round's workflow. It opens the round, runs the
+first evaluations the current version still needs, then runs the improver until
+it pauses on a proposal for a handler or finishes. A handler's decision resumes
+it."""
+
+import logging
+import uuid
+from functools import partial
+from typing import Any
+
+import httpx
+from langchain.agents.middleware import InputAgentState
+from langchain_core.messages import HumanMessage
+from langgraph.types import Command
+
+from agent import api, claim, dispatcher, harness, improver_api
+from agent.tools import ImproverContext
+
+logger = logging.getLogger("uvicorn.error")
+
+INSTRUCTIONS = """You improve the configuration of UnderCover's claim agent, an AI \
+agent that decides travel insurance claims. Your goal is a better version of its \
+configuration by UnderCover's rule, within your round's spending limit.
+
+The claim agent's configuration is its instructions, its model and its reasoning \
+effort. It works from its instructions, the policy wording and the claims manual, \
+which it reads section by section, the claim, the customer's policy and their \
+earlier claims, with tools to list and read sections and to work out a payout.
+
+A change must help on claims you haven't seen, so it never names a claim. Nothing \
+you propose takes effect until a handler approves it, and a handler who rejects a \
+proposal says why.
+
+Follow your recipe.
+
+# Your recipe
+
+{recipe}
+"""
+
+START = "Please carry out one round of your recipe."
+
+
+def evaluate(found: dict[str, Any], version: int, eval_set: str) -> None:
+    """Run one of a round's whole-set evaluations of a version with the
+    dispatcher, in a fresh context, and log its lines. The backend's refusal is
+    raised."""
+    configuration = api.get_version(version)
+    model, effort = harness.model_settings(configuration)
+    run_id = str(uuid.uuid4())
+    n = found["settings"]["round_claim_agents"]
+    evaluation = {"run_id": run_id, "n": n, "eval_set": eval_set, "tiny": False}
+    evaluation |= {"version": version, "model": model, "reasoning_effort": effort}
+    api.open_evaluation(evaluation | {"round_id": found["round_id"]})
+    work = partial(
+        claim.work,
+        llm=harness.model(configuration),
+        instructions=configuration["instructions"],
+        round_id=found["round_id"],
+    )
+    lines = harness.in_own_trace(lambda: dispatcher.dispatch(run_id, n, set(), work))
+    for line in lines:
+        logger.info(line)
+
+
+def context(found: dict[str, Any]) -> ImproverContext:
+    """What the improver's tools need from its round."""
+    return ImproverContext(
+        found["round_id"],
+        found["settings"]["models_allowed"],
+        partial(evaluate, found),
+    )
+
+
+def improve(round_id: str, work: InputAgentState | Command[Any]) -> None:
+    """Run the improver until it pauses on a proposal, recorded with the backend,
+    or finishes, and then finish the round unless it was stopped. A proposal the
+    backend refuses goes back to the improver as a rejection."""
+    found = improver_api.get_round(round_id)
+    instructions = INSTRUCTIONS.format(recipe=found["recipe"])
+    state = harness.run_improver(instructions, context(found), found, work)
+    if "__interrupt__" in state:
+        request = state["__interrupt__"][0].value["action_requests"][0]
+        args = request["args"]
+        kind = "change" if request["name"] == "propose_change" else "recipe"
+        content = {k: v for k, v in args.items() if k != "reason"}
+        proposal = {"kind": kind, "content": content, "reason": args["reason"]}
+        try:
+            improver_api.record_proposal(round_id, proposal)
+        except httpx.HTTPStatusError as refusal:
+            back = {"type": "reject", "message": refusal.response.json()["detail"]}
+            improve(round_id, Command(resume={"decisions": [back]}))
+    elif improver_api.get_round(round_id)["status"] == "open":
+        improver_api.finish_round(round_id)
+
+
+def open_round(started_by: str) -> dict[str, Any]:
+    """Open a round on its own thread, and return it with the first evaluations
+    the current version still needs."""
+    body = {"round_id": str(uuid.uuid4()), "thread_id": str(uuid.uuid4())}
+    return improver_api.open_round(body | {"started_by": started_by})
+
+
+def first_stretch(opened: dict[str, Any]) -> None:
+    """Run the first evaluations, stopping at the first refusal, then the
+    improver."""
+    version = api.get_current_version()["version"]
+    for eval_set in opened["first_evaluations"]:
+        try:
+            evaluate(opened, version, eval_set)
+        except httpx.HTTPStatusError as refusal:
+            logger.warning("%s", refusal.response.json()["detail"])
+            break
+    improve(opened["round_id"], {"messages": [HumanMessage(START)]})
+
+
+def go_on(round_id: str, decision: dict[str, Any]) -> None:
+    """Resume the improver with a handler's decision on its proposal."""
+    if decision["decision"] == "approve":
+        resume = {"type": "approve"}
+    else:
+        resume = {"type": "reject", "message": decision["reason"]}
+    improve(round_id, Command(resume={"decisions": [resume]}))

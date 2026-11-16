@@ -12,8 +12,21 @@ import {
   type EvalSet,
   type Evaluation,
 } from "./api";
-import { ClaimAgentsField, Pending, RunStatusBadge } from "./components";
-import { EVAL_SETS, cost, duration, moment, money, percent } from "./format";
+import {
+  ClaimAgentsField,
+  PageHeader,
+  Pending,
+  RunStatusBadge,
+} from "./components";
+import {
+  EVAL_SETS,
+  cost,
+  duration,
+  grade,
+  moment,
+  money,
+  percent,
+} from "./format";
 import { useResource } from "./useResource";
 
 /** Start an evaluation of the set the handler picks, all of it or its five tiny
@@ -70,13 +83,25 @@ function StartForm() {
   );
 }
 
+/** A moment that breaks, if it must, between its day and its time. */
+function Moment({ iso }: Readonly<{ iso: string }>) {
+  const shown = moment(iso);
+  const at = shown.lastIndexOf(", ");
+  return (
+    <>
+      <span className="nowrap">{shown.slice(0, at + 1)}</span>{" "}
+      <span className="nowrap">{shown.slice(at + 2)}</span>
+    </>
+  );
+}
+
 function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
   const { scores } = evaluation;
   return (
     <tr>
-      <td className="nowrap">
+      <td>
         <Link to={`/scoreboard/${evaluation.run_id}`}>
-          {moment(evaluation.started_at)}
+          <Moment iso={evaluation.started_at} />
         </Link>
       </td>
       <td className="nowrap">
@@ -84,16 +109,26 @@ function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
         {evaluation.tiny && ", tiny"}
       </td>
       <td className="mono amount">{evaluation.n}</td>
-      <td className="mono">{evaluation.model}</td>
-      <td>{evaluation.reasoning_effort}</td>
+      <td>
+        <span className="mono nowrap">{evaluation.model}</span>{" "}
+        <span className="muted block">{evaluation.reasoning_effort}</span>
+      </td>
       <td>
         <RunStatusBadge status={evaluation.status} />
       </td>
       <td className="mono amount">{percent(scores.decision_accuracy)}</td>
       <td className="mono amount">{percent(scores.accuracy)}</td>
+      <td className="mono amount">
+        {scores.grade === null ? (
+          <span className="muted">Not graded</span>
+        ) : (
+          grade(scores.grade)
+        )}
+      </td>
       <td className="mono amount">{money(scores.cost_of_mistakes)}</td>
       <td className="mono amount">{percent(scores.straight_through)}</td>
       <td className="mono amount">{cost(scores.cost_per_claim)}</td>
+      <td className="mono amount">{cost(scores.judge_cost)}</td>
       <td className="mono amount">{duration(scores.seconds_per_claim)}</td>
       <td className="mono amount">
         {scores.seconds === null ? "" : duration(scores.seconds)}
@@ -108,20 +143,21 @@ function Evaluations({ evaluations }: Readonly<{ evaluations: Evaluation[] }>) {
   }
   return (
     <div className="panel table-panel">
-      <table aria-label="Evaluations">
+      <table aria-label="Evaluations" className="dense">
         <thead>
           <tr>
             <th>Started</th>
             <th>Set</th>
             <th className="amount">N</th>
-            <th>Model</th>
-            <th>Effort</th>
+            <th>Model and effort</th>
             <th>Status</th>
             <th className="amount">Decision accuracy</th>
             <th className="amount">Accuracy</th>
+            <th className="amount">Grade</th>
             <th className="amount">Cost of mistakes</th>
             <th className="amount">Straight through</th>
             <th className="amount">Cost per claim</th>
+            <th className="amount">Judge cost</th>
             <th className="amount">Time per claim</th>
             <th className="amount">Time</th>
           </tr>
@@ -141,10 +177,9 @@ export function ScoreboardPage() {
   const evaluations = useResource<Evaluation[]>(paths.evaluations, true);
   return (
     <>
-      <h1>Scoreboard</h1>
-      <p className="lede">
+      <PageHeader title="Scoreboard">
         How the agent's decisions compare with our handlers' on a labelled set.
-      </p>
+      </PageHeader>
       <StartForm />
       {evaluations.state === "loaded" ? (
         <Evaluations evaluations={evaluations.data} />

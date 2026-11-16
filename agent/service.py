@@ -1,6 +1,7 @@
 """The UnderCover Agent's service, its entry point beside the command line: it starts
-dispatches and evaluations, one run at a time, and picks a claim back up after a
-handler's sign-off. Its lines go to uvicorn's log."""
+dispatches, evaluations and rounds of improvement, one at a time, resumes a round
+on a handler's decision, and picks a claim back up after a handler's sign-off. Its
+lines go to uvicorn's log."""
 
 import logging
 import threading
@@ -12,9 +13,11 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from langchain_core.exceptions import ModelError
+from openai import OpenAIError
 from pydantic import BaseModel, Field
 
-from agent import api, claim, dispatcher, harness
+from agent import api, claim, dispatcher, harness, improver, improver_api
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -30,8 +33,28 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
-running = threading.Lock()
-"""Held from a run's start to its end, however it ends, so one run goes at a time."""
+
+class OneRun:
+    """The one-run lock: held from a run's start to its end, however it ends, and
+    for each stretch of a round's work, so one goes at a time. It keeps what holds
+    it, so a refusal names it."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.holder = ""
+
+    def take(self, holder: str) -> None:
+        """Hold the lock for `holder`, or refuse while something else holds it."""
+        if not self.lock.acquire(blocking=False):
+            raise HTTPException(409, f"{self.holder} is running")
+        self.holder = holder
+
+    def release(self) -> None:
+        """Let the next run or stretch of work start."""
+        self.lock.release()
+
+
+running = OneRun()
 
 resuming: set[str] = set()
 """The claims the service is carrying on after a sign-off, which a dispatch
@@ -47,17 +70,30 @@ class StartEvaluation(StartDispatch):
     tiny: bool
 
 
-OpenRun = Callable[[str, tuple[str, str]], Any]
-"""Opens a run in the backend, given its id, and its model and reasoning effort."""
+class StartRound(BaseModel):
+    started_by: str = Field(min_length=1)
+
+
+class ProposalDecision(BaseModel):
+    proposal_id: int
+    decision: Literal["approve", "reject"]
+    reason: str
+    handler: str = Field(min_length=1)
+
+
+OpenRun = Callable[[str, dict[str, Any]], Any]
+"""Opens a run in the backend, given its id and the version it works with."""
 
 
 def run(run_id: str, n: int, open_run: OpenRun) -> None:
-    """Open the run with the model, work it with the dispatcher and log its lines.
-    When the backend fails it, mark it stopped and log why. Either way, let the next
-    run start."""
+    """Open the run on the current version, work it with the dispatcher with claim
+    agents built from that version, and log its lines. When the backend fails it,
+    mark it stopped and log why. Either way, let the next run start."""
     try:
-        work = partial(claim.work, llm=harness.model())
-        open_run(run_id, harness.model_settings())
+        version = api.get_current_version()
+        open_run(run_id, version)
+        llm = harness.model(version)
+        work = partial(claim.work, llm=llm, instructions=version["instructions"])
         for line in dispatcher.dispatch(run_id, n, resuming, work):
             logger.info(line)
     except httpx.HTTPError as error:
@@ -67,11 +103,12 @@ def run(run_id: str, n: int, open_run: OpenRun) -> None:
         running.release()
 
 
-def start(n: int, open_run: OpenRun, background: BackgroundTasks) -> dict[str, str]:
+def start(
+    n: int, open_run: OpenRun, background: BackgroundTasks, holder: str
+) -> dict[str, str]:
     """Start a run in the background and return its id, or refuse while one is
     going."""
-    if not running.acquire(blocking=False):
-        raise HTTPException(409, "A dispatch or evaluation is already running")
+    running.take(holder)
     run_id = str(uuid.uuid4())
     background.add_task(run, run_id, n, open_run)
     return {"run_id": run_id}
@@ -81,10 +118,10 @@ def start(n: int, open_run: OpenRun, background: BackgroundTasks) -> dict[str, s
 def start_dispatch(body: StartDispatch, background: BackgroundTasks) -> dict[str, str]:
     """Start a dispatch with N claim agents at once, unless a run is going."""
 
-    def open_dispatch(run_id: str, settings: tuple[str, str]) -> Any:
-        return api.open_dispatch(run_id, body.n, settings)
+    def open_dispatch(run_id: str, version: dict[str, Any]) -> Any:
+        return api.open_dispatch(run_id, body.n, harness.model_settings(version))
 
-    return start(body.n, open_dispatch, background)
+    return start(body.n, open_dispatch, background, "A dispatch")
 
 
 @app.post("/evaluations", operation_id="start_evaluation", status_code=202)
@@ -93,10 +130,14 @@ def start_evaluation(
 ) -> dict[str, str]:
     """Start an evaluation of a set with N claim agents, unless a run is going."""
 
-    def open_evaluation(run_id: str, settings: tuple[str, str]) -> Any:
-        return api.open_evaluation(run_id, body.n, body.eval_set, body.tiny, settings)
+    def open_evaluation(run_id: str, version: dict[str, Any]) -> Any:
+        model, effort = harness.model_settings(version)
+        evaluation = {"run_id": run_id, **body.model_dump()}
+        evaluation |= {"version": version["version"], "model": model}
+        evaluation |= {"reasoning_effort": effort, "round_id": None}
+        return api.open_evaluation(evaluation)
 
-    return start(body.n, open_evaluation, background)
+    return start(body.n, open_evaluation, background, "An evaluation")
 
 
 def carry_on(claim_id: str) -> None:
@@ -116,3 +157,67 @@ def resume_claim(claim_id: str, background: BackgroundTasks) -> None:
         raise HTTPException(409, f"Claim {claim_id} is {status}, not in_progress")
     resuming.add(claim_id)
     background.add_task(carry_on, claim_id)
+
+
+def refused(refusal: httpx.HTTPStatusError) -> HTTPException:
+    """The backend's refusal, passed on to the caller."""
+    return HTTPException(
+        refusal.response.status_code, refusal.response.json()["detail"]
+    )
+
+
+def work_round(stretch: Callable[[], None]) -> None:
+    """Do a stretch of a round's work. When the backend or the model fails it,
+    stop the round and log why. Either way, let the next run start."""
+    try:
+        stretch()
+    except (httpx.HTTPError, OpenAIError, ModelError) as error:
+        logger.error("Round stopped: %s", error)
+        api.stop_runs()
+    finally:
+        running.release()
+
+
+@app.post("/rounds", operation_id="start_round", status_code=202)
+def start_round(body: StartRound, background: BackgroundTasks) -> dict[str, str]:
+    """Open a round and start its first stretch of work, unless a run is going."""
+    running.take("A round")
+    try:
+        opened = improver.open_round(body.started_by)
+    except httpx.HTTPStatusError as refusal:
+        running.release()
+        raise refused(refusal) from refusal
+    except httpx.HTTPError:
+        running.release()
+        raise
+    running.holder = f"Round {opened['round_no']}"
+    background.add_task(work_round, lambda: improver.first_stretch(opened))
+    return {"round_id": opened["round_id"]}
+
+
+@app.post(
+    "/rounds/{round_id}/decision", operation_id="decide_proposal", status_code=202
+)
+def decide_proposal(
+    round_id: str, body: ProposalDecision, background: BackgroundTasks
+) -> dict[str, str]:
+    """Record a handler's decision on a proposal and resume the improver with it."""
+    found = improver_api.get_round(round_id)
+    running.take(f"Round {found['round_no']}")
+    decision = body.model_dump(exclude={"proposal_id"})
+    try:
+        improver_api.record_proposal_decision(round_id, body.proposal_id, decision)
+    except httpx.HTTPStatusError as refusal:
+        running.release()
+        raise refused(refusal) from refusal
+    except httpx.HTTPError:
+        running.release()
+        raise
+    background.add_task(work_round, lambda: improver.go_on(round_id, decision))
+    return {"round_id": round_id}
+
+
+@app.post("/rounds/{round_id}/stop", operation_id="stop_round", status_code=202)
+def stop_round(round_id: str) -> None:
+    """Hear that a round was stopped: the backend refuses its next work."""
+    logger.info("Round %s stopped", round_id)

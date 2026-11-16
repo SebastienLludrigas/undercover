@@ -1,50 +1,33 @@
-import {
-  startTransition,
-  useActionState,
-  useState,
-  type SubmitEvent,
-} from "react";
-import { failure, paths, signOff, type Claim, type Handler } from "./api";
-import { DecisionBadge, Pending } from "./components";
+import { startTransition, useActionState, type SubmitEvent } from "react";
+import { failure, signOff, type Claim } from "./api";
+import { useHandler } from "./auth";
+import { DecisionBadge } from "./components";
 import { moment, money } from "./format";
-import { useResource } from "./useResource";
 
 function SignOffForm({ claimId }: Readonly<{ claimId: string }>) {
-  const handlers = useResource<Handler[]>(paths.handlers, false);
-  const [chosen, setChosen] = useState("");
+  const handler = useHandler();
   const [error, send, sending] = useActionState<
     string | null,
     () => Promise<unknown>
   >(failure, null);
-
-  if (handlers.state !== "loaded") return <Pending resource={handlers} />;
-  const handlerId = chosen || handlers.data[0].handler_id;
   const signedOff = error === "";
+  const allowed = handler.can_approve_over_limit;
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(() => {
-      send(() => signOff(claimId, handlerId));
+      send(() => signOff(claimId));
     });
   };
 
   return (
     <form className="sign-off" onSubmit={submit}>
-      <label htmlFor="handler">Handler</label>
-      <select
-        id="handler"
-        value={handlerId}
-        onChange={(event) => {
-          setChosen(event.target.value);
-        }}
-      >
-        {handlers.data.map((handler) => (
-          <option key={handler.handler_id} value={handler.handler_id}>
-            {handler.name}
-          </option>
-        ))}
-      </select>
-      <button type="submit" disabled={sending || signedOff}>
+      <p className="muted">
+        {allowed
+          ? `You sign off as ${handler.name}.`
+          : `${handler.name} can't sign off payouts over the limit. Ask a senior handler.`}
+      </p>
+      <button type="submit" disabled={!allowed || sending || signedOff}>
         Sign off
       </button>
       {error && !sending && (
