@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cache
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, TypedDict, cast
 
 import httpx
 from langchain.agents import create_agent
@@ -32,6 +32,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     SystemMessage,
+    ToolCall,
 )
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
@@ -50,7 +51,7 @@ from openai import OpenAIError
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent import api, improver_api
 from agent.tools import CLAIM_TOOLS, IMPROVER_TOOLS, ImproverContext, is_allowed
@@ -389,17 +390,30 @@ def record_improver_call(
     improver_api.record_improver_call(runtime.context.round_id, model_call(reply))
 
 
+def well_formed(call: ToolCall) -> bool:
+    """Whether a tool call's arguments are the ones its tool takes."""
+    tool = next(tool for tool in IMPROVER_TOOLS if tool.name == call["name"])
+    try:
+        cast(type[BaseModel], tool.tool_call_schema).model_validate(call["args"])
+    except ValidationError:
+        return False
+    return True
+
+
 def approval(models_allowed: dict[str, Any]) -> InterruptOnConfig:
-    """A handler approves or rejects each proposal that reaches them: a change
-    reaches them only with a model and effort allowed, so the tool refuses the
-    rest back to the improver."""
+    """A handler approves or rejects each proposal that reaches them: a proposal
+    reaches them only with the arguments its tool takes and, for a change, a
+    model and effort allowed, so the tool refuses the rest back to the
+    improver."""
 
     def reaches_handler(request: ToolCallRequest) -> bool:
         call = request.tool_call
+        if not well_formed(call):
+            return False
         if call["name"] != "propose_change":
             return True
-        model, effort = call["args"].get("model"), call["args"].get("reasoning_effort")
-        return is_allowed(models_allowed, str(model), str(effort))
+        args = call["args"]
+        return is_allowed(models_allowed, args["model"], args["reasoning_effort"])
 
     return InterruptOnConfig(
         allowed_decisions=["approve", "reject"], when=reaches_handler

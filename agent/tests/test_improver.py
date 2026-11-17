@@ -222,6 +222,14 @@ def test_a_decision_that_cant_be_recorded_lets_the_next_run_start(
     assert started.status_code == 202
 
 
+def test_a_proposal_missing_an_argument_goes_back_to_the_improver(client, improver):
+    stub = improver(act("propose_recipe", recipe=RECIPE["recipe"]))
+    start_round()
+    found = latest_round(client)
+    assert (found["status"], found["proposals"]) == ("finished", [])
+    assert "reason" in last_message(stub)
+
+
 def test_a_dispatch_while_a_round_waits_for_a_handler_starts(client, improver):
     improver(act("propose_change", **CHANGE))
     start_round()

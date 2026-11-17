@@ -163,7 +163,7 @@ The handlers' reasons in seeding, `judge.py`, `grades.py`, grading on finish, an
 - [x] pytest: the state sent to the judge holds the handler's decision, reason and reference and the agent's decision, reason and section
 - [x] vitest: the Scoreboard's grade column, and an evaluation's page with each claim's letter, grade and the two checks as Yes or No, and Not graded
 - [x] e2e, judge stand-in: an evaluation played out through the API shows its average grade on the Scoreboard and each claim's grade on its page
-- [ ] Live, one call: a one-line `uv run --env-file .env python -c` that grades CLM-1007's handler's own reason through `judge.py` returns A or B
+- [x] Live, one call: a one-line `uv run --env-file .env python -c` that grades CLM-1007's handler's own reason through `judge.py` returns A or B
 - [x] `npm run check` passes
 
 ## Phase 4: Rounds in the backend
@@ -207,11 +207,11 @@ The same header, spacing, tables, buttons and states on the Queue, a claim, the 
 - [x] Browser, every page in light and dark mode at 1440×900 and 1280×800: a page header with what the page is for, the navigation showing where you are, numbers right-aligned with their units, statuses with a color and a word, no horizontal scroll
 - [x] Browser, with `browser_evaluate`: the fonts and backgrounds from `docs/BRAND.md`, and no element's position moving between two refreshes of a running page
 - [x] A fresh subagent reviews the screenshots once, as a senior product designer would, against `docs/BRAND.md` and point 8 of the brief, and what it finds is fixed
-- [ ] Live, after one `npm run seed`, signed in as Dana Whitfield: two rounds from the Improvement page, the first proposal rejected with a reason, the next approved, then the rest; each stage seen as it happens; afterwards the rounds show the scores before and after, the verdict and the cost, and the Configuration page shows the versions and their diffs
-- [ ] Live: through Langfuse's API, each round's improver traces are found in one session
-- [ ] Live: report how far version 1's two held-out runs differed on each measure, beside the noise and tolerance
-- [ ] Live: a dispatch at N=25 on the current version; signed in as Marcus Oyelaran, a payout waiting for sign-off can't be signed off and the settings can't be changed; signed in as Dana Whitfield, the same payout is signed off and paid
-- [ ] Live: report what the live checks spent, under $1 on GPT-6 Luna
+- [x] Live, after one `npm run seed`, signed in as Dana Whitfield: two rounds from the Improvement page, the first proposal rejected with a reason, the next approved, then the rest; each stage seen as it happens; afterwards the rounds show the scores before and after, the verdict and the cost, and the Configuration page shows the versions and their diffs
+- [x] Live: through Langfuse's API, each round's improver traces are found in one session
+- [x] Live: report how far version 1's two held-out runs differed on each measure, beside the noise and tolerance
+- [x] Live: a dispatch at N=25 on the current version; signed in as Marcus Oyelaran, a payout waiting for sign-off can't be signed off and the settings can't be changed; signed in as Dana Whitfield, the same payout is signed off and paid
+- [x] Live: report what the live checks spent, under $1 on GPT-6 Luna
 - [x] `docs/SPEC.md` (the approval limit as a setting, what the improver reads, sign-in, the improver, what the team needs to see), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` (rules 7 and 8 for the improver and its client and the dashboard's Supabase client, rule 9 for the sixth part), `docs/STATUS.md` and `data/README.md` describe the product as it now is
 - [x] `npm run check` passes with `.env` moved out of the way
 
