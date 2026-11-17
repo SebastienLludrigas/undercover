@@ -83,6 +83,18 @@ it("shows who is signed in, and signs out", async () => {
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeDefined();
 });
 
+it("says why the backend refuses someone signed in, and lets them sign out", async () => {
+  const reason = "sam@undercover.example isn't one of our handlers";
+  stubApi({
+    "/handlers/me": Response.json({ detail: reason }, { status: 401 }),
+  });
+  const { signOut } = stubSession();
+  renderAt("/");
+  expect(await screen.findByText(reason)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+});
+
 it("sends the access token with each request", async () => {
   const fetch = stubApi();
   renderAt("/");

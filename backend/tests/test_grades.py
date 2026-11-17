@@ -2,9 +2,12 @@ import time
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from backend import judge
-from backend.tests.conftest import B
+from backend.db import engine
+from backend.tables import runs
+from backend.tests.conftest import B, jev
 from backend.tests.test_evaluations import (
     TINY,
     evals,
@@ -73,6 +76,26 @@ def test_a_copy_the_judge_times_out_on_is_left_out_of_the_average(client, monkey
     found = evaluation(client)
     assert graded(found)["CLM-1015-E1"] == (None, None, None, None)
     assert found["scores"]["grade"] == pytest.approx((3 * 2.0 + 0) / 4)
+
+
+def test_a_copy_jev_gives_no_probabilities_for_is_not_graded(client, monkeypatch):
+    no_letter = jev(2.0, None, 0.9, 0.8, 0.0001)
+    monkeypatch.setattr(judge, "ask", lambda _: no_letter)
+    tiny_evaluation_played_out(client, monkeypatch)
+    found = evaluation(client)
+    assert found["status"] == "finished"
+    assert graded(found)["CLM-1007-E1"] == (None, None, None, None)
+
+
+def test_an_evaluation_stopped_while_it_is_graded_stays_stopped(client, monkeypatch):
+    def stopped_meanwhile(_):
+        with engine().begin() as db:
+            db.execute(update(runs).values(status="stopped"))
+        return B
+
+    monkeypatch.setattr(judge, "ask", stopped_meanwhile)
+    tiny_evaluation_played_out(client, monkeypatch)
+    assert evaluation(client)["status"] == "stopped"
 
 
 def test_a_run_with_no_graded_copies_has_no_grade(client, monkeypatch):

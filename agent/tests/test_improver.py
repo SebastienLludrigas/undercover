@@ -222,6 +222,69 @@ def test_a_decision_that_cant_be_recorded_lets_the_next_run_start(
     assert started.status_code == 202
 
 
+def test_a_round_whose_work_fails_unexpectedly_is_stopped(
+    client, improver, monkeypatch
+):
+    def fails(*_):
+        raise KeyError("reason")
+
+    monkeypatch.setattr(service.improver, "improve", fails)
+    with pytest.raises(KeyError):
+        start_round()
+    found = latest_round(client)
+    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
+    assert not service.running.lock.locked()
+
+
+def test_a_round_the_backend_or_model_fails_is_stopped_by_an_error(
+    client, improver, monkeypatch
+):
+    monkeypatch.setattr(service.improver, "improve", timed_out)
+    start_round()
+    found = latest_round(client)
+    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
+    assert not service.running.lock.locked()
+
+
+def backend_fails(*_):
+    """The backend's failure, which isn't a refusal."""
+    request = httpx.Request("POST", "http://backend.test/api/runs/run-1/finish")
+    detail = {"detail": "The database is down"}
+    response = httpx.Response(500, json=detail, request=request)
+    raise httpx.HTTPStatusError("Server error", request=request, response=response)
+
+
+def test_a_backend_failure_in_the_first_evaluations_stops_the_round(
+    client, improver, monkeypatch
+):
+    stub = improver(act("read_results"))
+    monkeypatch.setattr(api, "finish_run", backend_fails)
+    round_id = start_round().json()["round_id"]
+    found = latest_round(client)
+    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
+    assert [run["status"] for run in round_runs(client, round_id)] == ["stopped"]
+    assert stub.prompts == []
+
+
+def test_a_backend_failure_in_a_versions_evaluations_stops_the_round(
+    client, improver, monkeypatch
+):
+    improver(act("propose_change", **CHANGE), act("run_evaluation"))
+    start_round()
+    monkeypatch.setattr(api, "finish_run", backend_fails)
+    decide(client)
+    found = latest_round(client)
+    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
+    assert found["verdict"] is None
+
+
+def test_a_proposal_the_backend_finds_invalid_goes_back_as_text(client, improver):
+    stub = improver(act("propose_change", **CHANGE | {"reason": ""}))
+    start_round()
+    assert latest_round(client)["proposals"] == []
+    assert "reason: String should have at least 1 character" in last_message(stub)
+
+
 def test_a_proposal_missing_an_argument_goes_back_to_the_improver(client, improver):
     stub = improver(act("propose_recipe", recipe=RECIPE["recipe"]))
     start_round()

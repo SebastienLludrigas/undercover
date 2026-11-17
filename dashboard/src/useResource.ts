@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { get, NotFound } from "./api";
+import { get, NotFound, Unauthorized } from "./api";
 
 export const REFRESH_MS = 2000;
 
@@ -7,7 +7,16 @@ export type Resource<T> =
   | { state: "loading" }
   | { state: "loaded"; data: T }
   | { state: "missing" }
+  | { state: "refused"; reason: string }
   | { state: "failed" };
+
+/** What a failed load leaves: missing, refused with the backend's reason, or failed. */
+function failed<T>(error: unknown): Resource<T> {
+  if (error instanceof NotFound) return { state: "missing" };
+  if (error instanceof Unauthorized)
+    return { state: "refused", reason: error.message };
+  return { state: "failed" };
+}
 
 interface Tracked<T> {
   path: string;
@@ -37,7 +46,7 @@ export function useResource<T>(path: string, refresh: boolean): Resource<T> {
           settle({ state: "loaded", data });
         },
         (error: unknown) => {
-          settle({ state: error instanceof NotFound ? "missing" : "failed" });
+          settle(failed(error));
         },
       );
     };

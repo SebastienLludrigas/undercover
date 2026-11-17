@@ -393,6 +393,9 @@ export const paths = {
 
 export class NotFound extends Error {}
 
+/** The backend's refusal of the signed-in handler, with its reason as the message. */
+export class Unauthorized extends Error {}
+
 /** The signed-in handler's access token as a header, for the backend to check. */
 async function authorization(): Promise<Record<string, string>> {
   const token = await accessToken();
@@ -484,6 +487,10 @@ export async function get<T>(path: string): Promise<T> {
     headers: await authorization(),
   });
   if (response.status === 404) throw new NotFound(path);
+  if (response.status === 401) {
+    const { detail } = (await response.json()) as { detail: string };
+    throw new Unauthorized(detail);
+  }
   if (!response.ok)
     throw new Error(`${path} returned ${String(response.status)}`);
   return (await response.json()) as T;

@@ -64,6 +64,20 @@ function Header({ handler }: Readonly<{ handler: Handler }>) {
 
 function SignedIn() {
   const handler = useResource<Handler>(paths.signedInHandler, false);
+  if (handler.state === "refused") {
+    return (
+      <main>
+        <Pending resource={handler} />
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => void signOut()}
+        >
+          Sign out
+        </button>
+      </main>
+    );
+  }
   if (handler.state !== "loaded") return <Pending resource={handler} />;
   return (
     <HandlerContext value={handler.data}>

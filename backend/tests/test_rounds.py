@@ -8,7 +8,7 @@ from backend import agent_service
 from backend.db import engine
 from backend.tables import configuration_versions, proposals, recipe_versions
 from backend.tests.conftest import MARCUS, agent_client, signed_in_as
-from backend.tests.test_evaluations import evals
+from backend.tests.test_evaluations import evals, statements
 
 ROUND = "round-1"
 
@@ -379,6 +379,36 @@ def test_stop_runs_leaves_a_round_waiting_for_a_handler(client):
     propose(client)
     client.post("/api/runs/stop")
     assert get_round(client)["status"] == "open"
+
+
+def test_a_round_its_work_left_working_is_stopped_by_an_error_with_its_run(client):
+    open_round(client)
+    run_evaluation(client, "eval-1", "evaluation", finish=False)
+    found = improver(client, "POST", "/stop").json()
+    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
+    assert client.get("/api/evaluations/eval-1").json()["status"] == "stopped"
+
+
+def test_a_round_waiting_for_a_handler_is_left_open_after_its_work(client):
+    open_round(client)
+    propose(client)
+    assert improver(client, "POST", "/stop").json()["status"] == "open"
+
+
+def test_a_finished_round_stays_finished_after_its_work(client):
+    open_round(client)
+    improver(client, "POST", "/finish")
+    assert improver(client, "POST", "/stop").json()["status"] == "finished"
+
+
+def test_the_rounds_take_as_many_queries_however_many_rounds(client):
+    open_round(client)
+    improver(client, "POST", "/finish")
+    one = statements(client, "/api/rounds")
+    for round_id in ["round-2", "round-3"]:
+        open_round(client, round_id)
+        improver(client, "POST", "/finish", round_id=round_id)
+    assert statements(client, "/api/rounds") == one
 
 
 def test_start_round_asks_the_agents_service(client, service):

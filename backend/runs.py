@@ -288,7 +288,7 @@ def finish_run(run_id: str, db: DB) -> dict[str, Any]:
         summed = summary(found) if run["kind"] == "dispatch" else None
         db.execute(
             update(runs)
-            .where(runs.c.run_id == run_id)
+            .where(runs.c.run_id == run_id, runs.c.status == "running")
             .values(status=status, finished_at=now(), summary=summed)
         )
     return full_run(db, run_id)

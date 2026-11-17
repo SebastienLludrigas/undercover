@@ -17,9 +17,9 @@ from backend.tables import claims, decisions, grades, handler_decisions, run_cla
 AT_ONCE = 25
 """Calls to the judge at once: every copy of an evaluation of up to 25 claims."""
 
-UNANSWERED = (httpx.HTTPError, OpenRouterError, NoResponseError)
-"""What a call the judge couldn't answer raises: a timeout, no connection, or an
-error response."""
+UNANSWERED = (httpx.HTTPError, OpenRouterError, NoResponseError, judge.NoLetter)
+"""What a call the judge couldn't answer raises: a timeout, no connection, an
+error response, or an answer with no letter."""
 
 NOT_GRADED = dict.fromkeys(["grade", "letter", "same_grounds", "same_section", "cost"])
 UNDECIDED = {

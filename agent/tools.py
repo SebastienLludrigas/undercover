@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-import httpx
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
@@ -120,11 +119,11 @@ CLAIM_TOOLS = [
 class ImproverContext:
     """What the improver's tools need from its round: its id, its models allowed,
     and `evaluate`, its one way to run an evaluation of a version on a set, which
-    raises the backend's refusal."""
+    returns the backend's refusal to open it, if any."""
 
     round_id: str
     models_allowed: dict[str, Any]
-    evaluate: Callable[[int, str], None]
+    evaluate: Callable[[int, str], str | None]
 
 
 ROUND_EVALUATIONS = ["evaluation", "held_out", "held_out"]
@@ -179,10 +178,9 @@ def run_evaluation(runtime: ToolRuntime[ImproverContext]) -> str:
         return "There's no new version to evaluate. Propose a change first."
     refusal = ""
     for eval_set in ROUND_EVALUATIONS:
-        try:
-            runtime.context.evaluate(found["version"], eval_set)
-        except httpx.HTTPStatusError as refused:
-            refusal = f"{refused.response.json()['detail']}. "
+        refused = runtime.context.evaluate(found["version"], eval_set)
+        if refused:
+            refusal = f"{refused}. "
             break
     judged = improver_api.record_verdict(round_id)
     scores = {k: judged[k] for k in ["held_out_before", "held_out_after"]}

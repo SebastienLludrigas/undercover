@@ -53,3 +53,8 @@ def record_verdict(round_id: str) -> dict[str, Any]:
 def finish_round(round_id: str) -> dict[str, Any]:
     """Finish the round once the improver has finished its work."""
     return request("POST", f"/improver/rounds/{round_id}/finish")
+
+
+def stop_working_round(round_id: str) -> dict[str, Any]:
+    """Stop the round if its stretch of work left it working, with its run."""
+    return request("POST", f"/improver/rounds/{round_id}/stop")

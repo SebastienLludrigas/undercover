@@ -8,18 +8,34 @@ from sqlalchemy import Connection, func, select
 from backend.tables import grades, improver_calls, model_calls, runs
 
 
-def spent(db: Connection, round_id: str) -> float:
-    """What a round has spent: its improver's model calls, its evaluations' model
-    calls and the judge's cost on them."""
-    in_round = select(runs.c.run_id).where(runs.c.round_id == round_id)
+def spent_by_round(db: Connection, round_ids: list[str]) -> dict[str, float]:
+    """What each round has spent, in three queries however many rounds: its
+    improver's model calls, its evaluations' model calls and the judge's cost on
+    them."""
+    totals = dict.fromkeys(round_ids, 0.0)
+    in_rounds = runs.c.round_id.in_(round_ids)
     parts = [
-        select(func.sum(improver_calls.c.cost)).where(
-            improver_calls.c.round_id == round_id
-        ),
-        select(func.sum(model_calls.c.cost)).where(model_calls.c.run_id.in_(in_round)),
-        select(func.sum(grades.c.cost)).where(grades.c.run_id.in_(in_round)),
+        select(improver_calls.c.round_id, func.sum(improver_calls.c.cost))
+        .where(improver_calls.c.round_id.in_(round_ids))
+        .group_by(improver_calls.c.round_id),
+        select(runs.c.round_id, func.sum(model_calls.c.cost))
+        .join(runs, runs.c.run_id == model_calls.c.run_id)
+        .where(in_rounds)
+        .group_by(runs.c.round_id),
+        select(runs.c.round_id, func.sum(grades.c.cost))
+        .join(runs, runs.c.run_id == grades.c.run_id)
+        .where(in_rounds)
+        .group_by(runs.c.round_id),
     ]
-    return sum(db.scalar(part) or 0.0 for part in parts)
+    for part in parts:
+        for round_id, cost in db.execute(part).all():
+            totals[round_id] += cost or 0.0
+    return totals
+
+
+def spent(db: Connection, round_id: str) -> float:
+    """What a round has spent."""
+    return spent_by_round(db, [round_id])[round_id]
 
 
 def left(db: Connection, found: dict[str, Any]) -> float:

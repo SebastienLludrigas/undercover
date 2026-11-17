@@ -113,5 +113,8 @@ export function Pending<T>({ resource }: Readonly<{ resource: Resource<T> }>) {
   if (resource.state === "missing") {
     return <p className="notice">Not found.</p>;
   }
+  if (resource.state === "refused") {
+    return <p className="notice">{resource.reason}</p>;
+  }
   return <p className="notice">Loading…</p>;
 }

@@ -61,6 +61,11 @@ QUESTIONS: dict[str, Any] = {
 NO_RETRIES = RetryConfig("none", BackoffStrategy(0, 0, 1, 0), False)
 
 
+class NoLetter(Exception):
+    """Jev answered without the likelihood of each level, so the grade has no
+    letter."""
+
+
 @cache
 def client() -> OpenRouter:
     """The OpenRouter client, made once with OPENROUTER_API_KEY."""
@@ -89,11 +94,13 @@ def ask(state: dict[str, Any]) -> components.DecisionsResponse:
 def grade(state: dict[str, Any]) -> dict[str, Any]:
     """Grade the agent's reason against the handler's: Jev's score as the grade,
     the most likely level as its letter, the two checks as probabilities, and the
-    call's cost."""
+    call's cost. An answer with no likelihoods raises `NoLetter`."""
     response = ask(state)
     answers = response.answers
     score = cast(components.DecisionsScoreAnswer, answers["grade"])
-    probabilities = score.probabilities or {}
+    probabilities = score.probabilities
+    if not probabilities:
+        raise NoLetter
     most_likely = max(probabilities, key=probabilities.__getitem__)
     grounds = cast(components.DecisionsNoulAnswer, answers["same_grounds"])
     section = cast(components.DecisionsNoulAnswer, answers["same_section"])

@@ -41,17 +41,20 @@ Follow your recipe.
 START = "Please carry out one round of your recipe."
 
 
-def evaluate(found: dict[str, Any], version: int, eval_set: str) -> None:
+def evaluate(found: dict[str, Any], version: int, eval_set: str) -> str | None:
     """Run one of a round's whole-set evaluations of a version with the
-    dispatcher, in a fresh context, and log its lines. The backend's refusal is
-    raised."""
+    dispatcher, in a fresh context, and log its lines. Return the backend's
+    refusal to open it, if it refuses."""
     configuration = api.get_version(version)
-    model, effort = harness.model_settings(configuration)
+    settings = harness.model_settings(configuration)
     run_id = str(uuid.uuid4())
     n = found["settings"]["round_claim_agents"]
-    evaluation = {"run_id": run_id, "n": n, "eval_set": eval_set, "tiny": False}
-    evaluation |= {"version": version, "model": model, "reasoning_effort": effort}
-    api.open_evaluation(evaluation | {"round_id": found["round_id"]})
+    evaluation = {"n": n, "eval_set": eval_set, "tiny": False}
+    evaluation |= {"round_id": found["round_id"]}
+    try:
+        api.open_evaluation(run_id, version, settings, evaluation)
+    except httpx.HTTPStatusError as refused:
+        return api.refusal(refused)
     work = partial(
         claim.work,
         llm=harness.model(configuration),
@@ -61,6 +64,7 @@ def evaluate(found: dict[str, Any], version: int, eval_set: str) -> None:
     lines = harness.in_own_trace(lambda: dispatcher.dispatch(run_id, n, set(), work))
     for line in lines:
         logger.info(line)
+    return None
 
 
 def context(found: dict[str, Any]) -> ImproverContext:
@@ -87,8 +91,8 @@ def improve(round_id: str, work: InputAgentState | Command[Any]) -> None:
         proposal = {"kind": kind, "content": content, "reason": args["reason"]}
         try:
             improver_api.record_proposal(round_id, proposal)
-        except httpx.HTTPStatusError as refusal:
-            back = {"type": "reject", "message": refusal.response.json()["detail"]}
+        except httpx.HTTPStatusError as refused:
+            back = {"type": "reject", "message": api.refusal(refused)}
             improve(round_id, Command(resume={"decisions": [back]}))
     elif improver_api.get_round(round_id)["status"] == "open":
         improver_api.finish_round(round_id)
@@ -106,10 +110,9 @@ def first_stretch(opened: dict[str, Any]) -> None:
     improver."""
     version = api.get_current_version()["version"]
     for eval_set in opened["first_evaluations"]:
-        try:
-            evaluate(opened, version, eval_set)
-        except httpx.HTTPStatusError as refusal:
-            logger.warning("%s", refusal.response.json()["detail"])
+        refusal = evaluate(opened, version, eval_set)
+        if refusal:
+            logger.warning("%s", refusal)
             break
     improve(opened["round_id"], {"messages": [HumanMessage(START)]})
 

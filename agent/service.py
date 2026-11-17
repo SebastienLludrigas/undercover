@@ -131,11 +131,9 @@ def start_evaluation(
     """Start an evaluation of a set with N claim agents, unless a run is going."""
 
     def open_evaluation(run_id: str, version: dict[str, Any]) -> Any:
-        model, effort = harness.model_settings(version)
-        evaluation = {"run_id": run_id, **body.model_dump()}
-        evaluation |= {"version": version["version"], "model": model}
-        evaluation |= {"reasoning_effort": effort, "round_id": None}
-        return api.open_evaluation(evaluation)
+        settings = harness.model_settings(version)
+        evaluation = body.model_dump() | {"round_id": None}
+        return api.open_evaluation(run_id, version["version"], settings, evaluation)
 
     return start(body.n, open_evaluation, background, "An evaluation")
 
@@ -166,16 +164,17 @@ def refused(refusal: httpx.HTTPStatusError) -> HTTPException:
     )
 
 
-def work_round(stretch: Callable[[], None]) -> None:
-    """Do a stretch of a round's work. When the backend or the model fails it,
-    stop the round and log why. Either way, let the next run start."""
+def work_round(round_id: str, stretch: Callable[[], None]) -> None:
+    """Do a stretch of a round's work, logging why when the backend or the model
+    fails it. However it ends, let the next run start, then stop the round if the
+    stretch left it working rather than waiting or finished."""
     try:
         stretch()
     except (httpx.HTTPError, OpenAIError, ModelError) as error:
         logger.error("Round stopped: %s", error)
-        api.stop_runs()
     finally:
         running.release()
+        improver_api.stop_working_round(round_id)
 
 
 @app.post("/rounds", operation_id="start_round", status_code=202)
@@ -191,7 +190,8 @@ def start_round(body: StartRound, background: BackgroundTasks) -> dict[str, str]
         running.release()
         raise
     running.holder = f"Round {opened['round_no']}"
-    background.add_task(work_round, lambda: improver.first_stretch(opened))
+    stretch = partial(improver.first_stretch, opened)
+    background.add_task(work_round, opened["round_id"], stretch)
     return {"round_id": opened["round_id"]}
 
 
@@ -213,7 +213,8 @@ def decide_proposal(
     except httpx.HTTPError:
         running.release()
         raise
-    background.add_task(work_round, lambda: improver.go_on(round_id, decision))
+    stretch = partial(improver.go_on, round_id, decision)
+    background.add_task(work_round, round_id, stretch)
     return {"round_id": round_id}
 
 

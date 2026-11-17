@@ -69,6 +69,15 @@ def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     return response.raise_for_status().json()
 
 
+def refusal(refused: httpx.HTTPStatusError) -> str:
+    """Why the backend refused a request, in words: its detail, or each invalid
+    field with what's wrong with it."""
+    detail = refused.response.json()["detail"]
+    if isinstance(detail, str):
+        return detail
+    return "; ".join(f"{error['loc'][-1]}: {error['msg']}" for error in detail)
+
+
 def list_claims() -> list[dict[str, Any]]:
     """List the claims queue in id order, with each claim's status and decision."""
     return request("GET", "/claims")
@@ -130,10 +139,16 @@ def open_dispatch(run_id: str, n: int, settings: tuple[str, str]) -> dict[str, A
     return request("POST", "/runs/dispatches", body)
 
 
-def open_evaluation(evaluation: dict[str, Any]) -> dict[str, Any]:
-    """Open a running evaluation with a waiting copy of each of its set's claims:
-    its run id, N, set, tiny or not, version, model and reasoning effort."""
-    return request("POST", "/runs/evaluations", evaluation)
+def open_evaluation(
+    run_id: str, version: int, settings: tuple[str, str], evaluation: dict[str, Any]
+) -> dict[str, Any]:
+    """Open a running evaluation of a version with a waiting copy of each of its
+    set's claims: the model and reasoning effort in settings, and its N, set, tiny
+    or not and round in evaluation."""
+    model, effort = settings
+    body = {"run_id": run_id, "version": version, "model": model}
+    body |= {"reasoning_effort": effort}
+    return request("POST", "/runs/evaluations", body | evaluation)
 
 
 def stop_runs() -> list[str]:

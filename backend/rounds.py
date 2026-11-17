@@ -14,7 +14,7 @@ from backend.db import DB, all_rows, first_row, now
 from backend.models import ImproverCall, OpenRound
 from backend.recipes import newest_recipe, recipe_change
 from backend.settings import current_settings, models_allowed
-from backend.spending import left, spent
+from backend.spending import left, spent_by_round
 from backend.tables import (
     configuration_versions,
     improver_calls,
@@ -176,13 +176,14 @@ def round_views(db: Connection, found: list[dict[str, Any]]) -> list[dict[str, A
     for proposal in all_rows(db, query):
         view = proposal_view(proposal, versions, recipes)
         proposals_of[proposal["round_id"]].append(view)
+    costs = spent_by_round(db, round_ids)
     return [
         {
             **row,
             "recipe": recipes[row["recipe_version"]]["recipe"],
             "progress": progress(db, row),
             "proposals": proposals_of[row["round_id"]],
-            "cost": spent(db, row["round_id"]),
+            "cost": costs[row["round_id"]],
         }
         for row in found
     ]
@@ -272,4 +273,19 @@ def finish_round(round_id: str, db: DB) -> dict[str, Any]:
         require_open(found)
         roll_back_unjudged(db, found, "its round finished before its evaluations")
         move(db, round_id, status="finished", stage="finished", finished_at=now())
+    return round_view(db, round_id)
+
+
+@router.post("/improver/rounds/{round_id}/stop", operation_id="stop_working_round")
+def stop_working_round(round_id: str, db: DB) -> dict[str, Any]:
+    """Stop a round its stretch of work left working, with its run, as by an error."""
+    with db.begin():
+        found = find_round(db, round_id)
+        if found["status"] == "open" and found["stage"] not in WAITING:
+            stop(db, found, "an error")
+            db.execute(
+                update(runs)
+                .where(runs.c.round_id == round_id, runs.c.status == "running")
+                .values(status="stopped")
+            )
     return round_view(db, round_id)
