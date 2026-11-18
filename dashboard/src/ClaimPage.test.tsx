@@ -11,7 +11,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Claim, Step } from "./api";
 import { App } from "./App";
 import { moment } from "./format";
-import { CLAIM, MARCUS, ROUTES, stubApi, posted } from "./fixtures";
+import {
+  CLAIM,
+  later,
+  MARCUS,
+  ROUTES,
+  settle,
+  stubApi,
+  posted,
+} from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
 const STEPS: Step[] = [
@@ -78,6 +86,26 @@ function renderClaim() {
     </MemoryRouter>,
   );
 }
+
+it.each([
+  "/claims/CLM-1002/steps",
+  "/customers/CUS-3002/claims",
+  "/policies/POL-2002",
+])(
+  "shows the claim once %s has come too, so that nothing moves",
+  async (path) => {
+    const api: Record<string, unknown> = routes({});
+    const held = later();
+    stubApi({ ...api, [path]: held.response });
+    renderClaim();
+    await settle();
+    expect(screen.queryByRole("heading", { name: "Documents" })).toBeNull();
+    held.answer(api[path]);
+    expect(
+      await screen.findByRole("heading", { name: "Documents" }),
+    ).toBeDefined();
+  },
+);
 
 it("shows each kind of step", async () => {
   stubApi(routes({ status: "in_progress" }, STEPS));
@@ -237,7 +265,7 @@ it("shows a copy for an evaluation with no sign-off form", async () => {
     await screen.findByText("A copy of CLM-1104 for an evaluation."),
   ).toBeDefined();
   expect(
-    screen.getByText(
+    await screen.findByText(
       "Held for a sign-off, which a copy for an evaluation never gets.",
     ),
   ).toBeDefined();

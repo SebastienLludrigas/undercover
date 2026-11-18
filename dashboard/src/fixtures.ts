@@ -1,4 +1,5 @@
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import type {
   ChangeProposal,
@@ -443,8 +444,8 @@ export const ROUTES: Record<string, unknown> = {
 
 /**
  * Stub fetch so that each API path returns its JSON, and anything else a 404.
- * Writes look up "<method> <path>", such as "POST /dispatches"; a Response value
- * is returned as it is.
+ * Writes look up "<method> <path>", such as "POST /dispatches"; a Response value,
+ * or a promise of one, is returned as it is.
  */
 export function stubApi(routes: Record<string, unknown> = ROUTES) {
   const fetch = vi.fn((url: string, init?: RequestInit) => {
@@ -453,6 +454,7 @@ export function stubApi(routes: Record<string, unknown> = ROUTES) {
     const key = method === "GET" ? path : `${method} ${path}`;
     const value = routes[key];
     if (value instanceof Response) return Promise.resolve(value);
+    if (value instanceof Promise) return value as Promise<Response>;
     return Promise.resolve(
       key in routes
         ? Response.json(value)
@@ -461,6 +463,22 @@ export function stubApi(routes: Record<string, unknown> = ROUTES) {
   });
   vi.stubGlobal("fetch", fetch);
   return fetch;
+}
+
+/** A response held back until the test answers it with its JSON. */
+export function later() {
+  let answer: (value: unknown) => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    answer = (value) => {
+      resolve(Response.json(value));
+    };
+  });
+  return { response, answer };
+}
+
+/** Let the stubbed fetch's answers reach the page. */
+export function settle() {
+  return act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 }
 
 /** The first write the stubbed fetch gets, once it has one: a write waits for

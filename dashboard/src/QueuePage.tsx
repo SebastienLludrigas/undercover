@@ -1,9 +1,9 @@
 import { Link } from "react-router";
-import { paths, type QueueRow, type Status } from "./api";
+import { paths, type QueueRow, type Run, type Status } from "./api";
 import { DecisionBadge, PageHeader, Pending, StatusBadge } from "./components";
 import { date, label, money } from "./format";
 import { RunPanel } from "./RunPanel";
-import { useResource } from "./useResource";
+import { stillLoading, useResource, type Resource } from "./useResource";
 
 const ORDER: Status[] = [
   "waiting",
@@ -52,26 +52,31 @@ function Row({ claim }: Readonly<{ claim: QueueRow }>) {
 
 export function QueuePage() {
   const queue = useResource<QueueRow[]>(paths.claims, true);
+  const run = useResource<Run | null>(paths.latestDispatch, true);
+  const loading = stillLoading(queue, run);
   return (
     <>
       <PageHeader title="Claims queue">
         The claims as they come in, and where each stands. Start a dispatch to
         have the agent work the queue.
       </PageHeader>
-      {queue.state === "loaded" ? (
-        <Queue claims={queue.data} />
+      {queue.state === "loaded" && !loading ? (
+        <Queue claims={queue.data} run={run} />
       ) : (
-        <Pending resource={queue} />
+        <Pending resource={loading ?? queue} />
       )}
     </>
   );
 }
 
-function Queue({ claims }: Readonly<{ claims: QueueRow[] }>) {
+function Queue({
+  claims,
+  run,
+}: Readonly<{ claims: QueueRow[]; run: Resource<Run | null> }>) {
   return (
     <>
       <Counts claims={claims} />
-      <RunPanel />
+      <RunPanel run={run} />
       <div className="panel table-panel">
         <table>
           <thead>

@@ -14,7 +14,7 @@ import { DiffView } from "./DiffView";
 import { cost, grade, moment, percent } from "./format";
 import { RoundPanel } from "./RoundPanel";
 import { ScoreChart } from "./ScoreChart";
-import { useResource } from "./useResource";
+import { stillLoading, useResource, type Resource } from "./useResource";
 
 /** A held-out measure before and after a round, such as 64% → 80%. */
 function beforeAfter(
@@ -243,29 +243,20 @@ function Rounds({
   );
 }
 
-export function ImprovementPage() {
-  const handler = useHandler();
-  const allowed = handler.can_approve_over_limit;
-  const rounds = useResource<Round[]>(paths.rounds, true);
-  const versions = useResource<ConfigurationVersion[]>(
-    paths.configuration,
-    true,
-  );
-  const recipes = useResource<RecipeVersion[]>(paths.recipes, true);
+function Improvement({
+  rounds,
+  versions,
+  recipes,
+  allowed,
+}: Readonly<{
+  rounds: Resource<Round[]>;
+  versions: Resource<ConfigurationVersion[]>;
+  recipes: Resource<RecipeVersion[]>;
+  allowed: boolean;
+}>) {
   const latest = rounds.state === "loaded" ? rounds.data.at(0) : undefined;
   return (
     <>
-      <PageHeader title="Improvement">
-        Rounds of the improver: it reads the evaluations, proposes a better
-        version of the claim agent for a handler to approve, and UnderCover's
-        rule keeps it or rolls it back.
-      </PageHeader>
-      {!allowed && (
-        <p className="notice">
-          {handler.name} can't start or stop a round, or approve or reject a
-          proposal: only a handler who can sign off payouts over the limit can.
-        </p>
-      )}
       {rounds.state === "loaded" ? (
         <Rounds rounds={rounds.data} allowed={allowed} />
       ) : (
@@ -286,6 +277,43 @@ export function ImprovementPage() {
         <RecipeVersions recipes={recipes.data} />
       ) : (
         <Pending resource={recipes} />
+      )}
+    </>
+  );
+}
+
+export function ImprovementPage() {
+  const handler = useHandler();
+  const allowed = handler.can_approve_over_limit;
+  const rounds = useResource<Round[]>(paths.rounds, true);
+  const versions = useResource<ConfigurationVersion[]>(
+    paths.configuration,
+    true,
+  );
+  const recipes = useResource<RecipeVersion[]>(paths.recipes, true);
+  const loading = stillLoading(rounds, versions, recipes);
+  return (
+    <>
+      <PageHeader title="Improvement">
+        Rounds of the improver: it reads the evaluations, proposes a better
+        version of the claim agent for a handler to approve, and UnderCover's
+        rule keeps it or rolls it back.
+      </PageHeader>
+      {!allowed && (
+        <p className="notice">
+          {handler.name} can't start or stop a round, or approve or reject a
+          proposal: only a handler who can sign off payouts over the limit can.
+        </p>
+      )}
+      {loading ? (
+        <Pending resource={loading} />
+      ) : (
+        <Improvement
+          rounds={rounds}
+          versions={versions}
+          recipes={recipes}
+          allowed={allowed}
+        />
       )}
     </>
   );

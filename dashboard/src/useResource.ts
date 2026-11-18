@@ -23,6 +23,14 @@ interface Tracked<T> {
   resource: Resource<T>;
 }
 
+/** The first of a page's resources still on its first load, if any: the page
+ * shows its parts once each has come, so that none moves as the others arrive. */
+export function stillLoading(
+  ...resources: Resource<unknown>[]
+): Resource<unknown> | undefined {
+  return resources.find((resource) => resource.state === "loading");
+}
+
 /** Load a resource from the API and, with refresh on, reload it every two seconds until it is missing. */
 export function useResource<T>(path: string, refresh: boolean): Resource<T> {
   const [tracked, setTracked] = useState<Tracked<T>>({

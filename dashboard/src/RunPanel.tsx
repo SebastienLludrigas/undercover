@@ -7,7 +7,6 @@ import {
 import { Link } from "react-router";
 import {
   failure,
-  paths,
   startDispatch,
   type Run,
   type RunClaim,
@@ -21,7 +20,7 @@ import {
   StatusBadge,
 } from "./components";
 import { cost, duration, listing, moment, money } from "./format";
-import { useResource } from "./useResource";
+import type { Resource } from "./useResource";
 
 /** Write a dispatch's summary in sentences, leaving out what is empty. */
 function sentences(summary: Summary): string[] {
@@ -135,8 +134,7 @@ function RunView({ run }: Readonly<{ run: Run }>) {
 }
 
 /** The latest dispatch: its claims as they are worked, then its summary. */
-export function RunPanel() {
-  const run = useResource<Run | null>(paths.latestDispatch, true);
+export function RunPanel({ run }: Readonly<{ run: Resource<Run | null> }>) {
   return (
     <section className="panel run" aria-label="Latest dispatch">
       <h2>Latest dispatch</h2>

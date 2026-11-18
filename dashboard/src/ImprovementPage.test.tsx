@@ -11,6 +11,7 @@ import type { Round } from "./api";
 import { App } from "./App";
 import {
   CHANGE_PROPOSAL,
+  later,
   MARCUS,
   posted,
   RECIPE_1,
@@ -18,6 +19,7 @@ import {
   ROUND,
   ROUNDS,
   ROUTES,
+  settle,
   stubApi,
   VERSION_1,
   VERSION_2,
@@ -40,6 +42,17 @@ function renderImprovement(
   );
   return fetch;
 }
+
+it("shows the page once its rounds have come too, so that nothing below them moves", async () => {
+  const rounds = later();
+  renderImprovement([], { "/rounds": rounds.response });
+  await settle();
+  expect(screen.queryByRole("table", { name: "Recipe versions" })).toBeNull();
+  rounds.answer([ROUND]);
+  expect(
+    await screen.findByRole("table", { name: "Recipe versions" }),
+  ).toBeDefined();
+});
 
 async function roundPanel() {
   return within(await screen.findByRole("region", { name: "Round 1" }));

@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Run } from "./api";
 import { App } from "./App";
-import { QUEUE, ROUTES, stubApi, posted } from "./fixtures";
+import { later, QUEUE, ROUTES, settle, stubApi, posted } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
 const DISPATCH: Run = {
@@ -112,6 +112,18 @@ it("says when there are no dispatches yet", async () => {
   renderQueue();
   const panel = await runPanel();
   expect(await panel.findByText("No dispatches yet.")).toBeDefined();
+});
+
+it("shows the claims once the latest dispatch has come too, so that the table doesn't move", async () => {
+  const dispatch = later();
+  stubApi({ ...ROUTES, "/dispatches/latest": dispatch.response });
+  renderQueue();
+  await settle();
+  expect(screen.queryByRole("table")).toBeNull();
+  dispatch.answer(DISPATCH);
+  const panel = await runPanel();
+  expect(await panel.findByText("CLM-1004")).toBeDefined();
+  expect(screen.getByRole("table")).toBeDefined();
 });
 
 it("puts the latest dispatch above the claims table", async () => {

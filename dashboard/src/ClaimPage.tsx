@@ -11,7 +11,7 @@ import { DecisionPanel } from "./DecisionPanel";
 import { date, label, money } from "./format";
 import { SectionsRead } from "./SectionsRead";
 import { Steps } from "./Steps";
-import { useResource } from "./useResource";
+import { stillLoading, useResource, type Resource } from "./useResource";
 
 function Story({ claim }: Readonly<{ claim: Claim }>) {
   return (
@@ -74,8 +74,10 @@ function Documents({ claim }: Readonly<{ claim: Claim }>) {
   );
 }
 
-function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
-  const policy = useResource<Policy>(paths.policy(policyId), false);
+function PolicyPanel({
+  policyId,
+  policy,
+}: Readonly<{ policyId: string; policy: Resource<Policy> }>) {
   if (policy.state !== "loaded") return <Pending resource={policy} />;
   const { plan, add_ons, purchased_on, trip, travelers } = policy.data;
   return (
@@ -103,11 +105,9 @@ function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
   );
 }
 
-function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
-  const history = useResource<ClaimHistory>(
-    paths.claimHistory(customerId),
-    false,
-  );
+function HistoryPanel({
+  history,
+}: Readonly<{ history: Resource<ClaimHistory> }>) {
   if (history.state !== "loaded") return <Pending resource={history} />;
   const { name, customer_since, previous_claims } = history.data;
   return (
@@ -134,6 +134,12 @@ function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
 
 function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
   const steps = useResource<Step[]>(paths.steps(claim.claim_id), true);
+  const history = useResource<ClaimHistory>(
+    paths.claimHistory(claim.customer_id),
+    false,
+  );
+  const policy = useResource<Policy>(paths.policy(claim.policy_id), false);
+  const loading = stillLoading(steps, history, policy);
   return (
     <>
       <PageHeader
@@ -149,20 +155,24 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
       {claim.copy_of && (
         <p className="muted">A copy of {claim.copy_of} for an evaluation.</p>
       )}
-      <div className="columns">
-        <div className="stack">
-          <DecisionPanel claim={claim} />
-          <Steps steps={steps} />
-          <Story claim={claim} />
-          <Items claim={claim} />
-          <Documents claim={claim} />
+      {loading ? (
+        <Pending resource={loading} />
+      ) : (
+        <div className="columns">
+          <div className="stack">
+            <DecisionPanel claim={claim} />
+            <Steps steps={steps} />
+            <Story claim={claim} />
+            <Items claim={claim} />
+            <Documents claim={claim} />
+          </div>
+          <div className="stack">
+            <SectionsRead steps={steps} />
+            <HistoryPanel history={history} />
+            <PolicyPanel policyId={claim.policy_id} policy={policy} />
+          </div>
         </div>
-        <div className="stack">
-          <SectionsRead steps={steps} />
-          <HistoryPanel customerId={claim.customer_id} />
-          <PolicyPanel policyId={claim.policy_id} />
-        </div>
-      </div>
+      )}
     </>
   );
 }
