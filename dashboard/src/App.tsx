@@ -2,7 +2,7 @@ import { Link, Navigate, NavLink, Route, Routes, useMatch } from "react-router";
 import { paths, type Handler } from "./api";
 import { HandlerContext, signOut, useSession } from "./auth";
 import { ClaimPage } from "./ClaimPage";
-import { Pending } from "./components";
+import { Loader, Pending } from "./components";
 import { ConfigurationPage } from "./ConfigurationPage";
 import { EvaluationPage } from "./EvaluationPage";
 import { ImprovementPage } from "./ImprovementPage";
@@ -100,6 +100,6 @@ function SignedIn() {
 
 export function App() {
   const session = useSession();
-  if (session === undefined) return null;
+  if (session === undefined) return <Loader />;
   return session ? <SignedIn /> : <SignedOut />;
 }

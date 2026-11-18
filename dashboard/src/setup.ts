@@ -13,6 +13,9 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
   this.dispatchEvent(new Event("close"));
 };
 
+/** jsdom has no Web Animations: an element has no animations to time. */
+Element.prototype.getAnimations = () => [];
+
 /** Every test starts signed in as Dana Whitfield, unless it signs out. */
 beforeEach(() => {
   stubSession();

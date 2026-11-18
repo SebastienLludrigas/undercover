@@ -204,6 +204,97 @@ main.sign-in {
   color: var(--muted);
 }
 
+.loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: loader-appear 250ms ease-out 300ms both;
+}
+
+.loader svg {
+  overflow: visible;
+}
+
+.loader-route,
+.loader-flown {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.loader-route {
+  stroke: var(--muted);
+  stroke-dasharray: 0 3.2;
+  opacity: 0.6;
+}
+
+.loader-flown {
+  stroke: var(--sea-green);
+  stroke-dasharray: 100 200;
+  stroke-dashoffset: 50;
+  animation: loader-flown 2.4s ease-in-out infinite;
+}
+
+.loader-stop {
+  fill: var(--page);
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.loader-plane {
+  fill: var(--sea-green);
+  transform-box: view-box;
+  transform-origin: 80px 100px;
+  animation: loader-flight 2.4s ease-in-out infinite;
+}
+
+@keyframes loader-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The plane flies from one stop to the other, then fades as its route clears. */
+@keyframes loader-flight {
+  0% {
+    transform: rotate(-50deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  65% {
+    transform: rotate(50deg);
+    opacity: 1;
+  }
+  85%,
+  100% {
+    transform: rotate(50deg);
+    opacity: 0;
+  }
+}
+
+@keyframes loader-flown {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  65% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader-flown,
+  .loader-plane {
+    animation: none;
+  }
+}
+
 .panel {
   background: var(--panel);
   border-radius: 16px;

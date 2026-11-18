@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { stubApi } from "./fixtures";
+import { DANA, later, ROUTES, stubApi } from "./fixtures";
 
 afterEach(() => {
   cleanup();
@@ -16,6 +16,29 @@ function renderAt(path: string) {
     </MemoryRouter>,
   );
 }
+
+it("shows a loader while it finds who is signed in", async () => {
+  const handler = later();
+  stubApi({ ...ROUTES, "/handlers/me": handler.response });
+  renderAt("/");
+  expect(await screen.findByRole("status", { name: "Loading" })).toBeDefined();
+  handler.answer(DANA);
+  expect(await screen.findByText("Suitcase lost")).toBeDefined();
+  expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+});
+
+it("shows a loader under the page's title while its parts come", async () => {
+  const dispatch = later();
+  stubApi({ ...ROUTES, "/dispatches/latest": dispatch.response });
+  renderAt("/");
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Claims queue" }),
+  ).toBeDefined();
+  expect(screen.getByRole("status", { name: "Loading" })).toBeDefined();
+  dispatch.answer(null);
+  expect(await screen.findByText("Suitcase lost")).toBeDefined();
+  expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+});
 
 it("shows the queue with counts by status", async () => {
   stubApi();
