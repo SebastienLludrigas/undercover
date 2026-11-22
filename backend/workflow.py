@@ -3,10 +3,9 @@ and sign-off."""
 
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, insert, select, update
 
-from backend import agent_service
 from backend.auth import Approver, agent_key, signed_in
 from backend.claims import find_claim
 from backend.db import DB, all_rows, now, setting
@@ -146,17 +145,21 @@ def record_decision(claim_id: str, body: Decision, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
-def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> None:
+def needs_sign_off(limit: float) -> HTTPException:
+    """The refusal of a payout over the approval limit."""
+    return HTTPException(
+        403, f"A payout over {money(limit)} needs a handler's sign-off"
+    )
+
+
+def require_payable(claim: dict[str, Any], amount: float) -> None:
     """Raise unless the claim is approved, within the limit in force when it was
-    decided or signed off, and the amount is its payout."""
+    decided, and the amount is its payout."""
     claim_id, decision = claim["claim_id"], claim["decision"]
     if decision is None or decision["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} is not approved")
-    limit = decision["approval_limit"]
-    if decision["payout"] > limit and not decision["signed_off_by"]:
-        raise HTTPException(
-            403, f"A payout over {money(limit)} needs a handler's sign-off"
-        )
+    if decision["payout"] > decision["approval_limit"]:
+        raise needs_sign_off(decision["approval_limit"])
     if round(amount, 2) != round(decision["payout"], 2):
         raise HTTPException(
             422,
@@ -164,33 +167,41 @@ def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> Non
         )
 
 
+def record_payment(db: Connection, claim: dict[str, Any]) -> None:
+    """Pay a claim its approved payout, with the decision's sign-off if it has one,
+    and decide the claim."""
+    decision = claim["decision"]
+    db.execute(
+        insert(payments).values(
+            claim_id=claim["claim_id"],
+            amount=decision["payout"],
+            paid_at=now(),
+            signed_off_by=decision["signed_off_by"],
+            signed_off_at=decision["signed_off_at"],
+        )
+    )
+    change_claim(db, claim["claim_id"], status="decided")
+
+
 @router.post("/payment", operation_id="pay_claim", dependencies=[Depends(agent_key)])
 def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
-    """Pay the approved payout on a claim; a payout over the limit needs a sign-off."""
+    """Pay the approved payout on a claim, within the approval limit."""
     with db.begin():
+        limit = setting(db, "payout_approval_limit")
+        if body.amount > limit:
+            raise needs_sign_off(limit)
         claim = find_claim(db, claim_id)
         if claim["payment"] is None:
-            require_payable(db, claim, body.amount)
-            db.execute(
-                insert(payments).values(
-                    claim_id=claim_id,
-                    amount=claim["decision"]["payout"],
-                    paid_at=now(),
-                    signed_off_by=claim["decision"]["signed_off_by"],
-                    signed_off_at=claim["decision"]["signed_off_at"],
-                )
-            )
-            change_claim(db, claim_id, status="decided")
+            require_payable(claim, body.amount)
+            record_payment(db, claim)
         elif round(claim["payment"]["amount"], 2) != round(body.amount, 2):
             raise HTTPException(409, f"Claim {claim_id} is already paid")
     return find_claim(db, claim_id)
 
 
 @router.post("/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(
-    claim_id: str, handler: Approver, db: DB, background: BackgroundTasks
-) -> dict[str, Any]:
-    """Sign off a held payout as the signed-in handler, so the agent picks it up."""
+def sign_off_claim(claim_id: str, handler: Approver, db: DB) -> dict[str, Any]:
+    """Sign off a held payout as the signed-in handler, which pays it."""
     with db.begin():
         claim = find_claim(db, claim_id)
         if claim["copy_of"]:
@@ -204,6 +215,5 @@ def sign_off_claim(
             .where(decisions.c.claim_id == claim_id)
             .values(signed_off_by=handler["name"], signed_off_at=now())
         )
-        change_claim(db, claim_id, status="in_progress")
-    background.add_task(agent_service.resume_claim, claim_id)
+        record_payment(db, find_claim(db, claim_id))
     return find_claim(db, claim_id)

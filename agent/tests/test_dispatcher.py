@@ -86,10 +86,10 @@ def only_waiting(claim_ids):
         )
 
 
-def run_dispatch(client, model, run_id="run-1", n=3, resuming=()):
+def run_dispatch(client, model, run_id="run-1", n=3):
     open_dispatch(client, run_id, n)
     work = partial(claim.work, llm=model)
-    return dispatcher.dispatch(run_id, n, set(resuming), work)
+    return dispatcher.dispatch(run_id, n, work)
 
 
 def refer(claim_id):
@@ -202,17 +202,6 @@ def test_a_dispatch_carries_on_a_claim_left_in_progress(client):
     assert "CLM-1001" in run_claim_ids("run-2")
 
 
-def test_a_claim_being_resumed_is_skipped(client):
-    only_waiting(TWO)
-    body = {"thread_id": "resuming", "run_id": None}
-    client.post("/api/claims/CLM-1001/start", json=body)
-    before = backend_claim(client, "CLM-1001")
-    lines = run_dispatch(client, ClaimStub(), resuming={"CLM-1001"})
-    assert lines == [refer("CLM-1002")]
-    assert backend_claim(client, "CLM-1001") == before
-    assert run_claim_ids("run-1") == ["CLM-1002"]
-
-
 @pytest.mark.parametrize("error", [RATE_LIMIT, TIMEOUT], ids=["rate", "timeout"])
 def test_a_rate_limited_claim_carries_on_as_the_same_attempt(client, error):
     only_waiting(TWO)
@@ -263,7 +252,7 @@ def test_any_other_error_leaves_the_claim_and_the_dispatch_goes_on(client):
             raise RuntimeError("a bug")
         return claim.work(claim_id, run_id, ClaimStub())
 
-    lines = dispatcher.dispatch("run-1", 3, set(), work)
+    lines = dispatcher.dispatch("run-1", 3, work)
     assert sorted(lines) == [
         "CLM-1001  left for the next dispatch: RuntimeError: a bug",
         refer("CLM-1002"),
@@ -326,7 +315,7 @@ def test_a_claim_no_longer_waiting_is_reported_and_the_rest_worked(client):
             claim.work("CLM-1001", None, model)
         return claim.work(claim_id, run_id, model)
 
-    lines = dispatcher.dispatch("run-1", 3, set(), work)
+    lines = dispatcher.dispatch("run-1", 3, work)
     assert sorted(lines) == [
         "CLM-1001  Claim CLM-1001 is decided, not waiting",
         refer("CLM-1002"),

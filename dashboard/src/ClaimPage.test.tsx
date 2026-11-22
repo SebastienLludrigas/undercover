@@ -219,14 +219,33 @@ it("shows a decline without a payment", async () => {
   expect(screen.queryByText(/Paid|Not paid/)).toBeNull();
 });
 
-it("shows a sign-off the agent is still paying", async () => {
-  stubApi(routes({ status: "in_progress", decision: SIGNED_OFF }));
+it("shows the claim paid once a handler signs off", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const paid: Partial<Claim> = {
+    status: "decided",
+    decision: SIGNED_OFF,
+    payment: {
+      amount: 1350,
+      paid_at: SIGNED_OFF.signed_off_at,
+      signed_off_by: "Dana Whitfield",
+      signed_off_at: SIGNED_OFF.signed_off_at,
+    },
+  };
+  const api = {
+    ...routes({ status: "waiting_for_sign_off", decision: APPROVAL }),
+    "POST /claims/CLM-1002/sign-off": { ...CLAIM, ...paid },
+  };
+  stubApi(api);
   renderClaim();
+  fireEvent.click(await screen.findByRole("button", { name: "Sign off" }));
+  Object.assign(api, routes(paid));
+  await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
   expect(
-    await screen.findByText(
-      `Signed off by Dana Whitfield on ${moment(SIGNED_OFF.signed_off_at)}. The agent is paying it.`,
+    screen.getByText(
+      `Paid $1,350.00, signed off by Dana Whitfield on ${moment(SIGNED_OFF.signed_off_at)}`,
     ),
   ).toBeDefined();
+  expect(screen.queryByText(/The agent is paying it/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });
 

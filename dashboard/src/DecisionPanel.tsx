@@ -50,14 +50,6 @@ function PaymentLine({ claim }: Readonly<{ claim: Claim }>) {
     );
   }
   if (payment) return <p className="payment">Paid {money(payment.amount)}</p>;
-  if (decision?.signed_off_by && decision.signed_off_at) {
-    return (
-      <p className="payment">
-        Signed off by {decision.signed_off_by} on{" "}
-        {moment(decision.signed_off_at)}. The agent is paying it.
-      </p>
-    );
-  }
   if (claim.status === "waiting_for_sign_off" && claim.copy_of) {
     return (
       <p className="payment">

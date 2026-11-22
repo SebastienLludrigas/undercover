@@ -1,7 +1,6 @@
 """The UnderCover Agent's service, its entry point beside the command line: it starts
-dispatches, evaluations and rounds of improvement, one at a time, resumes a round
-on a handler's decision, and picks a claim back up after a handler's sign-off. Its
-lines go to uvicorn's log."""
+dispatches, evaluations and rounds of improvement, one at a time, and resumes a
+round on a handler's decision. Its lines go to uvicorn's log."""
 
 import logging
 import threading
@@ -58,10 +57,6 @@ class OneRun:
 
 running = OneRun()
 
-resuming: set[str] = set()
-"""The claims the service is carrying on after a sign-off, which a dispatch
-skips."""
-
 
 class StartDispatch(BaseModel):
     n: int = Field(ge=1, le=25)
@@ -96,7 +91,7 @@ def run(run_id: str, n: int, open_run: OpenRun) -> None:
         open_run(run_id, version)
         llm = harness.model(version)
         work = partial(claim.work, llm=llm, instructions=version["instructions"])
-        for line in dispatcher.dispatch(run_id, n, resuming, work):
+        for line in dispatcher.dispatch(run_id, n, work):
             logger.info(line)
     except httpx.HTTPError as error:
         logger.error("Run %s stopped: %s", run_id, error)
@@ -138,25 +133,6 @@ def start_evaluation(
         return api.open_evaluation(run_id, version["version"], settings, evaluation)
 
     return start(body.n, open_evaluation, background, "An evaluation")
-
-
-def carry_on(claim_id: str) -> None:
-    """Carry the claim on in no run, log its line, and stop counting it as being
-    resumed."""
-    try:
-        logger.info(claim.work(claim_id, None))
-    finally:
-        resuming.discard(claim_id)
-
-
-@app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
-def resume_claim(claim_id: str, background: BackgroundTasks) -> None:
-    """Pick a claim back up after a handler's sign-off."""
-    status = api.get_claim(claim_id)["status"]
-    if status != "in_progress":
-        raise HTTPException(409, f"Claim {claim_id} is {status}, not in_progress")
-    resuming.add(claim_id)
-    background.add_task(carry_on, claim_id)
 
 
 def refused(refusal: httpx.HTTPStatusError) -> HTTPException:

@@ -61,7 +61,7 @@ def evaluate(found: dict[str, Any], version: int, eval_set: str) -> str | None:
         instructions=configuration["instructions"],
         round_id=found["round_id"],
     )
-    lines = harness.in_own_trace(lambda: dispatcher.dispatch(run_id, n, set(), work))
+    lines = harness.in_own_trace(lambda: dispatcher.dispatch(run_id, n, work))
     for line in lines:
         logger.info(line)
     return None

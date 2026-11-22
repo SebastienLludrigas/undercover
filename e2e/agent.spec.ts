@@ -96,7 +96,7 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
   await expect(page.getByText("Paid $900.00")).toBeVisible();
 });
 
-test("a handler signs off a held payout", async ({ page, agent }) => {
+test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
   const api = "/api/claims/CLM-1020";
   await start(agent, "CLM-1020", "e2e-2-thread");
   await agent.post(`${api}/decision`, { data: decision(1350) });
@@ -111,18 +111,13 @@ test("a handler signs off a held payout", async ({ page, agent }) => {
   ).toBeVisible();
   await expect(page.getByText("You sign off as Dana Whitfield.")).toBeVisible();
   await expect(page.getByRole("combobox")).toHaveCount(0);
+  const heard = agentRequests.length;
   await page.getByRole("button", { name: "Sign off" }).click();
-  await expect(page.locator("h1").getByText("In progress")).toBeVisible();
-  await expect(page.getByText("Signed off by Dana Whitfield on")).toBeVisible();
-  await expect
-    .poll(() => agentRequests)
-    .toContainEqual({ request: "POST /claims/CLM-1020/resume", body: null });
-
-  await agent.post(`${api}/payment`, { data: { amount: 1350 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(
     page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield on .+/),
   ).toBeVisible();
+  expect(agentRequests.slice(heard)).toEqual([]);
 });
 
 test("the queue page follows a dispatch", async ({ page, agent }) => {

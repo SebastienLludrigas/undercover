@@ -5,10 +5,15 @@ from agent import service
 from backend import main
 
 
-@pytest.fixture(params=[main.app, service.app], ids=["backend", "agent_service"])
-def schema(request):
-    """The OpenAPI schema of the backend, then of the agent's service."""
-    return TestClient(request.param).get("/openapi.json").json()
+@pytest.fixture(params=["backend", "agent_service", "claim_agent"])
+def schema(request, client):
+    """The OpenAPI schema of the backend, of the agent's service, then the claim
+    agent's own document, which the backend serves to its key or a handler."""
+    if request.param == "agent_service":
+        return TestClient(service.app).get("/openapi.json").json()
+    if request.param == "claim_agent":
+        return client.get("/api/agent/openapi.json").json()
+    return client.get("/openapi.json").json()
 
 
 def operations(schema):
@@ -77,7 +82,6 @@ def test_the_agent_services_operations():
     assert found == [
         "start_dispatch",
         "start_evaluation",
-        "resume_claim",
         "start_round",
         "decide_proposal",
         "stop_round",

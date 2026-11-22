@@ -47,7 +47,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
-from langgraph.types import Command, RetryPolicy, interrupt
+from langgraph.types import Command, RetryPolicy
 from openai import OpenAIError
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
@@ -127,8 +127,7 @@ class TooManyModelCalls(Exception):
 class ClaimState(TypedDict):
     """What the claim graph keeps for one claim on its thread. `screening` is the
     security check's result, empty until it has run. `decision` and `status` are
-    the backend's record of them, the decision empty until there is one, and
-    `signed_off_by` is empty until a handler signs off."""
+    the backend's record of them, the decision empty until there is one."""
 
     messages: Annotated[list[AnyMessage], add_messages]
     claim_id: str
@@ -136,7 +135,6 @@ class ClaimState(TypedDict):
     screening: dict[str, Any]
     decision: dict[str, Any]
     status: str
-    signed_off_by: str
 
 
 @dataclass
@@ -221,13 +219,6 @@ def refusal(error: httpx.HTTPStatusError | ToolInvocationError) -> str:
     return error.response.text
 
 
-def wait_for_sign_off(state: ClaimState) -> dict[str, Any]:
-    """Wait for a handler to sign off a payout over the limit, and keep who did."""
-    payout = state["decision"]["payout"]
-    sign_off = interrupt({"claim_id": state["claim_id"], "payout": payout})
-    return {"signed_off_by": sign_off["signed_off_by"]}
-
-
 def pay(state: ClaimState) -> dict[str, Any]:
     """Pay the approved payout, and keep the claim's status from the backend."""
     claim = api.pay_claim(state["claim_id"], state["decision"]["payout"])
@@ -246,12 +237,13 @@ def after_agent(state: ClaimState) -> str:
 
 
 def after_tools(state: ClaimState) -> str:
-    """Go back to the model until there is a decision; then wait for a sign-off,
-    pay an approval or stop."""
-    if state["status"] == "waiting_for_sign_off":
-        return "wait_for_sign_off"
+    """Go back to the model until there is a decision; then pay an approval the
+    backend can pay at once, or stop: a payout held for a sign-off is paid by the
+    handler's sign-off."""
     if not state["decision"]:
         return "agent"
+    if state["status"] == "waiting_for_sign_off":
+        return END
     return "pay" if state["decision"]["decision"] == "approve" else END
 
 
@@ -300,16 +292,12 @@ def claim_graph() -> Agent:
     builder.add_node("refer", refer)
     builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
     builder.add_node("tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal))
-    builder.add_node("wait_for_sign_off", wait_for_sign_off)
     builder.add_node("pay", pay)
     builder.add_edge(START, "screen")
     builder.add_conditional_edges("screen", after_screen, ["refer", "agent"])
     builder.add_edge("refer", END)
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
-    builder.add_conditional_edges(
-        "tools", after_tools, ["agent", "wait_for_sign_off", "pay", END]
-    )
-    builder.add_edge("wait_for_sign_off", "pay")
+    builder.add_conditional_edges("tools", after_tools, ["agent", "pay", END])
     builder.add_edge("pay", END)
     return builder.compile()
 
@@ -317,11 +305,6 @@ def claim_graph() -> Agent:
 def claim_graph_with_saver() -> Agent:
     """The claim graph with a saver for one claim run."""
     return claim_graph().copy(update={"checkpointer": checkpointer()})
-
-
-def clear_progress(thread_id: str) -> None:
-    """Delete the progress saved on a claim's thread."""
-    checkpointer().delete_thread(thread_id)
 
 
 def tracing() -> list[BaseCallbackHandler]:
@@ -342,12 +325,9 @@ def in_own_trace[T](work: Callable[[], T]) -> T:
 
 def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
     """Yield each new message from a graph's stream of updates. A node writes a
-    dict, or a list of them when a tool returns a Command, and an interrupt writes
-    no messages."""
+    dict, or a list of them when a tool returns a Command."""
     for update in updates:
-        for node, written in update.items():
-            if node == "__interrupt__":
-                continue
+        for written in update.values():
             for write in written if isinstance(written, list) else [written]:
                 yield from (write or {}).get("messages", [])
 
@@ -356,7 +336,7 @@ def run_claim_graph(
     context: ClaimContext,
     claim_id: str,
     thread_id: str,
-    work: ClaimState | Command[Any] | None,
+    work: ClaimState | None,
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on the claim's thread, in the context's run if any,
     traced in the claim's session and tagged with the run and its round, and yield
@@ -386,7 +366,6 @@ def start(claim_id: str) -> ClaimState:
         "screening": {},
         "decision": {},
         "status": "in_progress",
-        "signed_off_by": "",
     }
 
 
@@ -400,21 +379,16 @@ def run_claim_agent(
 def carry_on_claim_agent(
     context: ClaimContext, claim: dict[str, Any]
 ) -> Iterator[AnyMessage]:
-    """Carry the claim graph on where it stopped, on the claim's thread: past the
-    sign-off, with the sign-off the backend recorded on the decision; from the
-    start when nothing was saved and there is no decision; otherwise from the last
+    """Carry the claim graph on where it stopped, on the claim's thread: from the
+    start when nothing was saved and there is no decision, otherwise from the last
     saved step."""
     claim_id, thread_id = claim["claim_id"], claim["thread_id"]
-    decision = claim["decision"]
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     saved = claim_graph_with_saver().get_state(config)
-    work: ClaimState | Command[Any] | None = None
-    if saved.interrupts:
-        sign_off = {k: decision[k] for k in ("signed_off_by", "signed_off_at")}
-        work = Command(resume=sign_off)
-    elif saved.created_at is None and not decision:
-        work = start(claim_id)
-    return run_claim_graph(context, claim_id, thread_id, work)
+    fresh = saved.created_at is None and not claim["decision"]
+    return run_claim_graph(
+        context, claim_id, thread_id, start(claim_id) if fresh else None
+    )
 
 
 def improver_model() -> ChatOpenAI:

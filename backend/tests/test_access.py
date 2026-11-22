@@ -45,7 +45,7 @@ AGENT_KEY = [
     "get_current_recipe",
 ]
 
-EITHER = ["get_claim", "get_policy", "get_claim_history"]
+EITHER = ["get_claim", "get_policy", "get_claim_history", "get_agent_api"]
 
 HANDLER = [
     "list_claims",

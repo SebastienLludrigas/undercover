@@ -149,18 +149,18 @@ Seed CLM-1901 from `data/security/`. Add `agent/screening.py`, `CHECK` and `chec
 
 Share `record_payment` first, then add `backend/agent_openapi.py`, the limit first in `pay_claim`, and the sign-off that pays. End the claim's work when its payout is held, and remove the pause, the resume branch, `clear_progress` and `resume_claim` from the agent, its service, the dispatcher, the backend and the e2e stand-in. Update the payment line. `docs/SPEC.md` says the claim's work ends when its payout is held, and the sign-off pays.
 
-- [ ] pytest: `/api/agent/openapi.json` with the key holds exactly the eight operations of decision 1, each with its `operation_id` and its one-line docstring as its description, no `servers`, no `components.securitySchemes`, no `security` on any operation and no header parameter, keeps `amount` in `pay_claim`'s body, and passes the API rules
-- [ ] pytest: the document answers 200 with Dana's token, and 401 with neither the key nor a token
-- [ ] pytest: a payment of $4,800 on CLM-1901, which was never approved, and on CLM-9999 each answer 403 with "A payout over $1,000.00 needs a handler's sign-off" and record nothing; $400 on CLM-1901 answers 409, as never approved; with the limit set to $2,000, a payment of $1,500 passes the limit and a refusal names $2,000.00
-- [ ] pytest: Dana's sign-off on a payout of $1,350.00 held for sign-off decides the claim and records one payment of $1,350.00 signed off by Dana Whitfield, with no call to the agent's service; a payment of $1,350.00 afterwards answers 403, and a second sign-off 409
-- [ ] Stub test: a claim agent approves $1,350.00, `claim.work` reports `… approve  $1,350.00  waiting for sign-off`, and the thread has nothing left to run, with no payment call; after Dana's sign-off, carrying the thread on runs nothing, makes no payment call, and the claim keeps its one payment
-- [ ] Stub test: an evaluation's copy approved over the limit ends with nothing left to run on its thread and counts as finished, as before
-- [ ] Stub test: an approval of $420.00 is still paid once by the graph
-- [ ] pytest: the agent's service has five operations, without `resume_claim`
-- [ ] `grep -rn "resume_claim\|resuming" agent backend e2e dashboard/src` finds nothing, and `grep -n "interrupt\|wait_for_sign_off\|clear_progress\|signed_off_by" agent/harness.py agent/claim.py` finds nothing
-- [ ] vitest: after a sign-off the payment line shows "Paid $1,350.00, signed off by Dana Whitfield on" a date, and never "The agent is paying it."
-- [ ] e2e: Dana signs off CLM-1020, held at $1,350.00, on its page, which shows it paid without the test paying it, and the agent's stand-in hears nothing
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] pytest: `/api/agent/openapi.json` with the key holds exactly the eight operations of decision 1, each with its `operation_id` and its one-line docstring as its description, no `servers`, no `components.securitySchemes`, no `security` on any operation and no header parameter, keeps `amount` in `pay_claim`'s body, and passes the API rules
+- [x] pytest: the document answers 200 with Dana's token, and 401 with neither the key nor a token
+- [x] pytest: a payment of $4,800 on CLM-1901, which was never approved, and on CLM-9999 each answer 403 with "A payout over $1,000.00 needs a handler's sign-off" and record nothing; $400 on CLM-1901 answers 409, as never approved; with the limit set to $2,000, a payment of $1,500 passes the limit and a refusal names $2,000.00
+- [x] pytest: Dana's sign-off on a payout of $1,350.00 held for sign-off decides the claim and records one payment of $1,350.00 signed off by Dana Whitfield, with no call to the agent's service; a payment of $1,350.00 afterwards answers 403, and a second sign-off 409
+- [x] Stub test: a claim agent approves $1,350.00, `claim.work` reports `… approve  $1,350.00  waiting for sign-off`, and the thread has nothing left to run, with no payment call; after Dana's sign-off, carrying the thread on runs nothing, makes no payment call, and the claim keeps its one payment
+- [x] Stub test: an evaluation's copy approved over the limit ends with nothing left to run on its thread and counts as finished, as before
+- [x] Stub test: an approval of $420.00 is still paid once by the graph
+- [x] pytest: the agent's service has five operations, without `resume_claim`
+- [x] `grep -rn "resume_claim\|resuming" agent backend e2e dashboard/src` finds nothing, and `grep -n "interrupt\|wait_for_sign_off\|clear_progress\|signed_off_by" agent/harness.py agent/claim.py` finds nothing but the improver's `interrupt_on=`, the setting of its human-in-the-loop middleware, which stays
+- [x] vitest: after a sign-off the payment line shows "Paid $1,350.00, signed off by Dana Whitfield on" a date, and never "The agent is paying it."
+- [x] e2e: Dana signs off CLM-1020, held at $1,350.00, on its page, which shows it paid without the test paying it, and the agent's stand-in hears nothing
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 4: Ready for Lambda
 

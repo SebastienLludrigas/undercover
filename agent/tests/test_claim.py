@@ -1,7 +1,6 @@
 import inspect
 import itertools
 import json
-import time
 
 import httpx
 import httpx2
@@ -235,7 +234,6 @@ def test_the_graph_follows_the_design():
         "refer",
         "agent",
         "tools",
-        "wait_for_sign_off",
         "pay",
         "__end__",
     }
@@ -247,10 +245,8 @@ def test_the_graph_follows_the_design():
         ("agent", "tools"),
         ("agent", "__end__"),
         ("tools", "agent"),
-        ("tools", "wait_for_sign_off"),
         ("tools", "pay"),
         ("tools", "__end__"),
-        ("wait_for_sign_off", "pay"),
         ("pay", "__end__"),
     }
 
@@ -364,19 +360,40 @@ def test_work_claim_within_the_limit(client, run_id):
     assert calculation["payout"] == 420.0
 
 
-def test_work_claim_over_the_limit_waits_for_a_sign_off(client, run_id):
-    model = stub(decide("approve", 3750.0))
-    line = claim.work("CLM-1003", run_id, model)
-    assert line == "CLM-1003  approve  $3,750.00  waiting for sign-off"
-    assert len(model.prompts) == 1
-    found = client.get("/api/claims/CLM-1003").json()
-    assert found["status"] == "waiting_for_sign_off"
-    assert found["payment"] is None
-    state = saved(client, "CLM-1003")
-    assert state.next == ("wait_for_sign_off",)
-    assert [i.value for i in state.interrupts] == [
-        {"claim_id": "CLM-1003", "payout": 3750.0}
-    ]
+def watched_payments(monkeypatch):
+    """Record each amount the claim agent pays, as it pays it."""
+    pay_claim, amounts = api.pay_claim, []
+
+    def paying(claim_id, amount):
+        amounts.append(amount)
+        return pay_claim(claim_id, amount)
+
+    monkeypatch.setattr(api, "pay_claim", paying)
+    return amounts
+
+
+def test_a_held_payout_ends_the_claims_work(client, run_id, monkeypatch):
+    payments = watched_payments(monkeypatch)
+    model = stub(decide("approve", 1350.0))
+    line = claim.work("CLM-1010", run_id, model)
+    assert line == "CLM-1010  approve  $1,350.00  waiting for sign-off"
+    assert saved(client, "CLM-1010").next == ()
+    assert payments == []
+    client.post("/api/claims/CLM-1010/sign-off")
+    paid = backend_claim(client, "CLM-1010")
+    agent = claim.context(None, model, "Decide the claim.", None)
+    assert list(harness.carry_on_claim_agent(agent, paid)) == []
+    assert (len(model.prompts), payments) == (1, [])
+    assert backend_claim(client, "CLM-1010")["payment"] == paid["payment"]
+
+
+def test_an_approval_within_the_limit_is_paid_once_by_the_graph(
+    client, run_id, monkeypatch
+):
+    payments = watched_payments(monkeypatch)
+    line = claim.work("CLM-1001", run_id, stub(decide("approve", 420.0)))
+    assert line == "CLM-1001  approve  $420.00"
+    assert payments == [420.0]
 
 
 def test_the_graph_follows_the_backends_limit(client, run_id):
@@ -757,18 +774,11 @@ def test_a_claim_worked_on_its_own_is_one_root_run_with_no_tag(client, recorder)
     assert recorder.tags == [None]
 
 
-def test_the_wait_for_a_sign_off_is_not_work_time(client, run_id, monkeypatch):
-    model = stub(decide("approve", 3750.0))
-    monkeypatch.setattr(harness, "model", lambda _: model)
-    claim.work("CLM-1003", run_id, model)
-    [paused] = records(work_times, "CLM-1003")
-    assert paused["run_id"] == run_id
-    time.sleep(1)
+def test_a_sign_off_adds_no_work_time(client, run_id):
+    claim.work("CLM-1003", run_id, stub(decide("approve", 3750.0)))
     client.post("/api/claims/CLM-1003/sign-off")
     assert backend_claim(client, "CLM-1003")["status"] == "decided"
-    stretches = records(work_times, "CLM-1003")
-    assert [s["run_id"] for s in stretches] == [run_id, None]
-    assert sum(s["seconds"] for s in stretches) < 1
+    assert [s["run_id"] for s in records(work_times, "CLM-1003")] == [run_id]
 
 
 def test_no_tracing_without_langfuse_keys(monkeypatch):

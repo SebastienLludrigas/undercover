@@ -79,8 +79,7 @@ def report(
     the claim, and report back in a line built from the backend's record of the
     claim. A rate limit or a timeout is raised for the caller to wait out. After any
     other error, or with no decision, the claim is failed; a claim with a decision
-    never is. An evaluation's copy held for a sign-off is finished, so its progress
-    is cleared."""
+    never is."""
     error = NO_DECISION
     try:
         with stretch(claim_id, run_id):
@@ -90,8 +89,6 @@ def report(
     except Exception as raised:
         error = f"{type(raised).__name__}: {str(raised).splitlines()[0]}"
     claim = api.get_claim(claim_id)
-    if claim["copy_of"] and claim["status"] == "waiting_for_sign_off":
-        harness.clear_progress(claim["thread_id"])
     return outcome(claim) if claim["decision"] else fail(claim_id, error)
 
 

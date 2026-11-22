@@ -188,8 +188,7 @@ def test_finish_a_dispatch_with_its_summary(client, monkeypatch):
     }
     assert finished["summary"] == summary
 
-    client.post("/api/claims/CLM-1004/sign-off", json={"handler_id": "HND-01"})
-    client.post("/api/claims/CLM-1004/payment", json={"amount": 2240.0})
+    client.post("/api/claims/CLM-1004/sign-off")
     assert get_run(client)["summary"] == summary
     second = client.post("/api/runs/run-1/finish")
     assert second.status_code == 409

@@ -1,5 +1,5 @@
-"""The backend's one way to the agent's service: its address, `resume_claim`, the
-starts of its runs and rounds, and the handlers' word on a round."""
+"""The backend's one way to the agent's service: its address, the starts of its
+runs and rounds, and the handlers' word on a round."""
 
 import logging
 import os
@@ -16,16 +16,6 @@ def client() -> httpx.Client:
     return httpx.Client(
         base_url=os.getenv("UNDERCOVER_AGENT") or "http://127.0.0.1:8002"
     )
-
-
-def resume_claim(claim_id: str) -> None:
-    """Ask the agent's service to pick a claim back up after a sign-off. When it
-    can't, the claim stays in progress for the agent's next run."""
-    try:
-        with client() as http:
-            http.post(f"/claims/{claim_id}/resume").raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("The agent's service didn't pick up %s: %s", claim_id, error)
 
 
 def start_run(path: str, body: dict[str, Any]) -> dict[str, Any]:

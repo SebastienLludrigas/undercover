@@ -40,20 +40,17 @@ class ClaimToWork(TypedDict):
 
 @dataclass
 class DispatchContext:
-    """What the dispatcher's nodes work with: the run, the claims the agent's
-    service is resuming after a sign-off, and `work`, its one way to the claim
-    agent."""
+    """What the dispatcher's nodes work with: the run, and `work`, its one way to
+    the claim agent."""
 
     run_id: str
-    resuming: set[str]
     work: Callable[[str, str], str]
 
 
 def list_claims(state: Dispatch, runtime: Runtime[DispatchContext]) -> dict[str, Any]:
-    """List the run's claims to work, less any being resumed, and record them with
-    the run."""
-    run_id, resuming = runtime.context.run_id, runtime.context.resuming
-    claim_ids = [c for c in api.list_claims_to_work(run_id) if c not in resuming]
+    """List the run's claims to work, and record them with the run."""
+    run_id = runtime.context.run_id
+    claim_ids = api.list_claims_to_work(run_id)
     api.record_run_claims(run_id, claim_ids)
     return {"claims": claim_ids}
 
@@ -117,12 +114,10 @@ def dispatcher() -> CompiledStateGraph[Any, Any, Any, Any]:
     return builder.compile()
 
 
-def dispatch(
-    run_id: str, n: int, resuming: set[str], work: Callable[[str, str], str]
-) -> list[str]:
+def dispatch(run_id: str, n: int, work: Callable[[str, str], str]) -> list[str]:
     """Work a run's claims with up to n claim agents at once, and return each
     claim's line."""
-    context = DispatchContext(run_id, resuming, work)
+    context = DispatchContext(run_id, work)
     start: Dispatch = {"claims": [], "lines": []}
     result = dispatcher().invoke(start, {"max_concurrency": n}, context=context)
     return result["lines"]
