@@ -22,3 +22,12 @@
 - `data/`: the business data the backend starts from. The agent never sees `data/evals/`, which holds the answer key.
 
 Python 3.12 with uv, all in the root `pyproject.toml`. Node 26. The keys are in `.env`: `UNDERCOVER_API_KEY`, the agent's key for the backend, `OPENROUTER_API_KEY`, `DATABASE_URL` for Supabase, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for sign-in, `HANDLER_PASSWORD` for Claude Code's browser checks, and the Langfuse keys.
+
+## Deployment
+
+- `npm run build` builds the dashboard into `dashboard/dist`, which git ignores, with the Supabase address and publishable key from `.env`, or from the environment without one. Only `VITE_` variables reach the build. React and the Supabase client each have a chunk of their own.
+- The backend serves that build beside the API: a GET or HEAD outside `/api/` that no route answers gets the build's file at its path, or its `index.html` (`backend/dashboard.py`, the app's 404 handler). Without the build, those are 404s in JSON, as before.
+- The same app runs behind a web server as `backend.main:app`, and on AWS Lambda through Mangum as `backend.main.handler`, with no startup hook: the database is seeded beforehand with `npm run seed`. On Lambda (`AWS_LAMBDA_FUNCTION_NAME` set), each request opens its own connection to Postgres (`NullPool`) with no prepared statements, for Supabase's transaction pooler.
+- The Lambda package holds what the `server` dependency group installs for Linux x86_64 and Python 3.12 (`uv export --only-group server`, then `uv pip install --target`), then `backend/` and `data/` without their tests, and `dashboard/dist`. The backend imports nothing from `agent/`.
+- On Lambda the backend needs `DATABASE_URL`, on Supabase's transaction pooler (port 6543), `VITE_SUPABASE_URL`, for the handlers' sign-in, and `UNDERCOVER_API_KEY`. Everything else it reads has a default or is read only by the judge, which only a run's finish calls, from the agent's service.
+

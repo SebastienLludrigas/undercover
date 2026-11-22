@@ -166,17 +166,17 @@ Share `record_payment` first, then add `backend/agent_openapi.py`, the limit fir
 
 Add `npm run build` and the chunk split, `backend/dashboard.py`, the Lambda handler, the connection for each request on Lambda, and `check:server` in `npm run check`. Build the package in the scratchpad and report its size. `docs/TECH_STACK.md` gets its Deployment section, and `docs/PROCESS.md` names the build and the new check.
 
-- [ ] `npm run build` writes `dashboard/dist` and prints no warning
-- [ ] The build holds the Supabase address from `.env`, and with `.env` moved away and the two `VITE_` variables set in the shell to stand-in values, it holds theirs; `grep -rlF` with the API key finds nothing in `dashboard/dist`. All checked with counts, printing neither the address nor the key
-- [ ] pytest, with a stand-in build in a temporary folder: `/` and `/claims/CLM-1001` get its `index.html`, a file under `assets/` gets that file, and a path that leaves the folder gets `index.html`, never the file; `GET` and `POST /api/nothing` get a 404 in JSON, a wrong method on a route still gets its 405, and `/api/health` answers `{"status": "ok"}`
-- [ ] pytest: without the folder, `/` gets the same 404 in JSON as today
-- [ ] pytest: `handler`, called with a Function URL event, answers `/api/health` with 200, `GET /api/claims/CLM-1001` with the key with the claim, and `/` and a dashboard page with the stand-in build's `index.html`, on a seeded database, without the startup hook
-- [ ] pytest: with `AWS_LAMBDA_FUNCTION_NAME` set, the engine for a Postgres URL has a `NullPool` and opens a connection for each use with `prepare_threshold=None`, caught through SQLAlchemy's `do_connect` event without reaching a database; without it, the pool of 4
-- [ ] `npm run check:server` passes, and `uv pip list` in `.venv` is the same before and after it
-- [ ] `grep -rnE "^\s*(from agent(\.| )|import agent($|\.|,| ))" backend` finds nothing: the backend imports nothing from the agent
-- [ ] The package, built in the scratchpad with lab 2's steps for Linux and Python 3.12, is under 50 MB zipped, and the report gives its size zipped and unzipped
-- [ ] `npm run dev` starts the backend, the agent's service and the dashboard as before
-- [ ] `npm run check` passes, with the server check, with `.env` moved out of the way
+- [x] `npm run build` writes `dashboard/dist` and prints no warning
+- [x] The build holds the Supabase address from `.env`, and with `.env` moved away and the two `VITE_` variables set in the shell to stand-in values, it holds theirs; `grep -rlF` with the API key finds nothing in `dashboard/dist`. All checked with counts, printing neither the address nor the key
+- [x] pytest, with a stand-in build in a temporary folder: `/` and `/claims/CLM-1001` get its `index.html`, a file under `assets/` gets that file, and a path that leaves the folder gets `index.html`, never the file; `GET` and `POST /api/nothing` get a 404 in JSON, a wrong method on a route still gets its 405, and `/api/health` answers `{"status": "ok"}`
+- [x] pytest: without the folder, `/` gets the same 404 in JSON as today
+- [x] pytest: `handler`, called with a Function URL event, answers `/api/health` with 200, `GET /api/claims/CLM-1001` with the key with the claim, and `/` and a dashboard page with the stand-in build's `index.html`, on a seeded database, without the startup hook
+- [x] pytest: with `AWS_LAMBDA_FUNCTION_NAME` set, the engine for a Postgres URL has a `NullPool` and opens a connection for each use with `prepare_threshold=None`, caught through SQLAlchemy's `do_connect` event without reaching a database; without it, the pool of 4
+- [x] `npm run check:server` passes, and `uv pip list` in `.venv` is the same before and after it
+- [x] `grep -rnE "^\s*(from agent(\.| )|import agent($|\.|,| ))" backend` finds nothing: the backend imports nothing from the agent (outside `backend/tests/`, where `test_openapi.py` checks the agent service's schema with the same rules, and which the package leaves out)
+- [x] The package, built in the scratchpad with lab 2's steps for Linux and Python 3.12, is under 50 MB zipped, and the report gives its size zipped and unzipped: 20.2 MB zipped, 72.4 MB unzipped
+- [x] `npm run dev` starts the backend, the agent's service and the dashboard as before
+- [x] `npm run check` passes, with the server check, with `.env` moved out of the way
 
 ## Phase 5: The live checks, the documents and the review
 

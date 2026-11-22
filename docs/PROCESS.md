@@ -1,10 +1,11 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, the first two with `.env`. `npm run seed` reseeds the database they use: Supabase when `DATABASE_URL` is set in `.env`, and `undercover.db` otherwise.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, the first two with `.env`. `npm run build` builds the dashboard into `dashboard/dist`, which the backend serves beside the API. `npm run seed` reseeds the database they use: Supabase when `DATABASE_URL` is set in `.env`, and `undercover.db` otherwise.
 
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
+- The server group (`check:server`): the backend imports with only the `server` dependency group, the one the Lambda package installs, in a temporary environment
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's service, Supabase Auth and the judge
 

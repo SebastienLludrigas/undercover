@@ -32,13 +32,18 @@ def db_path() -> Path:
 @cache
 def engine_for(url: str) -> Engine:
     """Create the one engine for a database URL. SQLite opens a connection per
-    use; Postgres keeps a pool of CONNECTIONS, in the undercover schema, waiting up
-    to 120 seconds for one."""
+    use. Postgres works in the undercover schema: on AWS Lambda, with a connection
+    for each use and no prepared statements, for Supabase's transaction pooler;
+    elsewhere, with a pool of CONNECTIONS, waiting up to 120 seconds for one."""
     if url.startswith("sqlite"):
         return create_engine(url, poolclass=NullPool)
+    schema = {"options": f"-c search_path={SCHEMA}"}
+    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        pooler = schema | {"prepare_threshold": None}
+        return create_engine(url, poolclass=NullPool, connect_args=pooler)
     return create_engine(
         url,
-        connect_args={"options": f"-c search_path={SCHEMA}"},
+        connect_args=schema,
         pool_size=CONNECTIONS,
         max_overflow=0,
         pool_timeout=120,

@@ -1,11 +1,27 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-/** `npm run dev` reads the Supabase settings from the repo root's .env; the tests
- * set their own. */
-export default defineConfig(({ mode }) => ({
+/** `npm run dev` and `npm run build` read the Supabase settings from the repo
+ * root's .env, or from the environment without one; the tests set their own. A
+ * build puts React and the Supabase client in chunks of their own. */
+export default defineConfig(({ command, mode }) => ({
   plugins: [react()],
-  envDir: mode === "development" ? ".." : undefined,
+  envDir: command === "build" || mode === "development" ? ".." : undefined,
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "react",
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            { name: "supabase", test: /node_modules[\\/]@supabase[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: { "/api": process.env.UNDERCOVER_API ?? "http://127.0.0.1:8000" },
   },

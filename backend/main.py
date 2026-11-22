@@ -1,15 +1,18 @@
-"""The UnderCover backend."""
+"""The UnderCover backend: the API, with the dashboard's build beside it, as an app
+for a web server and as `handler` for AWS Lambda."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from mangum import Mangum
 from sqlalchemy import inspect
 
 from backend import (
     agent_openapi,
     claims,
     configuration,
+    dashboard,
     documents,
     evaluations,
     payouts,
@@ -36,7 +39,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="UnderCover", lifespan=lifespan)
+app = FastAPI(
+    title="UnderCover",
+    lifespan=lifespan,
+    exception_handlers={404: dashboard.not_found},
+)
 app.include_router(agent_openapi.router)
 app.include_router(claims.router)
 app.include_router(configuration.router)
@@ -59,3 +66,7 @@ app.include_router(workflow.router)
 def health() -> dict[str, str]:
     """Check that the backend is running."""
     return {"status": "ok"}
+
+
+handler = Mangum(app, lifespan="off")
+"""The app on AWS Lambda, which never seeds: the database is seeded beforehand."""
