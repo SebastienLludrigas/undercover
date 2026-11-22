@@ -1,13 +1,14 @@
-"""Who is signed in: a handler's Supabase access token, checked against the
-project's public keys, and the handler it belongs to."""
+"""Who is calling: the agent with its API key, or a signed-in handler, whose
+Supabase access token is checked against the project's public keys."""
 
 import os
+import secrets
 from functools import cache
 from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
 from backend.db import DB, first_row
@@ -16,6 +17,25 @@ from backend.tables import handlers
 bearer = HTTPBearer(auto_error=False)
 
 Bearer = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+
+api_key = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+ApiKey = Annotated[str | None, Depends(api_key)]
+
+
+def has_agent_key(key: str | None) -> bool:
+    """Whether a request's key is the agent's, UNDERCOVER_API_KEY, read on each
+    request and compared in constant time. Without the setting, no key is."""
+    expected = os.getenv("UNDERCOVER_API_KEY") or ""
+    if not expected or key is None:
+        return False
+    return secrets.compare_digest(key.encode(), expected.encode())
+
+
+def agent_key(key: ApiKey) -> None:
+    """Raise a 401 unless the request carries the agent's API key."""
+    if not has_agent_key(key):
+        raise HTTPException(401, "This needs the agent's API key")
 
 
 @cache
@@ -51,6 +71,16 @@ def signed_in(db: DB, credentials: Bearer) -> dict[str, Any]:
 
 
 SignedIn = Annotated[dict[str, Any], Depends(signed_in)]
+
+
+def agent_or_handler(db: DB, key: ApiKey, credentials: Bearer) -> None:
+    """Let the agent in with its key, and otherwise a signed-in handler, or raise
+    a 401 with neither."""
+    if has_agent_key(key):
+        return
+    if credentials is None:
+        raise HTTPException(401, "Sign in, or send the agent's API key")
+    signed_in(db, credentials)
 
 
 def approver(handler: SignedIn) -> dict[str, Any]:

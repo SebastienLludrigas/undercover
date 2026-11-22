@@ -6,6 +6,7 @@ from backend import seed
 from backend.db import engine, setting
 from backend.main import app
 from backend.tables import claims, handler_decisions, held_out_claims
+from backend.tests.conftest import DANA, signed_in_as
 
 
 @pytest.fixture
@@ -79,6 +80,6 @@ def test_main_prints_counts(sqlite, capsys):
 def test_startup_seeds_a_missing_database(tmp_path, monkeypatch):
     path = tmp_path / "undercover.db"
     monkeypatch.setenv("UNDERCOVER_DB", str(path))
-    with TestClient(app) as client:
+    with TestClient(app, headers=signed_in_as(DANA)) as client:
         assert len(client.get("/api/claims").json()) == 25
     assert path.exists()

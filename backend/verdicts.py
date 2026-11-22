@@ -3,9 +3,10 @@ set: kept, so it becomes the current version, or rolled back."""
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, update
 
+from backend.auth import agent_key
 from backend.db import DB
 from backend.evaluations import version_scores
 from backend.rounds import find_round, move, needs, require_open, round_view
@@ -13,7 +14,7 @@ from backend.scores import keep_or_roll_back
 from backend.tables import configuration_versions
 from backend.versions import current_version
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(agent_key)])
 
 
 def judge(

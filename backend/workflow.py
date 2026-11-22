@@ -3,11 +3,11 @@ and sign-off."""
 
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import Connection, insert, select, update
 
 from backend import agent_service
-from backend.auth import Approver
+from backend.auth import Approver, agent_key, signed_in
 from backend.claims import find_claim
 from backend.db import DB, all_rows, now, setting
 from backend.models import Decision, Failure, Payment, StartClaim, Step
@@ -48,7 +48,7 @@ def add_step(db: Connection, claim_id: str, kind: str, content: str) -> dict[str
     return dict(db.execute(query).mappings().one())
 
 
-@router.post("/start", operation_id="start_claim")
+@router.post("/start", operation_id="start_claim", dependencies=[Depends(agent_key)])
 def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
     """Start the agent's work on a waiting claim, unless its run's round can't spend."""
     with db.begin():
@@ -67,7 +67,7 @@ def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
-@router.post("/failure", operation_id="fail_claim")
+@router.post("/failure", operation_id="fail_claim", dependencies=[Depends(agent_key)])
 def fail_claim(claim_id: str, body: Failure, db: DB) -> dict[str, Any]:
     """Send a failed claim back to the queue, or to a handler when it fails twice."""
     with db.begin():
@@ -82,7 +82,7 @@ def fail_claim(claim_id: str, body: Failure, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
-@router.post("/steps", operation_id="record_step")
+@router.post("/steps", operation_id="record_step", dependencies=[Depends(agent_key)])
 def record_step(claim_id: str, body: Step, db: DB) -> dict[str, Any]:
     """Record one step of the agent's work on a claim."""
     with db.begin():
@@ -90,7 +90,7 @@ def record_step(claim_id: str, body: Step, db: DB) -> dict[str, Any]:
         return add_step(db, claim_id, body.kind, body.content)
 
 
-@router.get("/steps", operation_id="list_steps")
+@router.get("/steps", operation_id="list_steps", dependencies=[Depends(signed_in)])
 def list_steps(claim_id: str, db: DB) -> list[dict[str, Any]]:
     """List the steps of the agent's work on a claim, in order."""
     find_claim(db, claim_id)
@@ -132,7 +132,9 @@ def require_same_decision(claim: dict[str, Any], body: Decision) -> None:
         )
 
 
-@router.post("/decision", operation_id="record_decision")
+@router.post(
+    "/decision", operation_id="record_decision", dependencies=[Depends(agent_key)]
+)
 def record_decision(claim_id: str, body: Decision, db: DB) -> dict[str, Any]:
     """Record the decision on a claim in progress; a repeat of it counts as done."""
     with db.begin():
@@ -162,7 +164,7 @@ def require_payable(db: Connection, claim: dict[str, Any], amount: float) -> Non
         )
 
 
-@router.post("/payment", operation_id="pay_claim")
+@router.post("/payment", operation_id="pay_claim", dependencies=[Depends(agent_key)])
 def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
     """Pay the approved payout on a claim; a payout over the limit needs a sign-off."""
     with db.begin():

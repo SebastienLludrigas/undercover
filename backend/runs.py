@@ -19,7 +19,7 @@ from sqlalchemy import (
 )
 
 from backend import agent_service
-from backend.auth import signed_in
+from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, first_row, now
 from backend.grades import grade_evaluation
 from backend.models import OpenDispatch, RunClaims, StartDispatch
@@ -179,7 +179,9 @@ def start_dispatch(body: StartDispatch) -> dict[str, Any]:
     return agent_service.start_dispatch(body.n)
 
 
-@router.post("/runs/dispatches", operation_id="open_dispatch")
+@router.post(
+    "/runs/dispatches", operation_id="open_dispatch", dependencies=[Depends(agent_key)]
+)
 def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
     """Open a running dispatch of the current version, with its N and model."""
     with db.begin():
@@ -195,7 +197,11 @@ def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
     return full_run(db, body.run_id)
 
 
-@router.get("/dispatches/latest", operation_id="get_latest_dispatch")
+@router.get(
+    "/dispatches/latest",
+    operation_id="get_latest_dispatch",
+    dependencies=[Depends(signed_in)],
+)
 def get_latest_dispatch(db: DB) -> dict[str, Any] | None:
     """Get the latest dispatch with its claims, or null when there is none."""
     query = (
@@ -208,13 +214,17 @@ def get_latest_dispatch(db: DB) -> dict[str, Any] | None:
     return full_run(db, run_id) if run_id else None
 
 
-@router.get("/runs/{run_id}", operation_id="get_run")
+@router.get("/runs/{run_id}", operation_id="get_run", dependencies=[Depends(agent_key)])
 def get_run(run_id: str, db: DB) -> dict[str, Any]:
     """Get a run with its claims, model cost, time and, once finished, summary."""
     return full_run(db, run_id)
 
 
-@router.get("/runs/{run_id}/claims-to-work", operation_id="list_claims_to_work")
+@router.get(
+    "/runs/{run_id}/claims-to-work",
+    operation_id="list_claims_to_work",
+    dependencies=[Depends(agent_key)],
+)
 def list_claims_to_work(run_id: str, db: DB) -> list[str]:
     """List the ids of the claims a run should work, oldest submitted first."""
     if find_run(db, run_id)["kind"] == "dispatch":
@@ -230,7 +240,11 @@ def list_claims_to_work(run_id: str, db: DB) -> list[str]:
     return list(db.scalars(query.order_by(claims.c.submitted_on, claims.c.claim_id)))
 
 
-@router.put("/runs/{run_id}/claims", operation_id="record_run_claims")
+@router.put(
+    "/runs/{run_id}/claims",
+    operation_id="record_run_claims",
+    dependencies=[Depends(agent_key)],
+)
 def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
     """Record the claims a running run works, in the order it works them."""
     with db.begin():
@@ -246,7 +260,7 @@ def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
     return full_run(db, run_id)
 
 
-@router.post("/runs/stop", operation_id="stop_runs")
+@router.post("/runs/stop", operation_id="stop_runs", dependencies=[Depends(agent_key)])
 def stop_runs(db: DB) -> list[str]:
     """Mark every running run and working round stopped, and list the runs' ids."""
     with db.begin():
@@ -274,7 +288,11 @@ def cut_short(db: Connection, run: dict[str, Any]) -> bool:
     return first_row(db, unstarted) is not None and not can_spend(db, found)
 
 
-@router.post("/runs/{run_id}/finish", operation_id="finish_run")
+@router.post(
+    "/runs/{run_id}/finish",
+    operation_id="finish_run",
+    dependencies=[Depends(agent_key)],
+)
 def finish_run(run_id: str, db: DB) -> dict[str, Any]:
     """Finish a running run, grading an evaluation or summing up a dispatch."""
     with db.begin():

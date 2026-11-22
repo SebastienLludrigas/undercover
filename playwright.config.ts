@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { AGENT_KEY } from "./e2e/fixtures";
 
 const AUTH = "http://127.0.0.1:8004";
 const JUDGE = "http://127.0.0.1:8005";
@@ -37,6 +38,7 @@ export default defineConfig({
         VITE_SUPABASE_URL: AUTH,
         OPENROUTER_URL: JUDGE,
         OPENROUTER_API_KEY: "stand-in",
+        UNDERCOVER_API_KEY: AGENT_KEY,
       },
       reuseExistingServer: false,
     },

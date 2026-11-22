@@ -204,6 +204,15 @@ def test_the_services_startup_stops_a_running_dispatch(client):
     assert api.get_run("run-1") == finished
 
 
+def test_the_service_refuses_to_start_without_the_key(client, monkeypatch):
+    open_dispatch(client, "run-1")
+    monkeypatch.delenv("UNDERCOVER_API_KEY")
+    message = "UNDERCOVER_API_KEY is missing. Add it to .env"
+    with pytest.raises(RuntimeError, match=message), TestClient(service.app):
+        pass
+    assert client.get("/api/dispatches/latest").json()["status"] == "running"
+
+
 def test_a_dispatch_whose_dispatcher_fails_is_stopped(
     client, referring, monkeypatch, caplog
 ):

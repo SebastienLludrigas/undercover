@@ -24,7 +24,9 @@ logger = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """On startup, mark the runs a stop left running as stopped."""
+    """Refuse to start without the agent's API key. On startup, mark the runs a
+    stop left running as stopped."""
+    api.api_key()
     stopped = api.stop_runs()
     if stopped:
         logger.warning("Marked stopped: %s", ", ".join(stopped))

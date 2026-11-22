@@ -4,11 +4,11 @@ the approval makes the new version."""
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, func, insert, select, update
 
 from backend import agent_service
-from backend.auth import Approver
+from backend.auth import Approver, agent_key
 from backend.db import DB, first_row, now
 from backend.models import Proposal, ProposalDecision, RecordedDecision
 from backend.recipes import newest_recipe
@@ -84,7 +84,11 @@ def decide_proposal(
     )
 
 
-@router.post("/improver/rounds/{round_id}/proposals", operation_id="record_proposal")
+@router.post(
+    "/improver/rounds/{round_id}/proposals",
+    operation_id="record_proposal",
+    dependencies=[Depends(agent_key)],
+)
 def record_proposal(round_id: str, body: Proposal, db: DB) -> dict[str, Any]:
     """Record a proposal the improver waits on, until a handler decides on it."""
     with db.begin():
@@ -114,6 +118,7 @@ def record_proposal(round_id: str, body: Proposal, db: DB) -> dict[str, Any]:
 @router.post(
     "/improver/rounds/{round_id}/proposals/{proposal_id}/decision",
     operation_id="record_proposal_decision",
+    dependencies=[Depends(agent_key)],
 )
 def record_proposal_decision(
     round_id: str, proposal_id: int, body: RecordedDecision, db: DB

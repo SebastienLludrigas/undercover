@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, Select, insert, select
 
 from backend import agent_service
-from backend.auth import signed_in
+from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, now
 from backend.models import OpenEvaluation, StartEvaluation
 from backend.rounds import COUNTED, NEEDED, find_round, move, require_open
@@ -94,7 +94,11 @@ def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
         move(db, found["round_id"], stage="evaluating")
 
 
-@router.post("/runs/evaluations", operation_id="open_evaluation")
+@router.post(
+    "/runs/evaluations",
+    operation_id="open_evaluation",
+    dependencies=[Depends(agent_key)],
+)
 def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
     """Open a running evaluation of a version, in a round or none, with its copies."""
     with db.begin():
@@ -212,14 +216,20 @@ def version_scores(
     return scores
 
 
-@router.get("/evaluations", operation_id="list_evaluations")
+@router.get(
+    "/evaluations", operation_id="list_evaluations", dependencies=[Depends(signed_in)]
+)
 def list_evaluations(db: DB) -> list[dict[str, Any]]:
     """List the evaluations, newest first, each with its scores."""
     found = scored_evaluations(db, all_rows(db, EVALUATIONS))
     return [{k: v for k, v in run.items() if k != "claims"} for run in found]
 
 
-@router.get("/evaluations/{run_id}", operation_id="get_evaluation")
+@router.get(
+    "/evaluations/{run_id}",
+    operation_id="get_evaluation",
+    dependencies=[Depends(signed_in)],
+)
 def get_evaluation(run_id: str, db: DB) -> dict[str, Any]:
     """Get an evaluation's scores, and each copy beside the handler's decision."""
     found = all_rows(db, EVALUATIONS.where(runs.c.run_id == run_id))

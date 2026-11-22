@@ -53,6 +53,13 @@ def test_every_parameter_is_required(schema):
             assert parameter["required"], parameter["name"]
 
 
+def test_no_operation_takes_a_header(schema):
+    """The key and the sign-in are security schemes, never an operation's input."""
+    for operation in operations(schema):
+        for parameter in operation.get("parameters", []):
+            assert parameter["in"] != "header", parameter["name"]
+
+
 def test_every_request_body_property_is_required(schema):
     for operation in operations(schema):
         if "requestBody" in operation:

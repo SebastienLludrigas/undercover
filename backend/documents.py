@@ -4,11 +4,12 @@ manual, section by section."""
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from backend.auth import agent_key
 from backend.db import DB, setting
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(agent_key)])
 
 Document = Literal["policy_wording", "claims_manual"]
 

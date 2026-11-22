@@ -9,7 +9,9 @@ from backend.db import engine
 from backend.main import app
 from backend.seed import seed
 from backend.tests.conftest import (  # noqa: F401
+    AGENT,
     DANA,
+    agent_api_key,
     judge_calls,
     signed_in_as,
     test_keys,
@@ -93,8 +95,9 @@ class AppTransport(httpx.BaseTransport):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """Point the agent at the backend on a freshly seeded temporary database, and
-    the backend at the agent's service, both in process. The test's own client is
-    signed in as Dana Whitfield."""
+    the backend at the agent's service, both in process. The agent's requests carry
+    its key alone; the test's own client is signed in as Dana Whitfield and sends
+    the key too."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
     monkeypatch.setattr(
@@ -109,4 +112,4 @@ def client(tmp_path, monkeypatch):
             base_url="http://agent", transport=AppTransport(service.app)
         ),
     )
-    return TestClient(app, headers=signed_in_as(DANA))
+    return TestClient(app, headers=signed_in_as(DANA) | AGENT)

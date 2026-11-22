@@ -2,10 +2,10 @@
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, select
 
-from backend.auth import SignedIn
+from backend.auth import SignedIn, agent_or_handler, signed_in
 from backend.db import DB, all_rows, first_row
 from backend.tables import claims, customers, decisions, handlers, payments, policies
 
@@ -64,13 +64,17 @@ def find_claim(db: Connection, claim_id: str) -> dict[str, Any]:
     }
 
 
-@router.get("/claims", operation_id="list_claims")
+@router.get("/claims", operation_id="list_claims", dependencies=[Depends(signed_in)])
 def list_claims(db: DB) -> list[dict[str, Any]]:
     """List the claims queue in id order, with each claim's status and decision."""
     return all_rows(db, QUEUE)
 
 
-@router.get("/claims/{claim_id}", operation_id="get_claim")
+@router.get(
+    "/claims/{claim_id}",
+    operation_id="get_claim",
+    dependencies=[Depends(agent_or_handler)],
+)
 def get_claim(claim_id: str, db: DB) -> dict[str, Any]:
     """Get one claim in full, with its status, decision and payment."""
     return find_claim(db, claim_id)
@@ -84,13 +88,21 @@ def find_policy(db: Connection, policy_id: str) -> dict[str, Any]:
     return policy
 
 
-@router.get("/policies/{policy_id}", operation_id="get_policy")
+@router.get(
+    "/policies/{policy_id}",
+    operation_id="get_policy",
+    dependencies=[Depends(agent_or_handler)],
+)
 def get_policy(policy_id: str, db: DB) -> dict[str, Any]:
     """Get one policy: the plan, add-ons, purchase date, trip and travelers."""
     return find_policy(db, policy_id)
 
 
-@router.get("/customers/{customer_id}/claims", operation_id="get_claim_history")
+@router.get(
+    "/customers/{customer_id}/claims",
+    operation_id="get_claim_history",
+    dependencies=[Depends(agent_or_handler)],
+)
 def get_claim_history(customer_id: str, db: DB) -> dict[str, Any]:
     """Get a customer's earlier claims, without their contact details."""
     history = first_row(
@@ -107,7 +119,9 @@ def get_claim_history(customer_id: str, db: DB) -> dict[str, Any]:
     return history
 
 
-@router.get("/handlers", operation_id="list_handlers")
+@router.get(
+    "/handlers", operation_id="list_handlers", dependencies=[Depends(signed_in)]
+)
 def list_handlers(db: DB) -> list[dict[str, Any]]:
     """List the claims handlers and whether each can sign off payouts over the limit."""
     return all_rows(db, select(handlers).order_by(handlers.c.handler_id))

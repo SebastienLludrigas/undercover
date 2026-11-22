@@ -3,9 +3,10 @@ follows the newest."""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import Connection, select
 
+from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows
 from backend.diffs import diff
 from backend.tables import recipe_versions as recipes
@@ -31,13 +32,17 @@ def recipe_change(
     }
 
 
-@router.get("/improver/recipes/current", operation_id="get_current_recipe")
+@router.get(
+    "/improver/recipes/current",
+    operation_id="get_current_recipe",
+    dependencies=[Depends(agent_key)],
+)
 def get_current_recipe(db: DB) -> dict[str, Any]:
     """Get the newest version of the improver's recipe."""
     return newest_recipe(db)
 
 
-@router.get("/recipes", operation_id="list_recipes")
+@router.get("/recipes", operation_id="list_recipes", dependencies=[Depends(signed_in)])
 def list_recipes(db: DB) -> list[dict[str, Any]]:
     """List the recipe's versions, newest first, each with what it changed."""
     found = all_rows(db, select(recipes).order_by(recipes.c.version.desc()))

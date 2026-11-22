@@ -3,16 +3,17 @@ the time of each stretch of work, with the run it happened in, if any."""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import Connection, Table, insert
 
+from backend.auth import agent_key
 from backend.claims import find_claim
 from backend.db import DB, now
 from backend.models import ModelCall, WorkTime
 from backend.runs import find_run
 from backend.tables import model_calls, work_times
 
-router = APIRouter(prefix="/api/claims/{claim_id}")
+router = APIRouter(prefix="/api/claims/{claim_id}", dependencies=[Depends(agent_key)])
 
 
 def add(db: Connection, table: Table, claim_id: str, values: dict[str, Any]) -> Any:

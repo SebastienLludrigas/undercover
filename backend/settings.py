@@ -5,10 +5,10 @@ are set in data/models.json."""
 import os
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import Connection, insert, select, update
 
-from backend.auth import Approver
+from backend.auth import Approver, signed_in
 from backend.db import DB, all_rows, now, setting
 from backend.models import PlatformSettings
 from backend.tables import setting_changes, settings
@@ -35,7 +35,7 @@ def models_allowed(db: Connection) -> dict[str, Any]:
     return setting(db, "models_allowed")
 
 
-@router.get("/settings", operation_id="get_settings")
+@router.get("/settings", operation_id="get_settings", dependencies=[Depends(signed_in)])
 def get_settings(db: DB) -> dict[str, Any]:
     """Get the settings, their changes newest first and the models allowed."""
     changes = select(setting_changes).order_by(setting_changes.c.change_id.desc())

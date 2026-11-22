@@ -3,14 +3,15 @@ reasoning effort. The current version is the newest one kept."""
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, select
 
+from backend.auth import agent_key
 from backend.db import DB, first_row
 from backend.diffs import diff
 from backend.tables import configuration_versions as versions
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(agent_key)])
 
 CONFIGURATION = [
     versions.c.version,

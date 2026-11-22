@@ -4,9 +4,10 @@ the handlers' decisions. From the held-out set, the scores alone."""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import Connection, Select, select
 
+from backend.auth import agent_key
 from backend.db import DB, all_rows, first_row
 from backend.evaluations import EVALUATIONS, version_scores
 from backend.rounds import COUNTED, find_round
@@ -24,7 +25,7 @@ from backend.tables import (
 )
 from backend.versions import current_version
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(agent_key)])
 
 WEAKEST = 5
 """How many right claims with the lowest grades the improver reads."""

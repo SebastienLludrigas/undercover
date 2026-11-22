@@ -54,6 +54,7 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 ## Rules
 
 - A payout over the approval limit, $1,000 to start with and a setting, needs a handler's sign-off. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay. A new limit applies to the decisions recorded after it.
+- The agent identifies itself to the backend with its API key. Only the agent records its work, its runs and its rounds, including a round or a review it records for a handler; the claim, the policy and the claim history are open to the agent or a signed-in handler; everything else the dashboard does needs a signed-in handler, and the agent's key never stands in for one. The health check is open to anyone.
 - Handlers sign in with their email address and password. There's no sign-up. Only a handler who can sign off over the limit, Dana Whitfield, may sign off such a payout, start or stop a round, approve or reject the improver's proposals or change a setting, and the backend refuses anyone else.
 - Decisions follow the policy wording and the claims manual. The wording always comes first.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them, and the improver sees the evaluation set's alone.

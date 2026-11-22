@@ -8,6 +8,7 @@ from sqlalchemy.pool import QueuePool
 from backend import db
 from backend.db import engine_for
 from backend.main import app
+from backend.tests.conftest import DANA, signed_in_as
 
 
 def test_on_postgres_the_engine_has_four_connections_and_waits_for_one():
@@ -32,7 +33,10 @@ def test_more_requests_than_threads_all_get_a_connection(client, monkeypatch):
     async def at_once() -> list[int]:
         anyio.to_thread.current_default_thread_limiter().total_tokens = 2
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+        headers = signed_in_as(DANA)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t", headers=headers
+        ) as http:
             answers = await asyncio.gather(
                 *(http.get("/api/claims") for _ in range(requests))
             )

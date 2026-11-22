@@ -5,11 +5,11 @@ limit starts and stops them."""
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, and_, func, insert, select, update
 
 from backend import agent_service
-from backend.auth import Approver
+from backend.auth import Approver, agent_key, signed_in
 from backend.db import DB, all_rows, first_row, now
 from backend.models import ImproverCall, OpenRound
 from backend.recipes import newest_recipe, recipe_change
@@ -211,7 +211,7 @@ def stop_round(round_id: str, handler: Approver, db: DB) -> dict[str, Any]:
     return round_view(db, round_id)
 
 
-@router.get("/rounds", operation_id="list_rounds")
+@router.get("/rounds", operation_id="list_rounds", dependencies=[Depends(signed_in)])
 def list_rounds(db: DB) -> list[dict[str, Any]]:
     """List the rounds, newest first, with their stages, proposals and costs."""
     return round_views(
@@ -219,7 +219,9 @@ def list_rounds(db: DB) -> list[dict[str, Any]]:
     )
 
 
-@router.post("/improver/rounds", operation_id="open_round")
+@router.post(
+    "/improver/rounds", operation_id="open_round", dependencies=[Depends(agent_key)]
+)
 def open_round(body: OpenRound, db: DB) -> dict[str, Any]:
     """Open a round, saying which first evaluations the current version needs."""
     with db.begin():
@@ -241,14 +243,20 @@ def open_round(body: OpenRound, db: DB) -> dict[str, Any]:
     return {**round_view(db, body.round_id), "first_evaluations": first}
 
 
-@router.get("/improver/rounds/{round_id}", operation_id="get_round")
+@router.get(
+    "/improver/rounds/{round_id}",
+    operation_id="get_round",
+    dependencies=[Depends(agent_key)],
+)
 def get_round(round_id: str, db: DB) -> dict[str, Any]:
     """Get a round with its stage, proposals and cost."""
     return round_view(db, round_id)
 
 
 @router.post(
-    "/improver/rounds/{round_id}/model-calls", operation_id="record_improver_call"
+    "/improver/rounds/{round_id}/model-calls",
+    operation_id="record_improver_call",
+    dependencies=[Depends(agent_key)],
 )
 def record_improver_call(round_id: str, body: ImproverCall, db: DB) -> dict[str, Any]:
     """Record one of the improver's model calls with its round: tokens and cost."""
@@ -265,7 +273,11 @@ def record_improver_call(round_id: str, body: ImproverCall, db: DB) -> dict[str,
         return dict(db.execute(query).mappings().one())
 
 
-@router.post("/improver/rounds/{round_id}/finish", operation_id="finish_round")
+@router.post(
+    "/improver/rounds/{round_id}/finish",
+    operation_id="finish_round",
+    dependencies=[Depends(agent_key)],
+)
 def finish_round(round_id: str, db: DB) -> dict[str, Any]:
     """Finish an open round once the improver has finished its work."""
     with db.begin():
@@ -276,7 +288,11 @@ def finish_round(round_id: str, db: DB) -> dict[str, Any]:
     return round_view(db, round_id)
 
 
-@router.post("/improver/rounds/{round_id}/stop", operation_id="stop_working_round")
+@router.post(
+    "/improver/rounds/{round_id}/stop",
+    operation_id="stop_working_round",
+    dependencies=[Depends(agent_key)],
+)
 def stop_working_round(round_id: str, db: DB) -> dict[str, Any]:
     """Stop a round its stretch of work left working, with its run, as by an error."""
     with db.begin():

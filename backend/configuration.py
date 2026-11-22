@@ -3,15 +3,16 @@ with its status, its scores and what it changed."""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
+from backend.auth import signed_in
 from backend.db import DB, all_rows
 from backend.evaluations import version_scores
 from backend.tables import configuration_versions as versions
 from backend.versions import change, current_version
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(signed_in)])
 
 
 @router.get("/configuration", operation_id="get_configuration")

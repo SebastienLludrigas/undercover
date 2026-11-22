@@ -5,6 +5,7 @@ Each function calls one backend operation and returns its JSON. When the backend
 refuses a request, it raises httpx.HTTPStatusError with the backend's message.
 """
 
+import os
 from typing import Any, Literal
 
 import httpx
@@ -62,10 +63,20 @@ def client() -> httpx.Client:
     return httpx.Client(base_url=BACKEND_URL, timeout=30, transport=transport)
 
 
+def api_key() -> str:
+    """Return the agent's API key, UNDERCOVER_API_KEY, or raise when it's missing."""
+    key = os.getenv("UNDERCOVER_API_KEY")
+    if not key:
+        raise RuntimeError("UNDERCOVER_API_KEY is missing. Add it to .env")
+    return key
+
+
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-    """Send a request to the backend's API and return its JSON."""
+    """Send a request to the backend's API with the agent's key, read as it is
+    sent, and return its JSON."""
+    headers = {"X-API-Key": api_key()}
     with client() as http:
-        response = http.request(method, f"/api{path}", json=body)
+        response = http.request(method, f"/api{path}", json=body, headers=headers)
     return response.raise_for_status().json()
 
 
@@ -76,11 +87,6 @@ def refusal(refused: httpx.HTTPStatusError) -> str:
     if isinstance(detail, str):
         return detail
     return "; ".join(f"{error['loc'][-1]}: {error['msg']}" for error in detail)
-
-
-def list_claims() -> list[dict[str, Any]]:
-    """List the claims queue in id order, with each claim's status and decision."""
-    return request("GET", "/claims")
 
 
 def get_claim(claim_id: str) -> dict[str, Any]:

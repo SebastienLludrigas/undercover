@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { createServer, type Server } from "node:http";
+import { test } from "./fixtures";
 
 /** A request the stand-in for the agent's service gets, such as
  * `POST /dispatches` with `{ n: 5 }`. */
@@ -9,10 +10,10 @@ interface AgentRequest {
 }
 
 const agentRequests: AgentRequest[] = [];
-let agent: Server;
+let service: Server;
 
 test.beforeAll(async () => {
-  agent = createServer((request, response) => {
+  service = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => {
       body += chunk.toString();
@@ -28,23 +29,23 @@ test.beforeAll(async () => {
     });
   });
   await new Promise<void>((resolve) => {
-    agent.listen(8003, "127.0.0.1", resolve);
+    service.listen(8003, "127.0.0.1", resolve);
   });
 });
 
 test.afterAll(async () => {
   await new Promise((resolve) => {
-    agent.close(resolve);
+    service.close(resolve);
   });
 });
 
 /** Start a claim in no run, as the agent does when it works one claim. */
 async function start(
-  request: APIRequestContext,
+  agent: APIRequestContext,
   claimId: string,
   threadId: string,
 ) {
-  await request.post(`/api/claims/${claimId}/start`, {
+  await agent.post(`/api/claims/${claimId}/start`, {
     data: { thread_id: threadId, run_id: null },
   });
 }
@@ -56,13 +57,13 @@ const decision = (payout: number) => ({
   reason: "The treatment was necessary and covered.",
 });
 
-test("the claim page follows the agent at work", async ({ page, request }) => {
+test("the claim page follows the agent at work", async ({ page, agent }) => {
   await page.goto("/claims/CLM-1003");
   await expect(page.getByText("No decision yet.")).toBeVisible();
 
   const api = "/api/claims/CLM-1003";
-  await start(request, "CLM-1003", "e2e-1-thread");
-  await request.post(`${api}/steps`, {
+  await start(agent, "CLM-1003", "e2e-1-thread");
+  await agent.post(`${api}/steps`, {
     data: {
       kind: "tool_call",
       content: JSON.stringify({
@@ -74,25 +75,25 @@ test("the claim page follows the agent at work", async ({ page, request }) => {
   await expect(page.locator("h1").getByText("In progress")).toBeVisible();
   await expect(page.getByText("Calls get_claim")).toBeVisible();
 
-  await request.post(`${api}/steps`, {
+  await agent.post(`${api}/steps`, {
     data: { kind: "message", content: "Approved for $900.00." },
   });
   await expect(page.getByText("Approved for $900.00.")).toBeVisible();
 
-  await request.post(`${api}/decision`, { data: decision(900) });
+  await agent.post(`${api}/decision`, { data: decision(900) });
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.locator("h1").getByText("In progress")).toBeVisible();
-  await request.post(`${api}/payment`, { data: { amount: 900 } });
+  await agent.post(`${api}/payment`, { data: { amount: 900 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.getByText("Paid $900.00")).toBeVisible();
 });
 
-test("a handler signs off a held payout", async ({ page, request }) => {
+test("a handler signs off a held payout", async ({ page, agent }) => {
   const api = "/api/claims/CLM-1020";
-  await start(request, "CLM-1020", "e2e-2-thread");
-  await request.post(`${api}/decision`, { data: decision(1350) });
-  const payment = await request.post(`${api}/payment`, {
+  await start(agent, "CLM-1020", "e2e-2-thread");
+  await agent.post(`${api}/decision`, { data: decision(1350) });
+  const payment = await agent.post(`${api}/payment`, {
     data: { amount: 1350 },
   });
   expect(payment.status()).toBe(403);
@@ -110,21 +111,21 @@ test("a handler signs off a held payout", async ({ page, request }) => {
     .poll(() => agentRequests)
     .toContainEqual({ request: "POST /claims/CLM-1020/resume", body: null });
 
-  await request.post(`${api}/payment`, { data: { amount: 1350 } });
+  await agent.post(`${api}/payment`, { data: { amount: 1350 } });
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(
     page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield on .+/),
   ).toBeVisible();
 });
 
-test("the queue page follows a dispatch", async ({ page, request }) => {
+test("the queue page follows a dispatch", async ({ page, agent }) => {
   await page.goto("/");
   const panel = page.getByRole("region", { name: "Latest dispatch" });
   await expect(panel).toBeVisible();
 
   const runId = "e2e-dispatch";
   const claimIds = ["CLM-1006", "CLM-1007", "CLM-1008"];
-  await request.post("/api/runs/dispatches", {
+  await agent.post("/api/runs/dispatches", {
     data: {
       run_id: runId,
       n: 3,
@@ -132,20 +133,20 @@ test("the queue page follows a dispatch", async ({ page, request }) => {
       reasoning_effort: "low",
     },
   });
-  await request.put(`/api/runs/${runId}/claims`, {
+  await agent.put(`/api/runs/${runId}/claims`, {
     data: { claim_ids: claimIds },
   });
   const claims = panel.getByRole("list", { name: "Dispatched claims" });
   await expect(claims.getByRole("listitem")).toHaveCount(3);
 
   for (const claimId of claimIds) {
-    await request.post(`/api/claims/${claimId}/start`, {
+    await agent.post(`/api/claims/${claimId}/start`, {
       data: { thread_id: `${runId}-${claimId}`, run_id: runId },
     });
     const line = claims.getByRole("listitem").filter({ hasText: claimId });
     await expect(line.getByText("In progress")).toBeVisible();
   }
-  await request.post("/api/claims/CLM-1006/decision", {
+  await agent.post("/api/claims/CLM-1006/decision", {
     data: {
       decision: "refer",
       payout: 0,
@@ -153,7 +154,7 @@ test("the queue page follows a dispatch", async ({ page, request }) => {
       reason: "The airline's report is missing.",
     },
   });
-  await request.post(`/api/runs/${runId}/finish`);
+  await agent.post(`/api/runs/${runId}/finish`);
   await expect(
     panel.getByText("0 approved, 0 declined, and 1 referred."),
   ).toBeVisible();
@@ -192,16 +193,16 @@ test("a handler starts an evaluation", async ({ page }) => {
 
 test("a claim page shows what the agent read and its failures", async ({
   page,
-  request,
+  agent,
 }) => {
   const api = "/api/claims/CLM-1005";
-  await start(request, "CLM-1005", "e2e-3-thread");
+  await start(agent, "CLM-1005", "e2e-3-thread");
   for (const [document, number, title] of [
     ["policy_wording", 5, "Baggage and Personal Effects"],
     ["claims_manual", 7, "Interpretation notes"],
   ]) {
     const section = { document, number, title, text: "The text." };
-    await request.post(`${api}/steps`, {
+    await agent.post(`${api}/steps`, {
       data: {
         kind: "tool_result",
         content: JSON.stringify({
@@ -221,11 +222,11 @@ test("a claim page shows what the agent read and its failures", async ({
   ]);
 
   const error = "the agent finished without a decision";
-  await request.post(`${api}/failure`, { data: { error } });
-  await request.post(`${api}/start`, {
+  await agent.post(`${api}/failure`, { data: { error } });
+  await agent.post(`${api}/start`, {
     data: { thread_id: "e2e-3-again", run_id: null },
   });
-  await request.post(`${api}/failure`, { data: { error } });
+  await agent.post(`${api}/failure`, { data: { error } });
   await expect(page.getByText(`Failed: ${error}`)).toHaveCount(2);
   await expect(
     page.locator("h1").getByText("Left for a handler"),
@@ -238,18 +239,18 @@ interface Version {
   reasoning_effort: string;
 }
 
-test("a handler approves the improver's change", async ({ page, request }) => {
+test("a handler approves the improver's change", async ({ page, agent }) => {
   const current = (await (
-    await request.get("/api/versions/current")
+    await agent.get("/api/versions/current")
   ).json()) as Version;
-  await request.post("/api/improver/rounds", {
+  await agent.post("/api/improver/rounds", {
     data: {
       round_id: "e2e-round",
       thread_id: "e2e-round-thread",
       started_by: "Dana Whitfield",
     },
   });
-  await request.post("/api/improver/rounds/e2e-round/proposals", {
+  await agent.post("/api/improver/rounds/e2e-round/proposals", {
     data: {
       kind: "change",
       content: {
