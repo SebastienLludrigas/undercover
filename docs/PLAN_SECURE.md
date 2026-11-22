@@ -196,8 +196,8 @@ Reseed Supabase once, then run every live check in this order, on the default mo
 - [x] `docs/PROCESS.md`: `npm run build`, the server check in `npm run check`, the e2e key, and these live checks
 - [x] `data/README.md`: seeding puts CLM-1901, its policy and its customer in the queue, and leaves its handler's decision out of both evaluation sets
 - [x] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
-- [ ] A fresh subagent reviews the whole branch against `week2day5-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
-- [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
+- [x] A fresh subagent reviews the whole branch against `week2day5-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
+- [x] `npm run check` passes, both with `.env` in place and with it moved out of the way
 
 ## Not in this plan
 

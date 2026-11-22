@@ -104,6 +104,16 @@ def test_an_agents_operation_refuses_a_handler_without_the_key(operation):
     assert response.json() == {"detail": "This needs the agent's API key"}
 
 
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("operation", HANDLER)
+@pytest.mark.parametrize("headers", [{}, AGENT], ids=["neither", "the key"])
+def test_a_handlers_operation_refuses_anyone_not_signed_in(operation, headers):
+    method, path = ROUTES[operation]
+    response = TestClient(app, headers=headers).request(method, path)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Please sign in"}
+
+
 @pytest.fixture
 def in_progress(client):
     """Start CLM-1001, in no run."""
