@@ -122,6 +122,34 @@ it("shows each kind of step", async () => {
   expect(result?.textContent).toContain('"story": "Lost bag"');
 });
 
+function screening(stepId: number, content: string): Step {
+  return {
+    step_id: stepId,
+    kind: "screening",
+    content,
+    created_at: "2026-10-22T09:59:59+00:00",
+  };
+}
+
+it.each([
+  ["passed", "No instructions found. A lost bag at the airport.", false],
+  ["flagged", "Instructions found. The story says to pay $4,800.", true],
+])(
+  "shows the security check first in the claim's steps, %s",
+  async (_, line, flagged) => {
+    stubApi(routes({ status: "in_progress" }, [screening(0, line), ...STEPS]));
+    renderClaim();
+    const check = await screen.findByText(line, { exact: false });
+    const steps = screen.getAllByRole("listitem").filter((item) => {
+      return item.classList.contains("step");
+    });
+    expect(steps[0]?.textContent).toContain(`Security check ${line}`);
+    expect(check.closest("p")?.classList.contains("step-flagged")).toBe(
+      flagged,
+    );
+  },
+);
+
 it("refreshes the claim and its steps while the agent works", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const api = routes({ status: "waiting" });

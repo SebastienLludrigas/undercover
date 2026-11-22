@@ -28,7 +28,20 @@ function show(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+/** The security check's step, in the alert color when it found an instruction. */
+function Screening({ line }: Readonly<{ line: string }>) {
+  const flagged = line.startsWith("Instructions found.");
+  return (
+    <p className={flagged ? "step-flagged" : undefined}>
+      <strong>Security check</strong> {line}
+    </p>
+  );
+}
+
 function StepBody({ step }: Readonly<{ step: Step }>) {
+  if (step.kind === "screening") {
+    return <Screening line={step.content} />;
+  }
   if (step.kind === "message") {
     return <p className="step-message">{step.content}</p>;
   }

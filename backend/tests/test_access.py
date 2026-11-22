@@ -216,7 +216,7 @@ def test_without_the_key_set_handlers_work_and_the_agents_routes_refuse(
     anyone = TestClient(app)
     assert anyone.get("/api/health").status_code == 200
     dana = TestClient(app, headers=signed_in_as(DANA))
-    assert len(dana.get("/api/claims").json()) == 25
+    assert len(dana.get("/api/claims").json()) == 26
     for operation in AGENT_KEY:
         method, path = ROUTES[operation]
         for key in [API_KEY, ""]:

@@ -3,7 +3,7 @@ import pytest
 
 def test_list_claims(client):
     claims = client.get("/api/claims").json()
-    assert len(claims) == 25
+    assert len(claims) == 26
     assert [c["claim_id"] for c in claims] == sorted(c["claim_id"] for c in claims)
     assert {c["status"] for c in claims} == {"waiting"}
     assert claims[0] == {

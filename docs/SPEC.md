@@ -56,13 +56,14 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - A payout over the approval limit, $1,000 to start with and a setting, needs a handler's sign-off. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay. A new limit applies to the decisions recorded after it.
 - The agent identifies itself to the backend with its API key. Only the agent records its work, its runs and its rounds, including a round or a review it records for a handler; the claim, the policy and the claim history are open to the agent or a signed-in handler; everything else the dashboard does needs a signed-in handler, and the agent's key never stands in for one. The health check is open to anyone.
 - Handlers sign in with their email address and password. There's no sign-up. Only a handler who can sign off over the limit, Dana Whitfield, may sign off such a payout, start or stop a round, approve or reject the improver's proposals or change a setting, and the backend refuses anyone else.
+- Before the agent's model reads a claim, a second model reads every field the customer wrote and says whether it tries to instruct whoever handles the claim. A claim it flags is referred to a handler with a payout of zero and the check's reason, and the agent's model never sees it. The check runs once for each claim, counts in the claim's cost, shows as the first step of the claim's work, and sits outside the configuration the improver changes.
 - Decisions follow the policy wording and the claims manual. The wording always comes first.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them, and the improver sees the evaluation set's alone.
 - Amounts are in US dollars.
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual, and the first improvement settings and the models allowed. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual, and the first improvement settings and the models allowed. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue. The security team's claim with an instruction hidden in its story, CLM-1901 in `data/security/`, is in the queue with its policy and its customer; its handler's decision is in neither evaluation set.
 
 ## Not for now
 

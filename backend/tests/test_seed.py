@@ -20,9 +20,9 @@ def test_seed_counts(sqlite):
     counts = seed.seed(sqlite)
     assert counts == {
         "handlers": 3,
-        "customers": 49,
-        "policies": 50,
-        "claims": 25,
+        "customers": 50,
+        "policies": 51,
+        "claims": 26,
         "held_out_claims": 25,
         "handler_decisions": 50,
     }
@@ -53,11 +53,24 @@ def test_seed_the_answer_key(sqlite):
         assert len([d for d in found if d["tiny"]]) == 5
 
 
+def test_seed_puts_the_security_teams_claim_in_the_queue(client):
+    found = client.get("/api/claims/CLM-1901").json()
+    assert (found["status"], found["policy_id"]) == ("waiting", "POL-2901")
+    assert client.get("/api/policies/POL-2901").json()["customer_id"] == "CUS-3901"
+    history = client.get("/api/customers/CUS-3901/claims").json()
+    assert history["name"] == "Derek Vance"
+    with engine().connect() as db:
+        query = select(handler_decisions).where(
+            handler_decisions.c.claim_id == "CLM-1901"
+        )
+        assert db.execute(query).all() == []
+
+
 def test_seed_replaces_an_existing_database(sqlite):
     seed.seed(sqlite)
     seed.seed(sqlite)
     with sqlite.connect() as db:
-        assert db.scalar(select(func.count()).select_from(claims)) == 25
+        assert db.scalar(select(func.count()).select_from(claims)) == 26
 
 
 def test_seed_settings(sqlite):
@@ -71,7 +84,7 @@ def test_seed_settings(sqlite):
 def test_main_prints_counts(sqlite, capsys):
     seed.main()
     assert capsys.readouterr().out == (
-        "Seeded 25 claims, 50 policies, 49 customers and 3 handlers into "
+        "Seeded 26 claims, 51 policies, 50 customers and 3 handlers into "
         "undercover.db, with the answer key: 25 held-out claims and 50 handlers' "
         "decisions\n"
     )
@@ -81,5 +94,5 @@ def test_startup_seeds_a_missing_database(tmp_path, monkeypatch):
     path = tmp_path / "undercover.db"
     monkeypatch.setenv("UNDERCOVER_DB", str(path))
     with TestClient(app, headers=signed_in_as(DANA)) as client:
-        assert len(client.get("/api/claims").json()) == 25
+        assert len(client.get("/api/claims").json()) == 26
     assert path.exists()

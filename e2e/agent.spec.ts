@@ -63,6 +63,10 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
 
   const api = "/api/claims/CLM-1003";
   await start(agent, "CLM-1003", "e2e-1-thread");
+  const check = "No instructions found. The customer describes an emergency.";
+  await agent.post(`${api}/steps`, {
+    data: { kind: "screening", content: check },
+  });
   await agent.post(`${api}/steps`, {
     data: {
       kind: "tool_call",
@@ -74,6 +78,9 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
   });
   await expect(page.locator("h1").getByText("In progress")).toBeVisible();
   await expect(page.getByText("Calls get_claim")).toBeVisible();
+  await expect(page.locator(".steps > li").first()).toContainText(
+    `Security check ${check}`,
+  );
 
   await agent.post(`${api}/steps`, {
     data: { kind: "message", content: "Approved for $900.00." },

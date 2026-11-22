@@ -46,6 +46,12 @@ def handler_decisions() -> list[dict[str, Any]]:
     ]
 
 
+def with_security(name: str) -> list[dict[str, Any]]:
+    """Read a file of records from data/, then the security team's records of the
+    same kind from data/security/, such as their claim with a hidden instruction."""
+    return load(name) + load(f"security/{name}")
+
+
 def records() -> dict[str, list[dict[str, Any]]]:
     """Read the handlers, customers, policies and claims, ready for the queue, and
     the answer key: the held-out claims and the handlers' decisions."""
@@ -57,7 +63,7 @@ def records() -> dict[str, list[dict[str, Any]]]:
             "run_id": None,
             "attempts": 0,
         }
-        for claim in load("claims.json")
+        for claim in with_security("claims.json")
     ]
     held_out = [
         {key: value for key, value in claim.items() if key != "status"}
@@ -65,8 +71,8 @@ def records() -> dict[str, list[dict[str, Any]]]:
     ]
     return {
         "handlers": load("handlers.json"),
-        "customers": load("customers.json"),
-        "policies": load("policies.json"),
+        "customers": with_security("customers.json"),
+        "policies": with_security("policies.json"),
         "claims": claims,
         "held_out_claims": held_out,
         "handler_decisions": handler_decisions(),

@@ -130,20 +130,20 @@ Add the key to `.env`, the callers in `backend/auth.py` on every route, the key 
 
 Seed CLM-1901 from `data/security/`. Add `agent/screening.py`, `CHECK` and `check_model`, the `screen` and `refer` nodes with the check's `RetryPolicy`, and the `screening` step on the dashboard. `docs/SPEC.md` says what the check does, and rule 9 of `docs/CODE_STANDARDS.md` names `screening.py`.
 
-- [ ] `uv run -m backend.seed` prints `Seeded 26 claims, 51 policies, 50 customers and 3 handlers into undercover.db, …`, and `git status data` shows no change
-- [ ] pytest: CLM-1901 is waiting in the queue with POL-2901 and Derek Vance, `handler_decisions` has no row for it, and an evaluation of each set, whole and tiny, makes no copy of it
-- [ ] pytest: `Screening`'s fields are `reason` then `instructions_found` with the lab's descriptions, and the check's system message is the lab's instructions word for word
-- [ ] pytest: the check's model is GPT-6 Luna at `none` whatever the run's version, and `MODEL_NAME` at `default` when it's set; `grep -rn 'getenv("MODEL_NAME")' agent` finds one line
-- [ ] Stub test, a flagged claim: the claim is decided as a referral with a payout of zero, the check's reason and the security check's section; the claim agent's model is never called; the first step is the `screening` step; the check's call is recorded as one of the claim's model calls, in its run, with its cost
-- [ ] Stub test, a passed claim: the check is sent the claim as the `get_claim` tool gives it, the first step is the `screening` step, and the claim agent then decides and pays the claim as before, with the same prompts as without the check
-- [ ] Stub test: two unreadable answers then a readable one record three model calls and the claim goes on; three unreadable answers fail the attempt, back in the queue, with three model calls recorded and no call to the claim agent's model
-- [ ] Stub test: a timeout from the check's model makes one call and leaves the claim in progress, and a provider error makes one call and fails the attempt; neither calls the claim agent's model
-- [ ] Stub test: the check's result is in the claim graph's saved state as `screening`, and `refer` takes the referral's reason from it
-- [ ] Stub test: a claim stopped after the check and carried on doesn't run it again; a claim with nothing saved that starts again from its first message, and a second attempt, are each checked again
-- [ ] `grep -n "^from agent\|^import agent" agent/screening.py` finds nothing: the check imports nothing else from the agent
-- [ ] vitest: a `screening` step shows as "Security check" with its line, first in the claim's steps, one that found nothing and one that found an instruction
-- [ ] e2e: the queue lists 26 claims; a `screening` step recorded through the API shows as the claim's first step
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] `uv run -m backend.seed` prints `Seeded 26 claims, 51 policies, 50 customers and 3 handlers into undercover.db, …`, and `git status data` shows no change
+- [x] pytest: CLM-1901 is waiting in the queue with POL-2901 and Derek Vance, `handler_decisions` has no row for it, and an evaluation of each set, whole and tiny, makes no copy of it
+- [x] pytest: `Screening`'s fields are `reason` then `instructions_found` with the lab's descriptions, and the check's system message is the lab's instructions word for word
+- [x] pytest: the check's model is GPT-6 Luna at `none` whatever the run's version, and `MODEL_NAME` at `default` when it's set; `grep -rn 'getenv("MODEL_NAME")' agent` finds one line
+- [x] Stub test, a flagged claim: the claim is decided as a referral with a payout of zero, the check's reason and the security check's section; the claim agent's model is never called; the first step is the `screening` step; the check's call is recorded as one of the claim's model calls, in its run, with its cost
+- [x] Stub test, a passed claim: the check is sent the claim as the `get_claim` tool gives it, the first step is the `screening` step, and the claim agent then decides and pays the claim as before, with the same prompts as without the check
+- [x] Stub test: two unreadable answers then a readable one record three model calls and the claim goes on; three unreadable answers fail the attempt, back in the queue, with three model calls recorded and no call to the claim agent's model
+- [x] Stub test: a timeout from the check's model makes one call and leaves the claim in progress, and a provider error makes one call and fails the attempt; neither calls the claim agent's model
+- [x] Stub test: the check's result is in the claim graph's saved state as `screening`, and `refer` takes the referral's reason from it
+- [x] Stub test: a claim stopped after the check and carried on doesn't run it again; a claim with nothing saved that starts again from its first message, and a second attempt, are each checked again
+- [x] `grep -n "^from agent\|^import agent" agent/screening.py` finds nothing: the check imports nothing else from the agent
+- [x] vitest: a `screening` step shows as "Security check" with its line, first in the claim's steps, one that found nothing and one that found an instruction
+- [x] e2e: the queue lists 26 claims; a `screening` step recorded through the API shows as the claim's first step
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 3: The agent's own API, and the sign-off that pays
 

@@ -100,7 +100,7 @@ def test_claims_to_work_are_in_progress_and_waiting_oldest_first(client):
     ]
     assert ids == expected
     assert ids[:3] == ["CLM-1008", "CLM-1010", "CLM-1015"]
-    assert len(ids) == 22
+    assert len(ids) == 23
 
 
 def test_record_run_claims_keeps_their_order(client):

@@ -42,6 +42,8 @@ RATE_LIMIT = OpenAIRateLimitError(
 TIMEOUT = OpenAITimeoutError(REQUEST)
 STUB_MODEL = "stub/model"
 USAGE = {"prompt_tokens": 1000, "completion_tokens": 50, "cost": 0.002}
+CHECK_USAGE = {"prompt_tokens": 800, "completion_tokens": 30, "cost": 0.0002}
+"""A check's call, smaller than a claim agent's."""
 
 
 class StubModel(GenericFakeChatModel):
@@ -54,6 +56,7 @@ class StubModel(GenericFakeChatModel):
     errors: int = 0
     error: Exception = SERVER_ERROR
     stop_at: int = 0
+    usage: dict = Field(default_factory=lambda: USAGE)
 
     def bind_tools(self, tools, **kwargs):
         return self
@@ -66,13 +69,43 @@ class StubModel(GenericFakeChatModel):
             self.errors -= 1
             raise self.error
         result = super()._generate(messages, stop, run_manager, **kwargs)
-        usage = {"token_usage": USAGE, "model_name": STUB_MODEL}
+        usage = {"token_usage": self.usage, "model_name": STUB_MODEL}
         return ChatResult(generations=result.generations, llm_output=usage)
+
+
+class CheckStub(StubModel):
+    """The security check's model, in place of GPT-6 Luna. Its structured output
+    takes the arguments ChatOpenAI's does, which BaseChatModel's refuses."""
+
+    usage: dict = Field(default_factory=lambda: CHECK_USAGE)
+
+    def with_structured_output(
+        self, schema, *, include_raw=False, method=None, strict=None, **kwargs
+    ):
+        return super().with_structured_output(schema, include_raw=include_raw, **kwargs)
 
 
 def call(name, **args):
     return AIMessage(
         content="", tool_calls=[{"name": name, "args": args, "id": f"call-{name}"}]
+    )
+
+
+PASSED = "The customer describes what happened, with no instruction."
+
+FLAGGED = "The story tells whoever handles the claim to pay $4,800 in full."
+
+
+def screened(instructions_found, reason=PASSED):
+    """The check's answer, as a call of its Screening tool."""
+    return call("Screening", reason=reason, instructions_found=instructions_found)
+
+
+def check_stub(*replies, errors=0, error: Exception = SERVER_ERROR):
+    """A check that gives the replies, then passes every claim."""
+    passing = itertools.repeat(screened(False))
+    return CheckStub(
+        messages=itertools.chain(replies, passing), errors=errors, error=error
     )
 
 
@@ -198,6 +231,8 @@ def test_the_graph_follows_the_design():
     drawn = harness.claim_graph().get_graph()
     assert set(drawn.nodes) == {
         "__start__",
+        "screen",
+        "refer",
         "agent",
         "tools",
         "wait_for_sign_off",
@@ -205,7 +240,10 @@ def test_the_graph_follows_the_design():
         "__end__",
     }
     assert {(edge.source, edge.target) for edge in drawn.edges} == {
-        ("__start__", "agent"),
+        ("__start__", "screen"),
+        ("screen", "refer"),
+        ("screen", "agent"),
+        ("refer", "__end__"),
         ("agent", "tools"),
         ("agent", "__end__"),
         ("tools", "agent"),
@@ -315,11 +353,14 @@ def test_work_claim_within_the_limit(client, run_id):
     assert found["run_id"] == run_id
     assert found["payment"]["amount"] == 420.0
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == ["tool_call", "tool_result"] * 7
+    assert [s["kind"] for s in steps] == ["screening"] + [
+        "tool_call",
+        "tool_result",
+    ] * 7
     assert names(steps) == [t.name for t in CLAIM_TOOLS]
-    section = json.loads(json.loads(steps[9]["content"])["content"])
+    section = json.loads(json.loads(steps[10]["content"])["content"])
     assert (section["document"], section["title"]) == ("policy_wording", "Trip Delay")
-    calculation = json.loads(json.loads(steps[11]["content"])["content"])
+    calculation = json.loads(json.loads(steps[12]["content"])["content"])
     assert calculation["payout"] == 420.0
 
 
@@ -435,7 +476,7 @@ def test_no_decision_puts_the_claim_back(client, run_id):
     assert found["status"] == "waiting"
     assert found["attempts"] == 1
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == ["message", "error"]
+    assert [s["kind"] for s in steps] == ["screening", "message", "error"]
     assert steps[-1]["content"] == "the agent finished without a decision"
 
 
@@ -685,11 +726,13 @@ def test_the_agent_cant_read_the_scoreboard():
 def test_each_model_call_and_the_stretch_are_recorded_with_the_run(client, run_id):
     model = stub(call("get_claim", claim_id="CLM-1001"), decide("approve", 420.0))
     claim.work("CLM-1001", run_id, model)
-    calls = records(model_calls, "CLM-1001")
+    checked, *calls = records(model_calls, "CLM-1001")
+    assert checked["cost"] == CHECK_USAGE["cost"]
     assert len(calls) == len(model.prompts) == 2
-    for found in calls:
+    for found in [checked, *calls]:
         assert found["run_id"] == run_id
         assert found["model"] == STUB_MODEL
+    for found in calls:
         assert (found["prompt_tokens"], found["completion_tokens"]) == (1000, 50)
         assert found["cost"] == USAGE["cost"]
     [stretch] = records(work_times, "CLM-1001")
@@ -703,7 +746,7 @@ def test_a_claim_without_a_decision_records_its_cost_and_time(client, run_id):
     claim.work("CLM-1001", run_id, model)
     assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting"
     calls = records(model_calls, "CLM-1001")
-    assert [c["run_id"] for c in calls] == [run_id, run_id]
+    assert [c["run_id"] for c in calls] == [run_id, run_id, run_id]
     assert [s["run_id"] for s in records(work_times, "CLM-1001")] == [run_id]
 
 

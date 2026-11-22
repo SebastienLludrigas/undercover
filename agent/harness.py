@@ -1,5 +1,6 @@
-"""The UnderCover Agent's harness: the model, the claim graph and where it saves its
-progress, and running the claim agent."""
+"""The UnderCover Agent's harness: the models, the claim graph with the security
+check before the claim agent's model, where it saves its progress, and running the
+claim agent and the improver."""
 
 import contextvars
 import os
@@ -53,8 +54,8 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, SecretStr, ValidationError
 
-from agent import api, improver_api
-from agent.tools import CLAIM_TOOLS, IMPROVER_TOOLS, ImproverContext, is_allowed
+from agent import api, improver_api, screening
+from agent.tools import CLAIM_TOOLS, IMPROVER_TOOLS, ImproverContext, is_allowed, text
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 120
@@ -63,6 +64,9 @@ RETRY_DELAY = 1.0
 MAX_MODEL_CALLS = 30
 IMPROVER = {"model": "openai/gpt-6-luna", "reasoning_effort": "medium"}
 """The improver's model and reasoning effort."""
+CHECK = {"model": "openai/gpt-6-luna", "reasoning_effort": "none"}
+"""The security check's model and reasoning effort, outside every version."""
+CHECK_ATTEMPTS = 3
 MAX_IMPROVER_CALLS = 30
 SCHEMA = "undercover"
 CONNECTIONS = 4
@@ -73,6 +77,20 @@ MODEL_RETRY = RetryPolicy(
 )
 
 TRANSIENT = (ModelRateLimitError, ModelTimeoutError)
+
+
+class UnreadableScreening(Exception):
+    """The security check's answer couldn't be read."""
+
+
+CHECK_RETRY = RetryPolicy(
+    initial_interval=0,
+    jitter=False,
+    max_attempts=CHECK_ATTEMPTS,
+    retry_on=UnreadableScreening,
+)
+"""Ask the check again at once when its answer can't be read, and never on any
+other error."""
 
 Agent = CompiledStateGraph[Any, Any, Any, Any]
 
@@ -107,13 +125,15 @@ class TooManyModelCalls(Exception):
 
 
 class ClaimState(TypedDict):
-    """What the claim graph keeps for one claim on its thread. `decision` and
-    `status` are the backend's record of them, the decision empty until there is
-    one, and `signed_off_by` is empty until a handler signs off."""
+    """What the claim graph keeps for one claim on its thread. `screening` is the
+    security check's result, empty until it has run. `decision` and `status` are
+    the backend's record of them, the decision empty until there is one, and
+    `signed_off_by` is empty until a handler signs off."""
 
     messages: Annotated[list[AnyMessage], add_messages]
     claim_id: str
     model_calls: int
+    screening: dict[str, Any]
     decision: dict[str, Any]
     status: str
     signed_off_by: str
@@ -145,6 +165,38 @@ def model_call(reply: BaseMessage) -> dict[str, Any]:
 def record_model_call(claim_id: str, run_id: str | None, reply: BaseMessage) -> None:
     """Record a reply's model, tokens and cost with the run."""
     api.record_model_call(claim_id, {"run_id": run_id, **model_call(reply)})
+
+
+def check_model() -> ChatOpenAI:
+    """The security check's model: GPT-6 Luna at none, or MODEL_NAME at default."""
+    return model(CHECK)
+
+
+def screen(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Check the claim, as the claim agent reads it, for instructions hidden in
+    what the customer wrote, before the claim agent's model sees it. Record the
+    call, then the result as a step: in the graph's state, a message would reach
+    the claim agent's model."""
+    claim_id = state["claim_id"]
+    reply, found = screening.screen(check_model(), text(api.get_claim(claim_id)))
+    record_model_call(claim_id, runtime.context.run_id, reply)
+    if found is None:
+        raise UnreadableScreening("the security check's answer couldn't be read")
+    api.record_step(claim_id, {"kind": "screening", "content": screening.line(found)})
+    return {"screening": found.model_dump()}
+
+
+def refer(state: ClaimState) -> dict[str, Any]:
+    """Refer a claim the check flagged to a handler, with the check's reason, and
+    keep the backend's decision and the claim's status."""
+    body = {
+        "decision": "refer",
+        "payout": 0,
+        "section": screening.SECTION,
+        "reason": state["screening"]["reason"],
+    }
+    claim = api.record_decision(state["claim_id"], body)
+    return {"decision": claim["decision"], "status": claim["status"]}
 
 
 def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
@@ -180,6 +232,11 @@ def pay(state: ClaimState) -> dict[str, Any]:
     """Pay the approved payout, and keep the claim's status from the backend."""
     claim = api.pay_claim(state["claim_id"], state["decision"]["payout"])
     return {"status": claim["status"]}
+
+
+def after_screen(state: ClaimState) -> str:
+    """Refer a claim the check flagged, and give any other to the claim agent."""
+    return "refer" if state["screening"]["instructions_found"] else "agent"
 
 
 def after_agent(state: ClaimState) -> str:
@@ -239,11 +296,15 @@ def checkpointer() -> BaseCheckpointSaver[Any]:
 def claim_graph() -> Agent:
     """Build the claim graph once per process, with no saver of its own."""
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
+    builder.add_node("screen", screen, retry_policy=CHECK_RETRY)
+    builder.add_node("refer", refer)
     builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
     builder.add_node("tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal))
     builder.add_node("wait_for_sign_off", wait_for_sign_off)
     builder.add_node("pay", pay)
-    builder.add_edge(START, "agent")
+    builder.add_edge(START, "screen")
+    builder.add_conditional_edges("screen", after_screen, ["refer", "agent"])
+    builder.add_edge("refer", END)
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
     builder.add_conditional_edges(
         "tools", after_tools, ["agent", "wait_for_sign_off", "pay", END]
@@ -322,6 +383,7 @@ def start(claim_id: str) -> ClaimState:
         "messages": [HumanMessage(f"Decide claim {claim_id}.")],
         "claim_id": claim_id,
         "model_calls": 0,
+        "screening": {},
         "decision": {},
         "status": "in_progress",
         "signed_off_by": "",

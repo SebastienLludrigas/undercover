@@ -111,7 +111,7 @@ export interface Handler {
 
 export interface Step {
   step_id: number;
-  kind: "tool_call" | "tool_result" | "message" | "error";
+  kind: "screening" | "tool_call" | "tool_result" | "message" | "error";
   content: string;
   created_at: string;
 }

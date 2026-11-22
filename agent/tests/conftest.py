@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
 from agent import api, dispatcher, harness, service
+from agent.tests.test_claim import check_stub
 from backend import agent_service
 from backend.db import engine
 from backend.main import app
@@ -57,6 +58,15 @@ def real_dispatch_retry(monkeypatch):
     )
     dispatcher.dispatcher.cache_clear()
     return real
+
+
+@pytest.fixture(autouse=True)
+def security_check(monkeypatch):
+    """Give the security check a stub that passes every claim, so the claim agent's
+    scripts don't change. Returns the stub."""
+    passing = check_stub()
+    monkeypatch.setattr(harness, "check_model", lambda: passing)
+    return passing
 
 
 @pytest.fixture

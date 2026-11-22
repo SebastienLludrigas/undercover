@@ -11,6 +11,7 @@ from pydantic import Field
 
 from agent import api, claim, harness, service
 from agent.tests.test_claim import (
+    CHECK_USAGE,
     STUB_MODEL,
     USAGE,
     decide,
@@ -169,7 +170,7 @@ def test_a_dispatch_starts_at_once_and_runs_in_the_background(client, referring)
     assert run["status"] == "finished"
     assert sorted(c["claim_id"] for c in run["claims"]) == SIX
     assert all(c["status"] == "decided" for c in run["claims"])
-    assert run["cost"] == pytest.approx(6 * USAGE["cost"])
+    assert run["cost"] == pytest.approx(6 * (USAGE["cost"] + CHECK_USAGE["cost"]))
     assert run["seconds"] is not None
 
 
@@ -267,7 +268,7 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
     assert copies.pop("CLM-1021-E1")["status"] == "waiting_for_sign_off"
     assert {c["status"] for c in copies.values()} == {"decided"}
     assert saved(client, "CLM-1021-E1").values == {}
-    assert run["cost"] == pytest.approx(5 * USAGE["cost"])
+    assert run["cost"] == pytest.approx(5 * (USAGE["cost"] + CHECK_USAGE["cost"]))
     assert all(c["started_at"] for c in run["claims"])
 
 

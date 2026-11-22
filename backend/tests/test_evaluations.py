@@ -54,7 +54,8 @@ def test_open_an_evaluation_of_the_evaluation_set(client):
         "openai/gpt-6-luna",
         "low",
     )
-    assert copied(run) == [f"{c}-E1" for c in by_age(queue)]
+    labelled = [c for c in queue if c["claim_id"] != "CLM-1901"]
+    assert copied(run) == [f"{c}-E1" for c in by_age(labelled)]
     assert all(c["status"] == "waiting" for c in run["claims"])
 
 
@@ -76,6 +77,13 @@ def test_a_copy_takes_the_claims_record_but_not_where_it_stands(client):
         "decision": None,
         "payment": None,
     }
+
+
+@pytest.mark.parametrize("eval_set", ["evaluation", "held_out"])
+@pytest.mark.parametrize("tiny", [False, True])
+def test_the_security_teams_claim_is_in_no_evaluation(client, eval_set, tiny):
+    run = open_evaluation(client, eval_set=eval_set, tiny=tiny).json()
+    assert not [c for c in copied(run) if c.startswith("CLM-1901")]
 
 
 def test_each_evaluation_has_copies_of_its_own(client):
