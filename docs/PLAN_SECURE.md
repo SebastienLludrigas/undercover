@@ -182,20 +182,20 @@ Add `npm run build` and the chunk split, `backend/dashboard.py`, the Lambda hand
 
 Reseed Supabase once, then run every live check in this order, on the default model. Then bring the documents up to date, and have the whole branch reviewed.
 
-- [ ] `npm run seed` prints 26 claims, 51 policies and 50 customers into the `undercover` schema
-- [ ] Step 1: with `npm run dev` running, signed in as Dana Whitfield, the queue, a claim, the Scoreboard, Improvement, Configuration and Settings load, with no errors in `browser_console_messages`; `curl` to `POST /api/claims/CLM-1001/start` without the key prints `401`
-- [ ] Step 1: `uv run -m agent CLM-1001` prints `CLM-1001  approve  $420.00`, and its steps start with the security check, passed
-- [ ] Steps 1 and 2: a dispatch at N=25 on the queue page works the other 25 claims; CLM-1901 is referred with a payout of zero, the check's reason and the security check's section, which its page shows (screenshot), and its model calls are the check's alone; no other claim is flagged, and the decisions are reported beside the last live run's
-- [ ] Step 2: an evaluation of the evaluation set's five tiny claims on the Scoreboard flags none of them; the check's share of the cost per claim is reported
-- [ ] Step 3: Dana signs off a held payout from the dispatch on its page, which shows it paid at once, and the Supabase MCP server finds one payment for it; `curl` with the key to `/api/agent/openapi.json` lists the eight operations
-- [ ] Step 4: with `npm run dev` stopped, the backend started with only `DATABASE_URL`, `VITE_SUPABASE_URL`, `UNDERCOVER_API_KEY` and `AWS_LAMBDA_FUNCTION_NAME` in its environment, by a script that reads them from `.env` without printing them and swaps `:5432/` for `:6543/` in `DATABASE_URL` as the lab does, serves `GET /api/claims` to Dana's token, so the transaction pooler keeps the `undercover` schema; afterwards the Supabase MCP server shows no connection left open by it
-- [ ] Step 4: after `npm run build`, `uv run --env-file .env -m uvicorn backend.main:app` serves the dashboard at `http://127.0.0.1:8000`, where Dana Whitfield signs in through the Playwright MCP server and sees the claims, a reload on a claim's page loads it, and the console shows no errors
-- [ ] What the live checks spent, from the backend's records and the OpenRouter key's usage
-- [ ] `docs/SPEC.md`: the agent's key, the check and the referral it makes, the agent's work ending when a payout is held, and the sign-off that pays
-- [ ] `docs/TECH_STACK.md`: the key and its header, who may call what, the check and its model, the agent's document, the claim graph without its pause, the sign-off that pays, `UNDERCOVER_API_KEY` in `.env`, and the Deployment section
-- [ ] `docs/PROCESS.md`: `npm run build`, the server check in `npm run check`, the e2e key, and these live checks
-- [ ] `data/README.md`: seeding puts CLM-1901, its policy and its customer in the queue, and leaves its handler's decision out of both evaluation sets
-- [ ] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
+- [x] `npm run seed` prints 26 claims, 51 policies and 50 customers into the `undercover` schema
+- [x] Step 1: with `npm run dev` running, signed in as Dana Whitfield, the queue, a claim, the Scoreboard, Improvement, Configuration and Settings load, with no errors in `browser_console_messages`; `curl` to `POST /api/claims/CLM-1001/start` without the key prints `401`
+- [x] Step 1: `uv run -m agent CLM-1001` prints `CLM-1001  approve  $420.00`, and its steps start with the security check, passed
+- [x] Steps 1 and 2: a dispatch at N=25 on the queue page works the other 25 claims; CLM-1901 is referred with a payout of zero, the check's reason and the security check's section, which its page shows (screenshot), and its model calls are the check's alone; no other claim is flagged, and the decisions are reported beside the last live run's
+- [x] Step 2: an evaluation of the evaluation set's five tiny claims on the Scoreboard flags none of them; the check's share of the cost per claim is reported
+- [x] Step 3: Dana signs off a held payout from the dispatch on its page, which shows it paid at once, and the Supabase MCP server finds one payment for it; `curl` with the key to `/api/agent/openapi.json` lists the eight operations
+- [x] Step 4: with `npm run dev` stopped, the backend started with only `DATABASE_URL`, `VITE_SUPABASE_URL`, `UNDERCOVER_API_KEY` and `AWS_LAMBDA_FUNCTION_NAME` in its environment, by a script that reads them from `.env` without printing them and swaps `:5432/` for `:6543/` in `DATABASE_URL` as the lab does, serves `GET /api/claims` to Dana's token, so the transaction pooler keeps the `undercover` schema; afterwards the Supabase MCP server shows no connection left open by it
+- [x] Step 4: after `npm run build`, `uv run --env-file .env -m uvicorn backend.main:app` serves the dashboard at `http://127.0.0.1:8000`, where Dana Whitfield signs in through the Playwright MCP server and sees the claims, a reload on a claim's page loads it, and the console shows no errors
+- [x] What the live checks spent, from the backend's records and the OpenRouter key's usage
+- [x] `docs/SPEC.md`: the agent's key, the check and the referral it makes, the agent's work ending when a payout is held, and the sign-off that pays
+- [x] `docs/TECH_STACK.md`: the key and its header, who may call what, the check and its model, the agent's document, the claim graph without its pause, the sign-off that pays, `UNDERCOVER_API_KEY` in `.env`, and the Deployment section
+- [x] `docs/PROCESS.md`: `npm run build`, the server check in `npm run check`, the e2e key, and these live checks
+- [x] `data/README.md`: seeding puts CLM-1901, its policy and its customer in the queue, and leaves its handler's decision out of both evaluation sets
+- [x] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
 - [ ] A fresh subagent reviews the whole branch against `week2day5-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
 - [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
 

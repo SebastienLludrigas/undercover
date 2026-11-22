@@ -7,7 +7,7 @@
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - The server group (`check:server`): the backend imports with only the `server` dependency group, the one the Lambda package installs, in a temporary environment
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
-- Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's service, Supabase Auth and the judge
+- Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's service, Supabase Auth and the judge. The test backend has a key of its own in `e2e/fixtures.ts`, which the specs' `agent` fixture sends when they play the agent; the browser never sends it
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
@@ -48,6 +48,8 @@ The review is part of the change: fix what it finds before you commit.
 - Add tests with each change. Tests never call a model, Jev or Supabase Auth, or reach the network: use a stub model and the stand-ins, and run the backend and the agent's service in the test process. They never read `.env`, and always run on SQLite.
 - Browser checks of the real product sign in as a handler with `HANDLER_PASSWORD` from `.env`, read by a script, never typed into a tool call or shown.
 - Live runs with the real model come after one `npm run seed`, and keep to the runs the plan names.
+- Live checks of the security work the seeded queue: a dispatch refers CLM-1901 with the check's reason and flags no other claim, a tiny evaluation flags none, and a handler's sign-off pays at once.
+- Live checks of the deployment start the backend as on Lambda, with only `DATABASE_URL` on port 6543, `VITE_SUPABASE_URL`, `UNDERCOVER_API_KEY` and `AWS_LAMBDA_FUNCTION_NAME`, from a script that reads them from `.env` without printing them, and serve the result of `npm run build` from `backend.main:app` at http://127.0.0.1:8000.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` and the review before you hand work over.
 - Never use `git commit --no-verify`.
