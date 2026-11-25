@@ -172,20 +172,20 @@ Show each kind of step, `ContextUsed.tsx` in place of `SectionsRead.tsx`, and th
 
 Reseed Supabase once, then run the live checks in this order, on the default model, on the direct route with memory off. Then bring the documents up to date, and have the whole branch reviewed.
 
-- [ ] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL` and `UNDERCOVER_MEMORY_ID` in `.env`, printing no value
-- [ ] `npm run seed` prints 26 claims, 51 policies and 50 customers into the `undercover` schema, and the Supabase MCP server shows the two documents with their versions
-- [ ] Steps 1, 3 and 4: with `npm run dev` running, `uv run -m agent CLM-1001` decides the claim as before, with no memory tool, and its decision record is complete: calculation, maker, date and manual version
-- [ ] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`, each decided with lookups in the context layer
-- [ ] A dispatch at N=25 on the queue page works the rest of the queue as before; the decisions are reported beside the last live run's
-- [ ] An evaluation of the evaluation set's five tiny claims on the Scoreboard; its scores are reported
-- [ ] Step 5: signed in as Dana Whitfield through the Playwright MCP server, CLM-1005's and CLM-1006's pages show the tool calls, the lookups with where each came from, Context used and the decision with its calculation (screenshots), with no errors in `browser_console_messages`
-- [ ] What the live runs spent, from the backend's records and the OpenRouter key's usage
-- [ ] `docs/SPEC.md`: the three sources of data, the routes, the context layer, the memory and the complete record
-- [ ] `docs/TECH_STACK.md`: the routes and the context layer's service, the memory, the six operations, the record, and the Deployment section's context layer package, handler and Function URL, the app reading `context/` only while seeding, and the agent's settings (`UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_CONTEXT`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_API`, and the AWS CLI's credentials and region)
-- [ ] `docs/PROCESS.md`: `npm run dev` starts the context layer, `check:context` in `npm run check`, and these live checks
-- [ ] `docs/CODE_STANDARDS.md`: how the agent reaches the app and the context layer, with one module for each route and the MCP client they share
-- [ ] `data/README.md`: the plans and the documents now come from `context/`, and the files in `data/` stay as they are
-- [ ] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
+- [x] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL` and `UNDERCOVER_MEMORY_ID` in `.env`, printing no value
+- [x] `npm run seed` prints 26 claims, 51 policies and 50 customers into the `undercover` schema, and the Supabase MCP server shows the two documents with their versions
+- [x] Steps 1, 3 and 4: with `npm run dev` running, `uv run -m agent CLM-1001` decides the claim as before, with no memory tool, and its decision record is complete: calculation, maker, date and manual version
+- [x] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`, each decided with lookups in the context layer
+- [x] A dispatch at N=25 on the queue page works the rest of the queue as before; the decisions are reported beside the last live run's
+- [x] An evaluation of the evaluation set's five tiny claims on the Scoreboard; its scores are reported
+- [x] Step 5: signed in as Dana Whitfield through the Playwright MCP server, CLM-1005's and CLM-1006's pages show the tool calls, the lookups with where each came from, Context used and the decision with its calculation (screenshots), with no errors in `browser_console_messages`
+- [x] What the live runs spent, from the backend's records and the OpenRouter key's usage
+- [x] `docs/SPEC.md`: the three sources of data, the routes, the context layer, the memory and the complete record
+- [x] `docs/TECH_STACK.md`: the routes and the context layer's service, the memory, the six operations, the record, and the Deployment section's context layer package, handler and Function URL, the app reading `context/` only while seeding, and the agent's settings (`UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_CONTEXT`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_API`, and the AWS CLI's credentials and region)
+- [x] `docs/PROCESS.md`: `npm run dev` starts the context layer, `check:context` in `npm run check`, and these live checks
+- [x] `docs/CODE_STANDARDS.md`: how the agent reaches the app and the context layer, with one module for each route and the MCP client they share
+- [x] `data/README.md`: the plans and the documents now come from `context/`, and the files in `data/` stay as they are
+- [x] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
 - [ ] A fresh subagent reviews the whole branch against `week3day2-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
 - [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
 

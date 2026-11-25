@@ -5,7 +5,7 @@ The data behind UnderCover Travel Insurance, a fictional insurer. Everything her
 ## The insurer's systems
 
 - `company.json`: company settings, including the $1,000 payout approval limit, which seeds the setting handlers can change.
-- `plans.json`: the three plans (Economy, Premium, First) with their limits, waiting periods and deductibles, and the three add-ons.
+- `plans.json`: the three plans (Economy, Premium, First) with their limits, waiting periods and deductibles, and the three add-ons. Seeding now takes the plans from `context/plans.yaml`.
 - `policies.json`: one policy per trip, with the plan, the add-ons, the purchase date, the trip and the travelers.
 - `customers.json`: contact details and claim history, with the date and a one line summary of each earlier claim. This is personal data.
 - `handlers.json`: the claims handlers, with the email address each signs in with and whether they can sign off payouts over the limit. Only Dana Whitfield can.
@@ -17,6 +17,10 @@ The data behind UnderCover Travel Insurance, a fictional insurer. Everything her
 
 - `policy_wording.md`: the contract with the customer. Short enough to fit in a prompt.
 - `claims_manual.md`: the internal handling manual. Longer, and it holds rules the wording does not, such as the third claim in 12 months, losses to wild animals and meals without receipts.
+
+## The context layer
+
+The plans and the two documents the app and the agent use now come from data governance's files in `context/`: `plans.yaml`, `policy_wording.md` and `claims_manual.md`, each document with its version in its front matter, beside the data dictionary, the glossary, the claim rules and the reference data. Seeding reads them from there, and the agent looks them up through the context layer. `plans.json`, `policy_wording.md` and `claims_manual.md` stay here as they are, for the labs, and the rest of `data/` still seeds our records.
 
 ## The evaluation set
 
