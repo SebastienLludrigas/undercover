@@ -2,6 +2,8 @@ import asyncio
 import inspect
 import itertools
 import json
+import threading
+import time
 
 import httpx
 import httpx2
@@ -312,11 +314,35 @@ def test_the_pool_has_four_connections_and_waits_for_one(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@localhost/db")
     monkeypatch.setattr(harness, "ConnectionPool", StandIn)
     monkeypatch.setattr(PostgresSaver, "setup", lambda self: None)
-    harness.pool.cache_clear()
+    harness.open_pool.cache_clear()
     harness.pool()
-    harness.pool.cache_clear()
+    harness.open_pool.cache_clear()
     assert made[0]["max_size"] == 4
     assert made[0]["timeout"] == 120
+
+
+def test_claim_runs_that_start_at_once_share_one_pool(monkeypatch):
+    made = []
+
+    class SlowToOpen:
+        def __init__(self, conninfo, **settings):
+            made.append(self)
+            time.sleep(0.2)
+
+        def __class_getitem__(cls, item):
+            return cls
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@localhost/db")
+    monkeypatch.setattr(harness, "ConnectionPool", SlowToOpen)
+    monkeypatch.setattr(PostgresSaver, "setup", lambda self: None)
+    harness.open_pool.cache_clear()
+    runs = [threading.Thread(target=harness.pool) for _ in range(25)]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.join()
+    harness.open_pool.cache_clear()
+    assert len(made) == 1
 
 
 def test_every_run_saves_each_step_before_the_next(client, run_id, monkeypatch):

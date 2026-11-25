@@ -253,7 +253,7 @@ decisions = Table(
     Column("section", String, nullable=False),
     Column("reason", String, nullable=False),
     Column("approval_limit", Float, nullable=False),
-    Column("calculation", JSON),
+    Column("calculation", JSON(none_as_null=True)),
     Column("decided_by", String, nullable=False),
     Column("decided_at", String, nullable=False),
     Column("manual_version", String, nullable=False),

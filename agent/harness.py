@@ -6,6 +6,7 @@ import contextvars
 import json
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterator
 from functools import cache
 from typing import Annotated, Any, TypedDict, cast
@@ -364,8 +365,19 @@ def after_decision(state: ClaimState) -> str:
     return "pay" if state["decision"]["decision"] == "approve" else END
 
 
-@cache
+POOL_OPENING = threading.Lock()
+"""Lets one claim run at a time ask for the pool, so claim runs that start at once
+wait for the first to open it rather than each open one of their own."""
+
+
 def pool() -> ConnectionPool[Connection[DictRow]]:
+    """The process's pool of connections to Postgres, opened once."""
+    with POOL_OPENING:
+        return open_pool()
+
+
+@cache
+def open_pool() -> ConnectionPool[Connection[DictRow]]:
     """Open the process's pool of connections to Postgres at DATABASE_URL, in the
     undercover schema, and set up the savers' tables once. Its claim runs share
     its 4 connections and wait for one rather than fail."""

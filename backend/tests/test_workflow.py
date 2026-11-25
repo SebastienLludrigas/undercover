@@ -1,5 +1,8 @@
 import pytest
+from sqlalchemy import select
 
+from backend.db import engine
+from backend.tables import decisions
 from backend.tests.conftest import MAKER, PRIYA, decide, file_calculation, signed_in_as
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
@@ -161,6 +164,9 @@ def test_a_decline_or_a_referral_holds_no_calculation(client, decision):
     found = decide(client, "CLM-1001", decision, 0).json()["decision"]
     assert found["calculation"] is None
     assert (found["decided_by"], found["manual_version"]) == (MAKER, "2026.2")
+    stored = select(decisions.c.calculation.is_(None))
+    with engine().connect() as db:
+        assert db.execute(stored).scalar_one() is True
 
 
 def test_an_approval_within_the_limit_is_in_progress_until_paid(client):
