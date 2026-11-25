@@ -123,6 +123,21 @@ def test_a_claim_stopped_after_it_was_saved_doesnt_save_again(
     assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
 
 
+def test_a_claim_stopped_while_it_was_saved_is_paid_when_memory_is_gone(
+    client, run_id, memory, monkeypatch
+):
+    def stopped(ops):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(memory, "batch", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        claim.work("CLM-1001", run_id, stub(*approve("CLM-1001", 420.0)))
+    monkeypatch.delenv("UNDERCOVER_MEMORY_ID")
+    assert claim.work("CLM-1001", None, stub()) == "CLM-1001  approve  $420.00"
+    assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
+    assert steps(client, "CLM-1001", "memory_save") == []
+
+
 def test_search_memory_finds_this_customers_earlier_claims_only(client, run_id, memory):
     memory.memories = MEMORIES
     model = stub(call("search_memory", query="earlier delays"), decide("decline", 0))
@@ -143,6 +158,16 @@ def test_without_a_memory_id_there_is_no_memory(client, run_id, monkeypatch):
     assert "search_memory" not in offered(model)
     assert built == []
     assert steps(client, "CLM-1001", "memory_save") == []
+
+
+def test_a_model_that_searches_without_memory_is_refused(client, run_id):
+    model = stub(call("search_memory", query="earlier claims"), decide("decline", 0))
+    assert claim.work("CLM-1001", run_id, model) == "CLM-1001  decline  $0.00"
+    [refusal] = [m for m in model.prompts[1] if isinstance(m, ToolMessage)]
+    assert refusal.status == "error"
+    assert refusal.text == "There is no memory to search on this claim."
+    reason = {"tool": "search_memory", "reason": refusal.text, "gateway": False}
+    assert steps(client, "CLM-1001", "refusal") == [reason]
 
 
 @pytest.mark.parametrize("error", [UNREACHABLE, DENIED], ids=["unreachable", "denied"])

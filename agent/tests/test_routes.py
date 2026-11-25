@@ -136,6 +136,20 @@ def test_a_refusal_by_the_app_reaches_the_model_on_each_route(client, route, run
     ]
 
 
+def test_a_tool_that_fails_otherwise_fails_the_claim_with_its_cause(
+    client, route, run_id, monkeypatch
+):
+    def down(url, auth, name, args):
+        raise ConnectionError("the context layer is down")
+
+    monkeypatch.setattr(mcp_client, "call", down)
+    model = stub(call("get_claim_rules"))
+    assert claim.work("CLM-1001", run_id, model) == (
+        "CLM-1001  failed: ConnectionError: the context layer is down; "
+        "back in the queue"
+    )
+
+
 def test_a_tool_the_gateway_refuses_is_a_refusal_and_the_work_goes_on(
     client, run_id, on_gateway
 ):

@@ -259,8 +259,8 @@ def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
 def refusal(
     error: httpx.HTTPStatusError | ToolException | ToolInvocationError,
 ) -> str:
-    """Give the refusal of the app or the context layer, on either route, or what
-    was wrong with the tool's arguments, back to the model as the tool's result."""
+    """The refusal of the app or the context layer, on either route, or what was
+    wrong with the tool's arguments, in words for the model."""
     if isinstance(error, ToolInvocationError):
         return error.message
     if isinstance(error, ToolException):
@@ -272,23 +272,29 @@ REFUSED_BY_GATEWAY = {"refused_by": "gateway"}
 """The artifact of a tool's result the Gateway refused."""
 
 
-def gateway_refusal(
+def refused_call(
     request: ToolCallRequest,
     execute: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
 ) -> ToolMessage | Command[Any]:
-    """Give a tool call the Gateway refused back to the model as a refusal, marked
-    as the Gateway's, so the claim's work goes on."""
+    """Give a refused tool call back to the model as the tool's result, so the
+    claim's work goes on: the Gateway's refusal marked as its, and the app's or the
+    context layer's, or invalid arguments, as `refusal` words them. Any other error
+    fails the claim with its own cause."""
     try:
         return execute(request)
-    except McpError as refused:
-        call = request.tool_call
-        return ToolMessage(
-            f"The Gateway refused the call: {refused}",
-            tool_call_id=call["id"],
-            name=call["name"],
-            status="error",
-            artifact=REFUSED_BY_GATEWAY,
-        )
+    except McpError as by_gateway:
+        reason = f"The Gateway refused the call: {by_gateway}"
+        artifact = REFUSED_BY_GATEWAY
+    except (httpx.HTTPStatusError, ToolException, ToolInvocationError) as refused:
+        reason, artifact = refusal(refused), None
+    call = request.tool_call
+    return ToolMessage(
+        reason,
+        tool_call_id=call["id"],
+        name=call["name"],
+        status="error",
+        artifact=artifact,
+    )
 
 
 def refusal_step(tool: str, reason: str, gateway: bool) -> api.Step:
@@ -301,16 +307,18 @@ def refusal_step(tool: str, reason: str, gateway: bool) -> api.Step:
 def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     """Save the claim and the claim agent's decision to memory, as the customer's
     message and the agent's, with the customer as the actor and the claim as the
-    session, and record what was saved as a step. The routing brings only a run with
-    memory here. When AgentCore can't be reached, log a warning: the claim keeps its
-    decision."""
+    session, and record what was saved as a step. A run without memory, as when work
+    carries on after memory was turned off, saves nothing. When AgentCore can't be
+    reached, log a warning: the claim keeps its decision."""
+    store = runtime.store
+    if store is None:
+        return {}
     context = runtime.context
     claim = api.get_claim(context.claim_id)
     saved = {
         "claim": {field: claim[field] for field in REMEMBERED_CLAIM},
         "decision": {field: state["decision"][field] for field in REMEMBERED_DECISION},
     }
-    store = cast(BaseStore, runtime.store)
     session = (context.customer_id, context.claim_id)
     try:
         store.put(session, "claim", {"message": HumanMessage(text(saved["claim"]))})
@@ -422,8 +430,8 @@ def claim_graph() -> Agent:
     builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
     tools = ToolNode(
         [*CLAIM_TOOLS, search_memory],
-        handle_tool_errors=refusal,
-        wrap_tool_call=gateway_refusal,
+        handle_tool_errors=False,
+        wrap_tool_call=refused_call,
     )
     builder.add_node("tools", tools)
     builder.add_node("remember", remember)

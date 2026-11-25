@@ -16,14 +16,14 @@ through its runtime context.
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from botocore.exceptions import BotoCoreError, ClientError
 from langchain.tools import ToolRuntime, tool
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import ToolException
-from langgraph.store.base import BaseStore, SearchItem
+from langgraph.store.base import SearchItem
 from langgraph.types import Command
 
 from agent import improver_api
@@ -164,7 +164,9 @@ def search_memory(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
     """Search what we remember about this claim's customer from their earlier
     claims."""
     context = runtime.context
-    store = cast(BaseStore, runtime.store)
+    store = runtime.store
+    if store is None:
+        raise ToolException("There is no memory to search on this claim.")
     try:
         memories = store.search(
             ("customers", context.customer_id), query=query, limit=MEMORIES

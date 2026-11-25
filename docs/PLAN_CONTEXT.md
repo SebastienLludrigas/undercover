@@ -186,8 +186,8 @@ Reseed Supabase once, then run the live checks in this order, on the default mod
 - [x] `docs/CODE_STANDARDS.md`: how the agent reaches the app and the context layer, with one module for each route and the MCP client they share
 - [x] `data/README.md`: the plans and the documents now come from `context/`, and the files in `data/` stay as they are
 - [x] `docs/STATUS.md` describes what's built, the live checks and what they cost, and the known gaps
-- [ ] A fresh subagent reviews the whole branch against `week3day2-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
-- [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
+- [x] A fresh subagent reviews the whole branch against `week3day2-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
+- [x] `npm run check` passes, both with `.env` in place and with it moved out of the way
 
 ## Not in this plan
 
