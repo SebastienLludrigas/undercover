@@ -23,7 +23,8 @@ NO_DECISION = "the agent finished without a decision"
 
 def tool_steps(message: ToolMessage, route: Route) -> list[api.Step]:
     """Turn a tool's result into steps: a refusal, marked when the Gateway refused
-    it, or the result, then the context layer's lookup if it gave one."""
+    it, or the result, then the context layer's lookup or the memory search if it
+    gave one."""
     name = route.name(message.name or "")
     if message.status == "error":
         gateway = message.artifact == harness.REFUSED_BY_GATEWAY
@@ -31,7 +32,8 @@ def tool_steps(message: ToolMessage, route: Route) -> list[api.Step]:
     result = {"name": name, "content": message.text}
     found: list[api.Step] = [{"kind": "tool_result", "content": json.dumps(result)}]
     if message.artifact is not None:
-        found.append({"kind": "lookup", "content": json.dumps(message.artifact)})
+        kind = "memory_search" if message.name == "search_memory" else "lookup"
+        found.append({"kind": kind, "content": json.dumps(message.artifact)})
     return found
 
 
@@ -149,11 +151,12 @@ def work(
     raised for the caller to wait out."""
     claim = api.get_claim(claim_id)
     agent = context(claim, run_id, llm, version, round_id)
+    store = harness.memory_store(claim)
     if claim["status"] == "in_progress":
-        return report(agent, lambda: harness.carry_on_claim_agent(agent, claim))
+        return report(agent, lambda: harness.carry_on_claim_agent(agent, claim, store))
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
-    return report(agent, lambda: harness.run_claim_agent(agent, thread_id))
+    return report(agent, lambda: harness.run_claim_agent(agent, thread_id, store))

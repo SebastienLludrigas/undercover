@@ -147,15 +147,15 @@ Move `calculate_payout` under the claim with `payout_calculations`, add section 
 
 Add `langgraph-checkpoint-aws`, the store for each claim run, the `remember` node, `search_memory`, the memory steps, memory for dispatches and the command line only, and the instructions.
 
-- [ ] `uv add langgraph-checkpoint-aws` locks a version, and `AgentCoreMemoryStore`'s signature in it is checked before use
-- [ ] Stub test, stand-in store: after the agent's decision, two events are saved under the claim's customer and the claim: the claim's summary, benefit, incident date and place and items as the customer's message, with neither the story nor the documents, and the decision with its payout, section and reason as the agent's; a `memory_save` step shows them
-- [ ] Stub test: nothing is saved for a claim the check referred, nor for an evaluation's copy
-- [ ] Stub test: a claim stopped after `remember` and carried on doesn't save again
-- [ ] Stub test: `search_memory` searches only `("customers", <the claim's customer>)`, returns the memories' text without the summary of the claim it's working on, never another customer's, and records a `memory_search` step with what it found
-- [ ] Stub test: with no `UNDERCOVER_MEMORY_ID`, and in an evaluation with it, the model is offered no `search_memory` and nothing is saved
-- [ ] Stub test: a store that can't reach AgentCore makes the save log a warning while the claim keeps its decision and is paid, and gives a search's error to the model as a refusal
-- [ ] `backend/instructions/claim.md` names the context layer and the memory as what the agent goes on, as goals; the improver's `INSTRUCTIONS` names the new tools
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] `uv add langgraph-checkpoint-aws` locks a version, and `AgentCoreMemoryStore`'s signature in it is checked before use
+- [x] Stub test, stand-in store: after the agent's decision, two events are saved under the claim's customer and the claim: the claim's summary, benefit, incident date and place and items as the customer's message, with neither the story nor the documents, and the decision with its payout, section and reason as the agent's; a `memory_save` step shows them
+- [x] Stub test: nothing is saved for a claim the check referred, nor for an evaluation's copy
+- [x] Stub test: a claim stopped after `remember` and carried on doesn't save again
+- [x] Stub test: `search_memory` searches only `("customers", <the claim's customer>)`, returns the memories' text without the summary of the claim it's working on, never another customer's, and records a `memory_search` step with what it found
+- [x] Stub test: with no `UNDERCOVER_MEMORY_ID`, and in an evaluation with it, the model is offered no `search_memory` and nothing is saved
+- [x] Stub test: a store that can't reach AgentCore makes the save log a warning while the claim keeps its decision and is paid, and gives a search's error to the model as a refusal
+- [x] `backend/instructions/claim.md` names the context layer and the memory as what the agent goes on, as goals; the improver's `INSTRUCTIONS` names the new tools
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 5: Every step on the claim page
 

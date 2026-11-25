@@ -13,9 +13,11 @@ from pydantic import Field
 from sqlalchemy import func, select
 
 from agent import api, harness, improver_api, service
+from agent.improver import INSTRUCTIONS
 from agent.tests.test_claim import STUB_MODEL, USAGE
 from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
 from agent.tests.test_service import HeldStub
+from agent.tools import CLAIM_TOOLS, search_memory
 from backend.db import engine
 from backend.tables import improver_calls
 
@@ -108,6 +110,11 @@ def round_runs(client, round_id):
 
 def last_message(stub):
     return stub.prompts[-1][-1].content
+
+
+def test_the_improver_knows_each_of_the_claim_agents_tools():
+    for tool in [*CLAIM_TOOLS, search_memory]:
+        assert f"`{tool.name}`" in INSTRUCTIONS
 
 
 def test_a_round_runs_the_first_evaluations_then_pauses_on_a_proposal(client, improver):

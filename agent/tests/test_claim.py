@@ -259,6 +259,7 @@ def test_the_graph_follows_the_design():
         "refer",
         "agent",
         "tools",
+        "remember",
         "pay",
         "__end__",
     }
@@ -270,8 +271,11 @@ def test_the_graph_follows_the_design():
         ("agent", "tools"),
         ("agent", "__end__"),
         ("tools", "agent"),
+        ("tools", "remember"),
         ("tools", "pay"),
         ("tools", "__end__"),
+        ("remember", "pay"),
+        ("remember", "__end__"),
         ("pay", "__end__"),
     }
 
@@ -319,8 +323,8 @@ def test_every_run_saves_each_step_before_the_next(client, run_id, monkeypatch):
     runs = []
     original = harness.claim_graph_with_saver
 
-    def spy():
-        graph = original()
+    def spy(store):
+        graph = original(store)
         stream = graph.stream
 
         def recorded(*args, **kwargs):
@@ -424,7 +428,7 @@ def test_a_held_payout_ends_the_claims_work(client, run_id, monkeypatch):
     client.post("/api/claims/CLM-1010/sign-off")
     paid = backend_claim(client, "CLM-1010")
     agent = claim.context(paid, None, model, None, None)
-    assert list(harness.carry_on_claim_agent(agent, paid)) == []
+    assert list(harness.carry_on_claim_agent(agent, paid, None)) == []
     assert (len(model.prompts), payments) == (3, [])
     assert backend_claim(client, "CLM-1010")["payment"] == paid["payment"]
 

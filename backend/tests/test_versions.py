@@ -98,3 +98,20 @@ def test_version_1s_instructions_work_from_sections(client):
     assert "`read_section`" in instructions
     assert "list_sections" not in instructions
     assert "## 10. How we work out your payment" not in instructions
+
+
+def test_version_1s_instructions_name_the_context_layer_and_memory(client):
+    instructions = client.get("/api/versions/current").json()["instructions"]
+    context_layer = [
+        "lookup_term",
+        "describe_fields",
+        "get_plan",
+        "get_claim_rules",
+        "search_reference_data",
+        "search_documents",
+        "read_section",
+    ]
+    for tool in [*context_layer, "search_memory"]:
+        assert f"`{tool}`" in instructions
+    assert "claims manual section 9" in instructions
+    assert "never guess" not in instructions

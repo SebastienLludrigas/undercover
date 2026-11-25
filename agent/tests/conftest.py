@@ -5,6 +5,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 
 from agent import api, dispatcher, gateway, harness, mcp_client, service
 from agent.tests.stand_in_gateway import StandInGateway
+from agent.tests.stand_in_memory import StandInMemory
 from agent.tests.test_claim import check_stub
 from backend import agent_service
 from backend.db import engine
@@ -187,6 +188,25 @@ def on_gateway(client, stand_in_gateway, monkeypatch):
     """Put the claim agent on the stand-in Gateway's route."""
     monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", GATEWAY_URL)
     return stand_in_gateway
+
+
+MEMORY_ID = "memory-stand-in"
+"""The UNDERCOVER_MEMORY_ID the tests turn memory on with."""
+
+
+@pytest.fixture
+def memory(monkeypatch):
+    """Turn memory on, with the stand-in in place of the AgentCore Memory each claim
+    run would build, which keeps the settings it is built with."""
+    found = StandInMemory()
+
+    def agentcore(**settings):
+        found.built.append(settings)
+        return found
+
+    monkeypatch.setenv("UNDERCOVER_MEMORY_ID", MEMORY_ID)
+    monkeypatch.setattr(harness, "AgentCoreMemoryStore", agentcore)
+    return found
 
 
 @pytest.fixture(params=["direct", "gateway"])

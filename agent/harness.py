@@ -1,15 +1,18 @@
 """The UnderCover Agent's harness: the models, the claim graph with the security
-check before the claim agent's model, where it saves its progress, and running the
-claim agent and the improver."""
+check before the claim agent's model, where it saves its progress, its memory of
+each customer, and running the claim agent and the improver."""
 
 import contextvars
 import json
+import logging
 import os
 from collections.abc import Callable, Iterator
 from functools import cache
 from typing import Annotated, Any, TypedDict, cast
 
+import boto3
 import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentState,
@@ -48,7 +51,9 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, RetryPolicy
+from langgraph_checkpoint_aws import AgentCoreMemoryStore
 from mcp.shared.exceptions import McpError
 from openai import OpenAIError
 from psycopg import Connection
@@ -66,8 +71,11 @@ from agent.tools import (
     ImproverContext,
     Route,
     is_allowed,
+    search_memory,
     text,
 )
+
+logger = logging.getLogger("uvicorn.error")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 120
@@ -85,6 +93,17 @@ CONNECTIONS = 4
 CONNECTION_WAIT = 120
 CONTEXT_URL = "http://127.0.0.1:8006/mcp"
 """The context layer on the laptop, when UNDERCOVER_CONTEXT isn't set."""
+REMEMBERED_CLAIM = (
+    "summary",
+    "claim_type",
+    "incident_date",
+    "incident_location",
+    "items",
+)
+"""What memory keeps of a claim: never the story, where a customer's text could try
+to instruct us, nor the documents, which hold whole medical records."""
+REMEMBERED_DECISION = ("decision", "payout", "section", "reason")
+"""What memory keeps of the claim agent's decision."""
 
 MODEL_RETRY = RetryPolicy(
     initial_interval=RETRY_DELAY, max_attempts=MODEL_RETRIES + 1, retry_on=OpenAIError
@@ -160,6 +179,18 @@ def claim_route() -> Route:
     return Direct(os.getenv("UNDERCOVER_CONTEXT") or CONTEXT_URL)
 
 
+def memory_store(claim: dict[str, Any]) -> BaseStore | None:
+    """The memory of each customer for a claim run, read as the run is built:
+    AgentCore Memory at UNDERCOVER_MEMORY_ID, in the AWS CLI's region, or none when
+    it isn't set or the claim is an evaluation's copy, so evaluations and their
+    scores don't depend on memory."""
+    memory_id = os.getenv("UNDERCOVER_MEMORY_ID")
+    if not memory_id or claim["copy_of"]:
+        return None
+    region = boto3.Session().region_name
+    return AgentCoreMemoryStore(memory_id=memory_id, region_name=region)
+
+
 def model_call(reply: BaseMessage) -> dict[str, Any]:
     """A reply's model, tokens and cost, as OpenRouter reports them."""
     usage = reply.response_metadata["token_usage"]
@@ -210,13 +241,14 @@ def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
 
 
 def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
-    """Call the model with the claim tools, within the limit of model calls, and
-    record the call."""
+    """Call the model with the claim tools, and `search_memory` when the run has
+    memory, within the limit of model calls, and record the call."""
     if state["model_calls"] >= MAX_MODEL_CALLS:
         raise TooManyModelCalls(
             f"the claim agent made {MAX_MODEL_CALLS} model calls without a decision"
         )
-    llm = runtime.context.model.bind_tools(CLAIM_TOOLS)
+    tools = [*CLAIM_TOOLS, search_memory] if runtime.store else CLAIM_TOOLS
+    llm = runtime.context.model.bind_tools(tools)
     prompt = [SystemMessage(runtime.context.instructions), *state["messages"]]
     reply = llm.invoke(prompt)
     record_model_call(runtime.context.claim_id, runtime.context.run_id, reply)
@@ -265,6 +297,32 @@ def refusal_step(tool: str, reason: str, gateway: bool) -> api.Step:
     return {"kind": "refusal", "content": json.dumps(content)}
 
 
+def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Save the claim and the claim agent's decision to memory, as the customer's
+    message and the agent's, with the customer as the actor and the claim as the
+    session, and record what was saved as a step. The routing brings only a run with
+    memory here. When AgentCore can't be reached, log a warning: the claim keeps its
+    decision."""
+    context = runtime.context
+    claim = api.get_claim(context.claim_id)
+    saved = {
+        "claim": {field: claim[field] for field in REMEMBERED_CLAIM},
+        "decision": {field: state["decision"][field] for field in REMEMBERED_DECISION},
+    }
+    store = cast(BaseStore, runtime.store)
+    session = (context.customer_id, context.claim_id)
+    try:
+        store.put(session, "claim", {"message": HumanMessage(text(saved["claim"]))})
+        decision = AIMessage(text(saved["decision"]))
+        store.put(session, "decision", {"message": decision})
+    except (BotoCoreError, ClientError) as error:
+        logger.warning("%s wasn't saved to memory: %s", context.claim_id, error)
+        return {}
+    step: api.Step = {"kind": "memory_save", "content": json.dumps(saved)}
+    api.record_step(context.claim_id, step)
+    return {}
+
+
 def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     """Pay the approved payout through the route, and keep the claim's status from
     the backend. A payment the Gateway refuses is recorded as its refusal, and the
@@ -290,12 +348,17 @@ def after_agent(state: ClaimState) -> str:
     return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
 
 
-def after_tools(state: ClaimState) -> str:
-    """Go back to the model until there is a decision; then pay an approval the
-    backend can pay at once, or stop: a payout held for a sign-off is paid by the
-    handler's sign-off."""
+def after_tools(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
+    """Go back to the model until there is a decision; then remember it when the
+    run has memory, or go on as after remembering it."""
     if not state["decision"]:
         return "agent"
+    return "remember" if runtime.store else after_decision(state)
+
+
+def after_decision(state: ClaimState) -> str:
+    """Pay an approval the backend can pay at once, or stop: a payout held for a
+    sign-off is paid by the handler's sign-off."""
     if state["status"] == "waiting_for_sign_off":
         return END
     return "pay" if state["decision"]["decision"] == "approve" else END
@@ -346,22 +409,28 @@ def claim_graph() -> Agent:
     builder.add_node("refer", refer)
     builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
     tools = ToolNode(
-        CLAIM_TOOLS, handle_tool_errors=refusal, wrap_tool_call=gateway_refusal
+        [*CLAIM_TOOLS, search_memory],
+        handle_tool_errors=refusal,
+        wrap_tool_call=gateway_refusal,
     )
     builder.add_node("tools", tools)
+    builder.add_node("remember", remember)
     builder.add_node("pay", pay)
     builder.add_edge(START, "screen")
     builder.add_conditional_edges("screen", after_screen, ["refer", "agent"])
     builder.add_edge("refer", END)
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
-    builder.add_conditional_edges("tools", after_tools, ["agent", "pay", END])
+    builder.add_conditional_edges(
+        "tools", after_tools, ["agent", "remember", "pay", END]
+    )
+    builder.add_conditional_edges("remember", after_decision, ["pay", END])
     builder.add_edge("pay", END)
     return builder.compile()
 
 
-def claim_graph_with_saver() -> Agent:
-    """The claim graph with a saver for one claim run."""
-    return claim_graph().copy(update={"checkpointer": checkpointer()})
+def claim_graph_with_saver(store: BaseStore | None = None) -> Agent:
+    """The claim graph with a saver for one claim run, and its memory if any."""
+    return claim_graph().copy(update={"checkpointer": checkpointer(), "store": store})
 
 
 def tracing() -> list[BaseCallbackHandler]:
@@ -390,12 +459,15 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
 
 
 def run_claim_graph(
-    context: ClaimContext, thread_id: str, work: ClaimState | None
+    context: ClaimContext,
+    thread_id: str,
+    work: ClaimState | None,
+    store: BaseStore | None,
 ) -> Iterator[AnyMessage]:
-    """Run the claim graph on the claim's thread, in the context's run if any,
-    traced in the claim's session and tagged with the run and its round, and yield
-    each new message as it comes. With no work, it goes on from the last saved
-    step."""
+    """Run the claim graph on the claim's thread, with its memory if any, in the
+    context's run if any, traced in the claim's session and tagged with the run and
+    its round, and yield each new message as it comes. With no work, it goes on from
+    the last saved step."""
     session_id = session(context.claim_id, thread_id)
     metadata: dict[str, Any] = {"langfuse_session_id": session_id}
     tags = [tag for tag in (context.run_id, context.round_id) if tag]
@@ -406,7 +478,7 @@ def run_claim_graph(
         "callbacks": tracing(),
         "metadata": metadata,
     }
-    updates = claim_graph_with_saver().stream(
+    updates = claim_graph_with_saver(store).stream(
         work, config, context=context, stream_mode="updates", durability="sync"
     )
     return messages(updates)
@@ -423,13 +495,15 @@ def start(claim_id: str) -> ClaimState:
     }
 
 
-def run_claim_agent(context: ClaimContext, thread_id: str) -> Iterator[AnyMessage]:
+def run_claim_agent(
+    context: ClaimContext, thread_id: str, store: BaseStore | None
+) -> Iterator[AnyMessage]:
     """Run the claim graph on a claim from the start, on the claim's thread."""
-    return run_claim_graph(context, thread_id, start(context.claim_id))
+    return run_claim_graph(context, thread_id, start(context.claim_id), store)
 
 
 def carry_on_claim_agent(
-    context: ClaimContext, claim: dict[str, Any]
+    context: ClaimContext, claim: dict[str, Any], store: BaseStore | None
 ) -> Iterator[AnyMessage]:
     """Carry the claim graph on where it stopped, on the claim's thread: from the
     start when nothing was saved and there is no decision, otherwise from the last
@@ -438,9 +512,8 @@ def carry_on_claim_agent(
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     saved = claim_graph_with_saver().get_state(config)
     fresh = saved.created_at is None and not claim["decision"]
-    return run_claim_graph(
-        context, thread_id, start(claim["claim_id"]) if fresh else None
-    )
+    work = start(claim["claim_id"]) if fresh else None
+    return run_claim_graph(context, thread_id, work, store)
 
 
 def improver_model() -> ChatOpenAI:

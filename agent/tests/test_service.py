@@ -205,6 +205,21 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
     assert all(c["started_at"] for c in run["claims"])
 
 
+def test_a_dispatch_remembers_each_claim_it_decides(client, referring, memory):
+    run = api.get_run(start().json()["run_id"])
+    assert {c["status"] for c in run["claims"]} == {"decided"}
+    assert sorted({session for _, session, _ in memory.events}) == SIX
+    assert len(memory.events) == 2 * len(SIX)
+    assert "search_memory" in [t.name for t in referring.bound]
+
+
+def test_an_evaluation_has_no_memory(client, referring, memory):
+    run = api.get_run(post(*TINY_EVALUATION).json()["run_id"])
+    assert {c["status"] for c in run["claims"]} == {"decided"}
+    assert memory.built == memory.events == []
+    assert "search_memory" not in [t.name for t in referring.bound]
+
+
 @pytest.mark.parametrize(
     ("first", "second", "holder"),
     [

@@ -49,9 +49,11 @@ class ClaimStub(GenericFakeChatModel):
     calls: dict[str, int] = Field(default_factory=dict)
     inside: int = 0
     most: int = 0
+    bound: list = Field(default_factory=list)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
     def bind_tools(self, tools, **kwargs):
+        self.bound = list(tools)
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):

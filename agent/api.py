@@ -57,7 +57,14 @@ class Line(BaseModel):
 
 
 StepKind = Literal[
-    "screening", "tool_call", "tool_result", "lookup", "refusal", "message"
+    "screening",
+    "tool_call",
+    "tool_result",
+    "lookup",
+    "memory_search",
+    "memory_save",
+    "refusal",
+    "message",
 ]
 
 

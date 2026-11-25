@@ -7,6 +7,8 @@ customer, so the model acts only on its own claim and reads only its own custome
 data (claims manual section 11). `record_decision` also puts the decision and the
 claim's status in the claim graph's state. Each of the context layer's tools also
 gives, as its artifact, a lookup: what was looked up and the files it came from.
+`search_memory` searches the claim run's memory of the customer, outside the route,
+and gives what it found as its artifact.
 The improver's tools have the lab's names, and what they need from the round comes
 through its runtime context.
 """
@@ -14,11 +16,14 @@ through its runtime context.
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
+from botocore.exceptions import BotoCoreError, ClientError
 from langchain.tools import ToolRuntime, tool
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import ToolMessage
+from langchain_core.tools import ToolException
+from langgraph.store.base import BaseStore, SearchItem
 from langgraph.types import Command
 
 from agent import improver_api
@@ -141,6 +146,33 @@ def read_section(
     """Read one numbered section of the policy wording or the claims manual."""
     what = f"section {number} of the {document.replace('_', ' ')}"
     return look_up(runtime, "read_section", what, document=document, number=number)
+
+
+MEMORIES = 5
+"""The most memories one search of memory gives."""
+
+
+def of_this_claim(memory: SearchItem, context: ClaimContext) -> bool:
+    """Whether a memory is the summary of the claim being worked, which AgentCore
+    keeps under the claim's own namespace."""
+    namespace = f"/customers/{context.customer_id}/claims/{context.claim_id}"
+    return namespace in (path.rstrip("/") for path in memory.value["namespaces"])
+
+
+@tool(response_format="content_and_artifact")
+def search_memory(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+    """Search what we remember about this claim's customer from their earlier
+    claims."""
+    context = runtime.context
+    store = cast(BaseStore, runtime.store)
+    try:
+        memories = store.search(
+            ("customers", context.customer_id), query=query, limit=MEMORIES
+        )
+    except (BotoCoreError, ClientError) as error:
+        raise ToolException(f"Memory couldn't be searched: {error}") from error
+    found = [m.value["content"] for m in memories if not of_this_claim(m, context)]
+    return text(found), {"query": query, "found": found}
 
 
 @tool(parse_docstring=True)

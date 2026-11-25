@@ -23,9 +23,16 @@ agent that decides travel insurance claims. Your goal is a better version of its
 configuration by UnderCover's rule, within your round's spending limit.
 
 The claim agent's configuration is its instructions, its model and its reasoning \
-effort. It works from its instructions, the policy wording and the claims manual, \
-which it reads section by section, the claim, the customer's policy and their \
-earlier claims, with tools to search and read sections and to work out a payout.
+effort. It works from its instructions, the claim, the customer's policy and their \
+earlier claims (`get_claim`, `get_policy`, `get_claim_history`), and UnderCover's \
+context layer: what terms and fields mean (`lookup_term`, `describe_fields`), the \
+plans (`get_plan`), the claim rules (`get_claim_rules`), reference data \
+(`search_reference_data`), and the policy wording and the claims manual, which it \
+searches and reads section by section (`search_documents`, `read_section`). It \
+works out a payout with `calculate_payout` and records its decision with \
+`record_decision`. In a dispatch it also has `search_memory`, what we remember of \
+the customer's earlier claims; evaluations have no memory, so their scores never \
+depend on it.
 
 A change must help on claims you haven't seen, so it never names a claim. Nothing \
 you propose takes effect until a handler approves it, and a handler who rejects a \

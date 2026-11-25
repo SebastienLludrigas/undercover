@@ -117,6 +117,8 @@ export interface Step {
     | "tool_call"
     | "tool_result"
     | "lookup"
+    | "memory_search"
+    | "memory_save"
     | "refusal"
     | "message"
     | "error";
