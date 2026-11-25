@@ -5,8 +5,10 @@ or the direct route, named after it, and returns its JSON as text. It fills in w
 the agent knows from its runtime context: the claim's id, its policy and its
 customer, so the model acts only on its own claim and reads only its own customer's
 data (claims manual section 11). `record_decision` also puts the decision and the
-claim's status in the claim graph's state. The improver's tools have the lab's
-names, and what they need from the round comes through its runtime context.
+claim's status in the claim graph's state. Each of the context layer's tools also
+gives, as its artifact, a lookup: what was looked up and the files it came from.
+The improver's tools have the lab's names, and what they need from the round comes
+through its runtime context.
 """
 
 import json
@@ -20,11 +22,14 @@ from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from agent import improver_api
-from agent.api import Benefit, Document, Line
+from agent.api import Benefit, Line
 from agent.direct import Direct
 from agent.gateway import Gateway
 
 Route = Direct | Gateway
+
+Document = Literal["policy_wording", "claims_manual"]
+Lookup = tuple[str, dict[str, Any]]
 
 
 @dataclass
@@ -73,19 +78,69 @@ def get_claim_history(runtime: ToolRuntime[ClaimContext]) -> str:
     return text(context.route.get_claim_history(context.customer_id))
 
 
-@tool
-def list_sections(document: Document, runtime: ToolRuntime[ClaimContext]) -> str:
-    """List the sections of the policy wording or the claims manual: the number
-    and title of each."""
-    return text(runtime.context.route.list_sections(document))
+def look_up(
+    runtime: ToolRuntime[ClaimContext], tool: str, what: str, **args: Any
+) -> Lookup:
+    """Call one of the context layer's tools on the claim's route, and give its
+    answer with the lookup: the tool, what was looked up and the files it came
+    from, each with its system, owner and review date."""
+    answer = json.loads(runtime.context.route.context(tool, args))
+    return text(answer), {"tool": tool, "what": what, "sources": answer["sources"]}
 
 
-@tool
+@tool(response_format="content_and_artifact")
+def lookup_term(term: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+    """Define a term of the policy wording, with the sections it comes from."""
+    return look_up(runtime, "lookup_term", f'the term "{term}"', term=term)
+
+
+@tool(response_format="content_and_artifact")
+def describe_fields(
+    record: Literal["claim", "policy", "previous_claim"],
+    runtime: ToolRuntime[ClaimContext],
+) -> Lookup:
+    """Describe what each field of a claim, a policy or a previous claim means."""
+    what = f"the fields of a {record.replace('_', ' ')}"
+    return look_up(runtime, "describe_fields", what, record=record)
+
+
+@tool(response_format="content_and_artifact")
+def get_plan(
+    plan: Literal["economy", "premium", "first"], runtime: ToolRuntime[ClaimContext]
+) -> Lookup:
+    """Get a plan's limits, waiting periods and deductible, and the add-ons."""
+    return look_up(runtime, "get_plan", f"the {plan} plan", plan=plan)
+
+
+@tool(response_format="content_and_artifact")
+def get_claim_rules(runtime: ToolRuntime[ClaimContext]) -> Lookup:
+    """Get the rules claims operations applies to every claim."""
+    return look_up(runtime, "get_claim_rules", "the claim rules")
+
+
+@tool(response_format="content_and_artifact")
+def search_reference_data(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+    """Find outside facts, such as storms, strikes and prices, containing every
+    word of the query."""
+    what = f'a search for "{query}"'
+    return look_up(runtime, "search_reference_data", what, query=query)
+
+
+@tool(response_format="content_and_artifact")
+def search_documents(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+    """Find the sections of the policy wording and the claims manual whose title or
+    text contains every word of the query."""
+    what = f'a search for "{query}"'
+    return look_up(runtime, "search_documents", what, query=query)
+
+
+@tool(response_format="content_and_artifact")
 def read_section(
     document: Document, number: int, runtime: ToolRuntime[ClaimContext]
-) -> str:
-    """Read one section of the policy wording or the claims manual by its number."""
-    return text(runtime.context.route.read_section(document, number))
+) -> Lookup:
+    """Read one numbered section of the policy wording or the claims manual."""
+    what = f"section {number} of the {document.replace('_', ' ')}"
+    return look_up(runtime, "read_section", what, document=document, number=number)
 
 
 @tool(parse_docstring=True)
@@ -148,7 +203,12 @@ CLAIM_TOOLS = [
     get_claim,
     get_policy,
     get_claim_history,
-    list_sections,
+    lookup_term,
+    describe_fields,
+    get_plan,
+    get_claim_rules,
+    search_reference_data,
+    search_documents,
     read_section,
     calculate_payout,
     record_decision,

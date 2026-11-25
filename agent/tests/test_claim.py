@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 import itertools
 import json
@@ -27,6 +28,7 @@ from agent.tools import CLAIM_TOOLS
 from backend.db import engine
 from backend.tables import model_calls, settings, work_times
 from backend.tests.test_runs import DISPATCH
+from context.server import build_server
 
 NO_DECISION = "I could not decide this claim."
 REQUEST = httpx2.Request("POST", harness.OPENROUTER_BASE_URL)
@@ -210,10 +212,21 @@ def run_id(client):
     return "run-1"
 
 
-def test_tools_are_backend_operations(client):
+CONTEXT_TOOLS = [
+    "lookup_term",
+    "describe_fields",
+    "get_plan",
+    "get_claim_rules",
+    "search_reference_data",
+    "search_documents",
+    "read_section",
+]
+
+
+def test_tools_are_the_apps_operations_then_the_context_layers(client):
     operations = {
         operation["operationId"]
-        for path in client.get("/openapi.json").json()["paths"].values()
+        for path in client.get("/api/agent/openapi.json").json()["paths"].values()
         for operation in path.values()
     }
     tool_names = [t.name for t in CLAIM_TOOLS]
@@ -221,12 +234,13 @@ def test_tools_are_backend_operations(client):
         "get_claim",
         "get_policy",
         "get_claim_history",
-        "list_sections",
-        "read_section",
+        *CONTEXT_TOOLS,
         "calculate_payout",
         "record_decision",
     ]
-    assert set(tool_names) <= operations
+    context_layer = asyncio.run(build_server().list_tools())
+    assert [tool.name for tool in context_layer] == CONTEXT_TOOLS
+    assert set(tool_names) - set(CONTEXT_TOOLS) <= operations
 
 
 def test_the_graph_follows_the_design():
@@ -323,7 +337,7 @@ def test_read_tools(client, run_id):
         call("get_claim"),
         call("get_policy"),
         call("get_claim_history"),
-        call("list_sections", document="claims_manual"),
+        call("search_documents", query="trip delay"),
         call("read_section", document="policy_wording", number=3),
     )
     claim.work("CLM-1001", run_id, model)
@@ -331,7 +345,10 @@ def test_read_tools(client, run_id):
     assert json.loads(found["get_claim"])["claim_id"] == "CLM-1001"
     assert json.loads(found["get_policy"])["policy_id"] == "POL-2001"
     assert "CLM-0412" in found["get_claim_history"]
-    assert len(json.loads(found["list_sections"])) == 14
+    sections = json.loads(found["search_documents"])["sections"]
+    assert {"document": "policy_wording", "number": 3} in [
+        {"document": s["document"], "number": s["number"]} for s in sections
+    ]
     assert json.loads(found["read_section"])["title"] == "Trip Delay"
 
 
@@ -348,13 +365,12 @@ def test_work_claim_within_the_limit(client, run_id):
         call("get_claim"),
         call("get_policy"),
         call("get_claim_history"),
-        call("list_sections", document="policy_wording"),
         call("read_section", document="policy_wording", number=3),
         work_out_payout(),
         decide("approve", 420.0),
     )
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
-    assert len(model.prompts) == 7
+    assert len(model.prompts) == 6
     found = client.get("/api/claims/CLM-1001").json()
     assert found["status"] == "decided"
     assert found["run_id"] == run_id
@@ -363,11 +379,18 @@ def test_work_claim_within_the_limit(client, run_id):
     assert [s["kind"] for s in steps] == ["screening"] + [
         "tool_call",
         "tool_result",
-    ] * 7
-    assert names(steps) == [t.name for t in CLAIM_TOOLS]
-    section = json.loads(json.loads(steps[10]["content"])["content"])
+    ] * 4 + ["lookup"] + ["tool_call", "tool_result"] * 2
+    assert names(steps) == [
+        "get_claim",
+        "get_policy",
+        "get_claim_history",
+        "read_section",
+        "calculate_payout",
+        "record_decision",
+    ]
+    section = json.loads(json.loads(steps[8]["content"])["content"])
     assert (section["document"], section["title"]) == ("policy_wording", "Trip Delay")
-    calculation = json.loads(json.loads(steps[12]["content"])["content"])
+    calculation = json.loads(json.loads(steps[11]["content"])["content"])
     assert calculation["payout"] == 420.0
 
 
@@ -737,8 +760,6 @@ def test_the_agent_cant_read_the_scoreboard():
         "get_claim",
         "get_policy",
         "get_claim_history",
-        "list_sections",
-        "read_section",
         "calculate_payout",
         "get_current_version",
         "get_version",

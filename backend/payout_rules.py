@@ -1,8 +1,8 @@
 """UnderCover's payout rules for an approved claim.
 
-The rules come from section 10 of the policy wording, the plan limits in plans.json
-and sections 6, 7 and 10 of the claims manual. The plans and the approval limit are
-passed in from the company settings.
+The rules come from section 10 of the policy wording, the plan limits in
+context/plans.yaml and sections 6, 7 and 10 of the claims manual. The plans and the
+approval limit are passed in from the company settings.
 """
 
 from math import ceil, inf

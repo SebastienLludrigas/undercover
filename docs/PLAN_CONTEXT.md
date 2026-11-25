@@ -115,19 +115,19 @@ Add `ClaimContext`'s ids, version and route, `agent/direct.py`, `agent/gateway.p
 
 Add the `context` package, its group, `check:context` and `dev:context`; seed the plans and the `documents` table from `context/`; remove the app's section operations; add the seven tools to both routes and the `lookup` step.
 
-- [ ] pytest (context), on the real files: `lookup_term("unattended")` and `lookup_term("UNATTENDED")` give the same definition with its sections; an unknown term gives the glossary's terms; `describe_fields` for each of the three records; `get_plan` for each plan, with the deductible's benefits and the add-ons; `get_claim_rules`; `search_reference_data("lisbon STRIKE")` finds the Lisbon strike with its topic, and a query with one word that no fact has finds nothing; `search_documents` finds sections of both documents, each with its file; `read_section("claims_manual", 14)` gives section 14 "Records"; `read_section("claims_manual", 99)` is refused, naming the section
-- [ ] pytest (context): every answer names its file with its system, owner and review date; no section holds front matter; the tools still answer after reading files is made to fail, so the files were read once at import
-- [ ] pytest (context): the server lists exactly seven tools, each read-only with a one-line description and no optional input
-- [ ] pytest (context): `handler`, called twice in one process with Function URL events and a Function URL's host, lists the tools, then calls `get_claim_rules`; both succeed
-- [ ] `npm run check:context` passes, and `uv pip list` in `.venv` is the same before and after it
-- [ ] `uv run -m backend.seed` into the scratchpad prints the same counts as before, `git status data context` shows no change, and `grep -rn "plans.json\|policy_wording.md\|claims_manual.md" backend agent --include=*.py` finds nothing outside tests
-- [ ] pytest: after seeding, the `documents` table holds the wording at 2026.1 and the manual at 2026.2, without front matter; `settings` has no document; the payout tests pass unchanged on the plans from `plans.yaml`
-- [ ] pytest: the agent's API document holds exactly the six operations, and `/api/documents/claims_manual/sections` answers 404
-- [ ] Stub test, direct route: the model's context tools reach the context layer's server and answer; each records a `lookup` step with its file
-- [ ] Stub test, Gateway route: the same tools reach the stand-in as `undercover-context___<tool>`
-- [ ] `npm run check:server` passes with `pyyaml` in the `server` group
-- [ ] With `npm run dev` running, its four parts start, and a script calls `lookup_term` and `read_section` through the direct route's context client at `http://127.0.0.1:8006/mcp` and prints their answers, with no model
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] pytest (context), on the real files: `lookup_term("unattended")` and `lookup_term("UNATTENDED")` give the same definition with its sections; an unknown term gives the glossary's terms; `describe_fields` for each of the three records; `get_plan` for each plan, with the deductible's benefits and the add-ons; `get_claim_rules`; `search_reference_data("lisbon STRIKE")` finds the Lisbon strike with its topic, and a query with one word that no fact has finds nothing; `search_documents` finds sections of both documents, each with its file; `read_section("claims_manual", 14)` gives section 14 "Records"; `read_section("claims_manual", 99)` is refused, naming the section
+- [x] pytest (context): every answer names its file with its system, owner and review date; no section holds front matter; the tools still answer after reading files is made to fail, so the files were read once at import
+- [x] pytest (context): the server lists exactly seven tools, each read-only with a one-line description and no optional input
+- [x] pytest (context): `handler`, called twice in one process with Function URL events and a Function URL's host, lists the tools, then calls `get_claim_rules`; both succeed
+- [x] `npm run check:context` passes, and `uv pip list` in `.venv` is the same before and after it
+- [x] `uv run -m backend.seed` into the scratchpad prints the same counts as before, `git status data context` shows no change, and `grep -rn "plans.json\|policy_wording.md\|claims_manual.md" backend agent --include=*.py` finds nothing outside tests
+- [x] pytest: after seeding, the `documents` table holds the wording at 2026.1 and the manual at 2026.2, without front matter; `settings` has no document; the payout tests pass unchanged on the plans from `plans.yaml`
+- [x] pytest: the agent's API document holds exactly the six operations, and `/api/documents/claims_manual/sections` answers 404
+- [x] Stub test, direct route: the model's context tools reach the context layer's server and answer; each records a `lookup` step with its file
+- [x] Stub test, Gateway route: the same tools reach the stand-in as `undercover-context___<tool>`
+- [x] `npm run check:server` passes with `pyyaml` in the `server` group
+- [x] With `npm run dev` running, its four parts start, and a script calls `lookup_term` and `read_section` through the direct route's context client at `http://127.0.0.1:8006/mcp` and prints their answers, with no model
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 3: A complete decision record
 

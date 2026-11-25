@@ -5,12 +5,10 @@ from backend.tests.conftest import AGENT, DANA, signed_in_as
 
 DOCUMENT = "/api/agent/openapi.json"
 
-EIGHT = {
+SIX = {
     "get_claim",
     "get_policy",
     "get_claim_history",
-    "list_sections",
-    "read_section",
     "calculate_payout",
     "record_decision",
     "pay_claim",
@@ -29,9 +27,15 @@ def operations(found):
     ]
 
 
-def test_the_document_holds_the_claim_agents_eight_operations(client):
+def test_the_document_holds_the_claim_agents_six_operations(client):
     found = document(TestClient(app, headers=AGENT))
-    assert sorted(op["operationId"] for _, _, op in operations(found)) == sorted(EIGHT)
+    assert sorted(op["operationId"] for _, _, op in operations(found)) == sorted(SIX)
+
+
+def test_the_app_no_longer_serves_the_documents_sections(client):
+    agent = TestClient(app, headers=AGENT)
+    assert agent.get("/api/documents/claims_manual/sections").status_code == 404
+    assert agent.get("/api/documents/claims_manual/sections/14").status_code == 404
 
 
 def test_each_operation_is_the_backends_own_without_its_security(client):

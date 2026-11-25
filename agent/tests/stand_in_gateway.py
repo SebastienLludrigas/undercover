@@ -3,9 +3,10 @@ tools are named as the Gateway names them, `<target>___<operation>`.
 
 The app's tools come from the claim agent's API document, as the Gateway makes
 them, and go to the app in the test process with the agent's key, as the Gateway's
-credential provider sends it. Every request must be signed with AWS Signature
-Version 4 for `bedrock-agentcore`. As the Gateway's Policy does, it refuses a
-payment over $1,000, or any tool it's told to deny, with a JSON-RPC error.
+credential provider sends it. The context layer's tools are its server's own, in the
+test process. Every request must be signed with AWS Signature Version 4 for
+`bedrock-agentcore`. As the Gateway's Policy does, it refuses a payment over $1,000,
+or any tool it's told to deny, with a JSON-RPC error.
 """
 
 import re
@@ -22,8 +23,10 @@ from starlette.types import Receive, Scope, Send
 
 from backend.main import app
 from backend.tests.conftest import AGENT
+from context.server import build_server
 
 APP = "undercover-app"
+CONTEXT = "undercover-context"
 POLICY_LIMIT = 1000
 
 SIGNATURE = re.compile(
@@ -63,6 +66,7 @@ class StandInGateway:
         self.calls: list[str] = []
         self.signed_with: set[tuple[str, str]] = set()
         self.operations = app_operations()
+        self.context = build_server()
         self.server = Server("undercover-gateway")
         self.server.list_tools()(self.list_tools)
         self.server.call_tool(validate_input=False)(self.call_tool)
@@ -83,7 +87,7 @@ class StandInGateway:
             raise McpError(types.ErrorData(code=types.INVALID_REQUEST, message=denied))
 
     async def list_tools(self) -> list[types.Tool]:
-        return [
+        app_tools = [
             types.Tool(
                 name=name,
                 description=operation["description"],
@@ -94,8 +98,25 @@ class StandInGateway:
             )
             for name, operation in self.operations.items()
         ]
+        context_tools = [
+            types.Tool(
+                name=f"{CONTEXT}___{tool.name}",
+                description=tool.description,
+                inputSchema=tool.inputSchema,
+            )
+            for tool in await self.context.list_tools()
+        ]
+        return app_tools + context_tools
 
-    async def call_tool(
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Send the call to its target, and give back its answer, or raise it as an
+        error."""
+        target, tool = name.split("___")
+        if target == CONTEXT:
+            return await self.context.call_tool(tool, arguments)
+        return await self.call_app(name, arguments)
+
+    async def call_app(
         self, name: str, arguments: dict[str, Any]
     ) -> list[types.TextContent]:
         """Send the call to the app with the agent's key, and give back its answer,

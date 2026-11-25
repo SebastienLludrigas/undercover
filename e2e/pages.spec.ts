@@ -22,7 +22,7 @@ test("the header opens the configuration, with version 1 current", async ({
   await expect(current.getByText("Version 1")).toBeVisible();
   await expect(current.getByText("Current", { exact: true })).toBeVisible();
   await expect(
-    current.getByText(/`read_section` the text of one section/),
+    current.getByText(/`read_section` gives the text of one section/),
   ).toBeVisible();
 });
 

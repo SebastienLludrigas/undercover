@@ -23,13 +23,16 @@ NO_DECISION = "the agent finished without a decision"
 
 def tool_steps(message: ToolMessage, route: Route) -> list[api.Step]:
     """Turn a tool's result into steps: a refusal, marked when the Gateway refused
-    it, or the result."""
+    it, or the result, then the context layer's lookup if it gave one."""
     name = route.name(message.name or "")
     if message.status == "error":
         gateway = message.artifact == harness.REFUSED_BY_GATEWAY
         return [harness.refusal_step(name, message.text, gateway)]
     result = {"name": name, "content": message.text}
-    return [{"kind": "tool_result", "content": json.dumps(result)}]
+    found: list[api.Step] = [{"kind": "tool_result", "content": json.dumps(result)}]
+    if message.artifact is not None:
+        found.append({"kind": "lookup", "content": json.dumps(message.artifact)})
+    return found
 
 
 def steps(message: AnyMessage, route: Route) -> list[api.Step]:

@@ -14,8 +14,6 @@ from backend.tests.test_settings import VALUES
 ANYONE = ["health"]
 
 AGENT_KEY = [
-    "list_sections",
-    "read_section",
     "calculate_payout",
     "get_current_version",
     "get_version",

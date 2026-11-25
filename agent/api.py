@@ -15,8 +15,6 @@ from pydantic import BaseModel, Field
 BACKEND_URL = "http://localhost:8000"
 """The backend's address when UNDERCOVER_API isn't set."""
 
-Document = Literal["policy_wording", "claims_manual"]
-
 Benefit = Literal[
     "trip_cancellation",
     "trip_interruption",
@@ -58,7 +56,9 @@ class Line(BaseModel):
     )
 
 
-StepKind = Literal["screening", "tool_call", "tool_result", "refusal", "message"]
+StepKind = Literal[
+    "screening", "tool_call", "tool_result", "lookup", "refusal", "message"
+]
 
 
 class Step(TypedDict):
@@ -116,16 +116,6 @@ def get_policy(policy_id: str) -> dict[str, Any]:
 def get_claim_history(customer_id: str) -> dict[str, Any]:
     """Get a customer's earlier claims."""
     return request("GET", f"/customers/{customer_id}/claims")
-
-
-def list_sections(document: Document) -> list[dict[str, Any]]:
-    """List a document's sections, each with its number and title."""
-    return request("GET", f"/documents/{document}/sections")
-
-
-def read_section(document: Document, number: int) -> dict[str, Any]:
-    """Read one section of a document."""
-    return request("GET", f"/documents/{document}/sections/{number}")
 
 
 def calculate_payout(

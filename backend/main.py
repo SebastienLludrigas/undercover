@@ -13,7 +13,6 @@ from backend import (
     claims,
     configuration,
     dashboard,
-    documents,
     evaluations,
     payouts,
     proposals,
@@ -47,7 +46,6 @@ app = FastAPI(
 app.include_router(agent_openapi.router)
 app.include_router(claims.router)
 app.include_router(configuration.router)
-app.include_router(documents.router)
 app.include_router(evaluations.router)
 app.include_router(payouts.router)
 app.include_router(proposals.router)

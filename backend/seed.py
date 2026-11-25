@@ -1,21 +1,26 @@
 """Build the UnderCover database from the business data in data/, with the answer
-key from data/evals/: the held-out claims and the handlers' decisions."""
+key from data/evals/: the held-out claims and the handlers' decisions. The plans and
+the two documents come from data governance's files in context/."""
 
 import json
 from typing import Any
 
+import yaml
 from sqlalchemy import Engine, insert
 from sqlalchemy.schema import CreateSchema
 
 from backend.db import ROOT, SCHEMA, db_path, engine, is_postgres, now
 from backend.tables import (
     configuration_versions,
+    documents,
     metadata,
     recipe_versions,
     settings,
 )
 
 DATA = ROOT / "data"
+CONTEXT = ROOT / "context"
+DOCUMENTS = ["policy_wording", "claims_manual"]
 
 CLAIM_STATUS = {"open": "waiting"}
 
@@ -79,18 +84,31 @@ def records() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def plans() -> dict[str, Any]:
+    """Read the plans from context/, without their source."""
+    found = yaml.safe_load((CONTEXT / "plans.yaml").read_text(encoding="utf-8"))
+    return {key: value for key, value in found.items() if key != "source"}
+
+
 def company_settings() -> list[dict[str, Any]]:
-    """Read the company settings, the improvement settings, the models allowed, the
-    plans, the policy wording and the claims manual as key and value."""
+    """Read the company settings, the improvement settings, the models allowed and
+    the plans as key and value."""
     values = {
         **load("company.json"),
         **load("improvement.json"),
         "models_allowed": load("models.json"),
-        "plans": load("plans.json"),
-        "policy_wording": (DATA / "policy_wording.md").read_text(encoding="utf-8"),
-        "claims_manual": (DATA / "claims_manual.md").read_text(encoding="utf-8"),
+        "plans": plans(),
     }
     return [{"key": key, "value": value} for key, value in values.items()]
+
+
+def document(name: str) -> dict[str, Any]:
+    """Read one document from context/: its version from its front matter, and its
+    text without it."""
+    text = (CONTEXT / f"{name}.md").read_text(encoding="utf-8")
+    _, front, body = text.split("---", 2)
+    version = yaml.safe_load(front)["version"]
+    return {"document": name, "version": version, "text": body.strip()}
 
 
 def first_version() -> dict[str, Any]:
@@ -137,6 +155,7 @@ def seed(on: Engine) -> dict[str, int]:
         metadata.drop_all(db)
         metadata.create_all(db)
         db.execute(insert(settings), company_settings())
+        db.execute(insert(documents), [document(name) for name in DOCUMENTS])
         db.execute(insert(configuration_versions).values(first_version()))
         db.execute(insert(recipe_versions).values(first_recipe()))
         for table, rows in tables.items():

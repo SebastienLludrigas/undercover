@@ -18,6 +18,7 @@ from backend.tests.conftest import (  # noqa: F401
     signed_in_as,
     test_keys,
 )
+from context.server import build_server
 
 
 class Recorder(BaseCallbackHandler):
@@ -139,27 +140,45 @@ class AppTransport(httpx.BaseTransport):
 class Servers(httpx.AsyncBaseTransport):
     """Send the MCP client's requests to servers in the test process, by host."""
 
-    def __init__(self, servers):
-        self.transports = {
-            host: httpx.ASGITransport(app=server) for host, server in servers.items()
-        }
+    def __init__(self):
+        self.transports = {}
+
+    def serve(self, host, server):
+        self.transports[host] = httpx.ASGITransport(app=server)
 
     async def handle_async_request(self, request):
         return await self.transports[request.url.host].handle_async_request(request)
 
 
-@pytest.fixture
-def stand_in_gateway(monkeypatch):
-    """Serve the stand-in Gateway at GATEWAY_URL in the test process."""
-    found = StandInGateway()
-    transport = Servers({"gateway": found})
+async def context_layer(scope, receive, send):
+    """The context layer's server, built for each request as on Lambda."""
+    server = build_server()
+    app = server.streamable_http_app()
+    async with server.session_manager.run():
+        await app(scope, receive, send)
+
+
+@pytest.fixture(autouse=True)
+def servers(monkeypatch):
+    """Serve the context layer at the laptop's address in the test process, for
+    the MCP client, which reaches no other server unless a test adds it."""
+    found = Servers()
+    found.serve("127.0.0.1", context_layer)
 
     def http_client(headers=None, timeout=None, auth=None):
         return httpx.AsyncClient(
-            headers=headers, timeout=timeout, auth=auth, transport=transport
+            headers=headers, timeout=timeout, auth=auth, transport=found
         )
 
     monkeypatch.setattr(mcp_client, "http_client", http_client)
+    return found
+
+
+@pytest.fixture
+def stand_in_gateway(servers):
+    """Serve the stand-in Gateway at GATEWAY_URL in the test process."""
+    found = StandInGateway()
+    servers.serve("gateway", found)
     return found
 
 

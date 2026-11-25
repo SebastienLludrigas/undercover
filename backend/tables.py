@@ -21,6 +21,14 @@ settings = Table(
     Column("value", JSON, nullable=False),
 )
 
+documents = Table(
+    "documents",
+    metadata,
+    Column("document", String, primary_key=True),
+    Column("version", String, nullable=False),
+    Column("text", String, nullable=False),
+)
+
 setting_changes = Table(
     "setting_changes",
     metadata,

@@ -1,4 +1,4 @@
-"""The claim agent's own API: an OpenAPI document of its eight operations, from
+"""The claim agent's own API: an OpenAPI document of its six operations, from
 which the AgentCore Gateway makes its tools."""
 
 from typing import Any
@@ -13,8 +13,6 @@ CLAIM_AGENT_OPERATIONS = {
     "get_claim",
     "get_policy",
     "get_claim_history",
-    "list_sections",
-    "read_section",
     "calculate_payout",
     "record_decision",
     "pay_claim",
@@ -29,7 +27,7 @@ router = APIRouter(prefix="/api/agent")
     dependencies=[Depends(agent_or_handler)],
 )
 def get_agent_api(request: Request) -> dict[str, Any]:
-    """Describe the claim agent's eight operations, without their security."""
+    """Describe the claim agent's six operations, without their security."""
     app = request.app
     routes = [
         route

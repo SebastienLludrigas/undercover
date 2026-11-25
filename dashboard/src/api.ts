@@ -113,7 +113,13 @@ export interface Handler {
 export interface Step {
   step_id: number;
   kind:
-    "screening" | "tool_call" | "tool_result" | "refusal" | "message" | "error";
+    | "screening"
+    | "tool_call"
+    | "tool_result"
+    | "lookup"
+    | "refusal"
+    | "message"
+    | "error";
   content: string;
   created_at: string;
 }

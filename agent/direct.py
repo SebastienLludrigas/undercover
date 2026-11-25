@@ -1,11 +1,12 @@
 """The direct route to the claim agent's tools, without the Gateway: the app's
-operations through api.py with the agent's key. Each tool shows by its own name."""
+operations through api.py with the agent's key, and the context layer's tools over
+MCP, unsigned. Each tool shows by its own name."""
 
 from dataclasses import dataclass
 from typing import Any
 
-from agent import api
-from agent.api import Benefit, Document, Line
+from agent import api, mcp_client
+from agent.api import Benefit, Line
 
 
 @dataclass
@@ -30,13 +31,9 @@ class Direct:
         """Get a customer's earlier claims."""
         return api.get_claim_history(customer_id)
 
-    def list_sections(self, document: Document) -> Any:
-        """List a document's sections."""
-        return api.list_sections(document)
-
-    def read_section(self, document: Document, number: int) -> Any:
-        """Read one section of a document."""
-        return api.read_section(document, number)
+    def context(self, tool: str, args: dict[str, Any]) -> str:
+        """Call one of the context layer's tools, and return its answer."""
+        return mcp_client.call(self.context_url, None, tool, args)
 
     def calculate_payout(
         self, policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float

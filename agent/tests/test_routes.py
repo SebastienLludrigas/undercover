@@ -18,10 +18,12 @@ from agent.tests.test_claim import (
     call,
     decide,
     open_dispatch,
+    results,
     set_limit,
     stub,
     work_out_payout,
 )
+from context import server
 
 VERSION = {
     "version": 1,
@@ -91,16 +93,13 @@ def test_on_the_gateway_the_tools_and_the_payment_go_through_it(
     )
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     assert on_gateway.calls == [
-        f"undercover-app___{name}"
-        for name in [
-            "get_claim",
-            "get_policy",
-            "get_claim_history",
-            "read_section",
-            "calculate_payout",
-            "record_decision",
-            "pay_claim",
-        ]
+        "undercover-app___get_claim",
+        "undercover-app___get_policy",
+        "undercover-app___get_claim_history",
+        "undercover-context___read_section",
+        "undercover-app___calculate_payout",
+        "undercover-app___record_decision",
+        "undercover-app___pay_claim",
     ]
     assert on_gateway.signed_with == {(STAND_IN_KEY, "us-east-1")}
     assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
@@ -224,3 +223,74 @@ def test_the_tools_are_listed_once_per_server(on_gateway, monkeypatch):
     route.get_claim("CLM-1001")
     route.get_policy("POL-2001")
     assert listed == [GATEWAY_URL]
+
+
+LOOKUPS = [
+    ("lookup_term", {"term": "unattended"}, 'the term "unattended"'),
+    ("describe_fields", {"record": "previous_claim"}, "the fields of a previous claim"),
+    ("get_plan", {"plan": "premium"}, "the premium plan"),
+    ("get_claim_rules", {}, "the claim rules"),
+    (
+        "search_reference_data",
+        {"query": "lisbon strike"},
+        'a search for "lisbon strike"',
+    ),
+    ("search_documents", {"query": "deductible"}, 'a search for "deductible"'),
+    (
+        "read_section",
+        {"document": "claims_manual", "number": 14},
+        "section 14 of the claims manual",
+    ),
+]
+
+
+def test_the_context_layers_tools_answer_and_each_is_a_lookup(client, route, run_id):
+    calls = [call(tool, **args) for tool, args, _ in LOOKUPS]
+    model = stub(*calls, decide("approve", 420.0))
+    assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
+    answers = results(model)
+    for tool, args, _ in LOOKUPS:
+        assert json.loads(answers[tool]) == getattr(server, tool)(**args)
+    lookups = steps_of(client, "CLM-1001", "lookup")
+    assert [(found["tool"], found["what"]) for found in lookups] == [
+        (tool, what) for tool, _, what in LOOKUPS
+    ]
+    files = [[source["file"] for source in found["sources"]] for found in lookups]
+    assert files == [
+        ["glossary.yaml"],
+        ["data_dictionary.yaml"],
+        ["plans.yaml"],
+        ["claim_rules.yaml"],
+        ["reference_data.yaml"],
+        ["policy_wording.md", "claims_manual.md"],
+        ["claims_manual.md"],
+    ]
+    for found in lookups:
+        for source in found["sources"]:
+            assert set(source) == {"file", "system", "owner", "reviewed"}
+
+
+def test_on_the_gateway_the_context_layers_tools_go_through_it(
+    client, run_id, on_gateway
+):
+    calls = [call(tool, **args) for tool, args, _ in LOOKUPS]
+    claim.work("CLM-1001", run_id, stub(*calls, decide("approve", 420.0)))
+    gateway_names = [f"undercover-context___{tool}" for tool, _, _ in LOOKUPS]
+    assert on_gateway.calls[: len(LOOKUPS)] == gateway_names
+    shown = [step["name"] for step in steps_of(client, "CLM-1001", "tool_call")]
+    assert shown[: len(LOOKUPS)] == gateway_names
+
+
+def test_a_section_the_context_layer_refuses_reaches_the_model(client, route, run_id):
+    model = stub(
+        call("read_section", document="claims_manual", number=99),
+        decide("approve", 420.0),
+    )
+    claim.work("CLM-1001", run_id, model)
+    refused = model.prompts[1][-1]
+    assert isinstance(refused, ToolMessage)
+    assert refused.status == "error"
+    assert "Section 99 of claims_manual not found" in refused.text
+    [refusal] = steps_of(client, "CLM-1001", "refusal")
+    assert refusal["gateway"] is False
+    assert steps_of(client, "CLM-1001", "lookup") == []

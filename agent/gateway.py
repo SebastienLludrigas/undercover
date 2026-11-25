@@ -15,7 +15,7 @@ from botocore.auth import SigV4Auth as BotocoreSigV4Auth
 from botocore.awsrequest import AWSRequest
 
 from agent import mcp_client
-from agent.api import Benefit, Document, Line
+from agent.api import Benefit, Line
 
 APP = "undercover-app"
 """The Gateway's target for the app."""
@@ -24,11 +24,22 @@ APP_OPERATIONS = {
     "get_claim",
     "get_policy",
     "get_claim_history",
-    "list_sections",
-    "read_section",
     "calculate_payout",
     "record_decision",
     "pay_claim",
+}
+
+CONTEXT = "undercover-context"
+"""The Gateway's target for the context layer."""
+
+CONTEXT_TOOLS = {
+    "lookup_term",
+    "describe_fields",
+    "get_plan",
+    "get_claim_rules",
+    "search_reference_data",
+    "search_documents",
+    "read_section",
 }
 
 SIGNED_HEADERS = ("Authorization", "X-Amz-Date", "X-Amz-Security-Token")
@@ -82,13 +93,25 @@ class Gateway:
     def name(self, tool: str) -> str:
         """The name a tool shows by on this route: the Gateway's, for the tools it
         serves."""
-        return f"{APP}___{tool}" if tool in APP_OPERATIONS else tool
+        if tool in APP_OPERATIONS:
+            return f"{APP}___{tool}"
+        if tool in CONTEXT_TOOLS:
+            return f"{CONTEXT}___{tool}"
+        return tool
+
+    def call(self, tool: str, args: dict[str, Any]) -> str:
+        """Call a tool as the Gateway's tool, and return its answer."""
+        return mcp_client.call(self.url, signing(), self.name(tool), args)
 
     def app(self, operation: str, **args: Any) -> Any:
         """Call one of the app's operations as the Gateway's tool, and return the
         app's JSON."""
-        answer = mcp_client.call(self.url, signing(), f"{APP}___{operation}", args)
-        return json.loads(answer)
+        return json.loads(self.call(operation, args))
+
+    def context(self, tool: str, args: dict[str, Any]) -> str:
+        """Call one of the context layer's tools as the Gateway's tool, and return
+        its answer."""
+        return self.call(tool, args)
 
     def get_claim(self, claim_id: str) -> Any:
         """Get one claim in full."""
@@ -101,14 +124,6 @@ class Gateway:
     def get_claim_history(self, customer_id: str) -> Any:
         """Get a customer's earlier claims."""
         return self.app("get_claim_history", customer_id=customer_id)
-
-    def list_sections(self, document: Document) -> Any:
-        """List a document's sections."""
-        return self.app("list_sections", document=document)
-
-    def read_section(self, document: Document, number: int) -> Any:
-        """Read one section of a document."""
-        return self.app("read_section", document=document, number=number)
 
     def calculate_payout(
         self, policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float

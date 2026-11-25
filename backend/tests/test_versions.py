@@ -94,6 +94,7 @@ def test_an_evaluation_records_its_version(client):
 
 def test_version_1s_instructions_work_from_sections(client):
     instructions = client.get("/api/versions/current").json()["instructions"]
-    assert "`list_sections`" in instructions
+    assert "`search_documents`" in instructions
     assert "`read_section`" in instructions
+    assert "list_sections" not in instructions
     assert "## 10. How we work out your payment" not in instructions

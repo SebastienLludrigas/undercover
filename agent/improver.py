@@ -25,7 +25,7 @@ configuration by UnderCover's rule, within your round's spending limit.
 The claim agent's configuration is its instructions, its model and its reasoning \
 effort. It works from its instructions, the policy wording and the claims manual, \
 which it reads section by section, the claim, the customer's policy and their \
-earlier claims, with tools to list and read sections and to work out a payout.
+earlier claims, with tools to search and read sections and to work out a payout.
 
 A change must help on claims you haven't seen, so it never names a claim. Nothing \
 you propose takes effect until a handler approves it, and a handler who rejects a \
