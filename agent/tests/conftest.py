@@ -3,7 +3,8 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api, dispatcher, harness, service
+from agent import api, dispatcher, gateway, harness, mcp_client, service
+from agent.tests.stand_in_gateway import StandInGateway
 from agent.tests.test_claim import check_stub
 from backend import agent_service
 from backend.db import engine
@@ -33,10 +34,43 @@ class Recorder(BaseCallbackHandler):
             self.tags.append(kw["metadata"].get("langfuse_tags"))
 
 
+GATEWAY_URL = "http://gateway/mcp"
+
+STAND_IN_KEY = "AKIASTANDIN"
+"""The access key of the stand-in AWS credentials."""
+
+
 @pytest.fixture(autouse=True)
 def no_database_url(monkeypatch):
     """Keep the tests on SQLite, whatever DATABASE_URL the shell has."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_agent_settings(monkeypatch):
+    """Put the agent on the direct route with no memory, whatever the shell has,
+    and forget the tools and the credentials an earlier test listed or read."""
+    for name in [
+        "UNDERCOVER_GATEWAY_URL",
+        "UNDERCOVER_CONTEXT",
+        "UNDERCOVER_MEMORY_ID",
+        "UNDERCOVER_API",
+    ]:
+        monkeypatch.delenv(name, raising=False)
+    mcp_client.tools.cache_clear()
+    gateway.signing.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def stand_in_aws(monkeypatch, tmp_path):
+    """Give boto3 stand-in credentials and a region, and none of the AWS CLI's."""
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", STAND_IN_KEY)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "stand-in-secret")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "no-aws-config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-aws-keys"))
+    for name in ["AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_REGION"]:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +134,48 @@ class AppTransport(httpx.BaseTransport):
             headers=dict(response.headers),
             content=response.content,
         )
+
+
+class Servers(httpx.AsyncBaseTransport):
+    """Send the MCP client's requests to servers in the test process, by host."""
+
+    def __init__(self, servers):
+        self.transports = {
+            host: httpx.ASGITransport(app=server) for host, server in servers.items()
+        }
+
+    async def handle_async_request(self, request):
+        return await self.transports[request.url.host].handle_async_request(request)
+
+
+@pytest.fixture
+def stand_in_gateway(monkeypatch):
+    """Serve the stand-in Gateway at GATEWAY_URL in the test process."""
+    found = StandInGateway()
+    transport = Servers({"gateway": found})
+
+    def http_client(headers=None, timeout=None, auth=None):
+        return httpx.AsyncClient(
+            headers=headers, timeout=timeout, auth=auth, transport=transport
+        )
+
+    monkeypatch.setattr(mcp_client, "http_client", http_client)
+    return found
+
+
+@pytest.fixture
+def on_gateway(client, stand_in_gateway, monkeypatch):
+    """Put the claim agent on the stand-in Gateway's route."""
+    monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", GATEWAY_URL)
+    return stand_in_gateway
+
+
+@pytest.fixture(params=["direct", "gateway"])
+def route(request, client, stand_in_gateway, monkeypatch):
+    """Run the test on each route: direct, and the stand-in Gateway's."""
+    if request.param == "gateway":
+        monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", GATEWAY_URL)
+    return request.param
 
 
 @pytest.fixture

@@ -16,19 +16,34 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from agent import api, harness
+from agent.tools import Route
 
 NO_DECISION = "the agent finished without a decision"
 
 
-def steps(message: AnyMessage) -> list[dict[str, str]]:
-    """Turn one message of the run into the steps the dashboard shows."""
+def tool_steps(message: ToolMessage, route: Route) -> list[api.Step]:
+    """Turn a tool's result into steps: a refusal, marked when the Gateway refused
+    it, or the result."""
+    name = route.name(message.name or "")
+    if message.status == "error":
+        gateway = message.artifact == harness.REFUSED_BY_GATEWAY
+        return [harness.refusal_step(name, message.text, gateway)]
+    result = {"name": name, "content": message.text}
+    return [{"kind": "tool_result", "content": json.dumps(result)}]
+
+
+def steps(message: AnyMessage, route: Route) -> list[api.Step]:
+    """Turn one message of the run into the steps the dashboard shows, each tool
+    by the name it shows by on the route."""
     if isinstance(message, ToolMessage):
-        result = {"name": message.name, "content": message.text}
-        return [{"kind": "tool_result", "content": json.dumps(result)}]
-    found = [{"kind": "message", "content": message.text}] if message.text else []
+        return tool_steps(message, route)
+    found: list[api.Step] = []
+    if message.text:
+        found.append({"kind": "message", "content": message.text})
     if isinstance(message, AIMessage):
-        calls = [{"name": c["name"], "args": c["args"]} for c in message.tool_calls]
-        found += [{"kind": "tool_call", "content": json.dumps(c)} for c in calls]
+        for call in message.tool_calls:
+            shown = {"name": route.name(call["name"]), "args": call["args"]}
+            found.append({"kind": "tool_call", "content": json.dumps(shown)})
     return found
 
 
@@ -51,11 +66,11 @@ def fail(claim_id: str, error: str) -> str:
     return f"{claim_id}  failed: {error}; {where}"
 
 
-def record(claim_id: str, messages: Iterator[AnyMessage]) -> None:
-    """Record each message of the claim agent's run as steps on the claim."""
+def record(context: harness.ClaimContext, messages: Iterator[AnyMessage]) -> None:
+    """Record each message of the claim agent's run as steps on its claim."""
     for message in messages:
-        for step in steps(message):
-            api.record_step(claim_id, step)
+        for step in steps(message, context.route):
+            api.record_step(context.claim_id, step)
 
 
 @contextmanager
@@ -73,17 +88,17 @@ def stretch(claim_id: str, run_id: str | None) -> Iterator[None]:
 
 
 def report(
-    claim_id: str, run_id: str | None, run: Callable[[], Iterator[AnyMessage]]
+    context: harness.ClaimContext, run: Callable[[], Iterator[AnyMessage]]
 ) -> str:
     """Run the claim graph in a timed stretch, recording its messages as steps on
     the claim, and report back in a line built from the backend's record of the
     claim. A rate limit or a timeout is raised for the caller to wait out. After any
     other error, or with no decision, the claim is failed; a claim with a decision
     never is."""
-    error = NO_DECISION
+    claim_id, error = context.claim_id, NO_DECISION
     try:
-        with stretch(claim_id, run_id):
-            harness.in_own_trace(lambda: record(claim_id, run()))
+        with stretch(claim_id, context.run_id):
+            harness.in_own_trace(lambda: record(context, run()))
     except harness.TRANSIENT:
         raise
     except Exception as raised:
@@ -93,21 +108,26 @@ def report(
 
 
 def context(
+    claim: dict[str, Any],
     run_id: str | None,
     llm: BaseChatModel | None,
-    instructions: str | None,
+    version: dict[str, Any] | None,
     round_id: str | None,
 ) -> harness.ClaimContext:
-    """The claim agent's model and instructions, as the run's version gives them,
-    or the current version's for what isn't given, with its run and round."""
-    if llm is not None and instructions is not None:
-        return harness.ClaimContext(llm, instructions, run_id, round_id)
-    current = api.get_current_version()
+    """The claim agent's context for a claim: the run's version of the
+    configuration, or the current one, with its model unless one is given, the
+    claim's ids, the route to its tools, and the run and round."""
+    version = version or api.get_current_version()
     return harness.ClaimContext(
-        llm or harness.model(current),
-        instructions or current["instructions"],
-        run_id,
-        round_id,
+        model=llm or harness.model(version),
+        instructions=version["instructions"],
+        version=version["version"],
+        claim_id=claim["claim_id"],
+        policy_id=claim["policy_id"],
+        customer_id=claim["customer_id"],
+        route=harness.claim_route(),
+        run_id=run_id,
+        round_id=round_id,
     )
 
 
@@ -115,26 +135,22 @@ def work(
     claim_id: str,
     run_id: str | None,
     llm: BaseChatModel | None = None,
-    instructions: str | None = None,
+    version: dict[str, Any] | None = None,
     round_id: str | None = None,
 ) -> str:
     """Work one claim, in a run or in none and in a run's round if any, with a
-    version's model and instructions, and report back in a line: carry a claim in
-    progress on, on its thread and as the same attempt, or start a waiting claim on
-    a new thread. The backend refuses to start any other claim, and the line says
-    why. A rate limit or a timeout leaves the claim in progress and is raised for
-    the caller to wait out."""
+    version of the configuration and its model, and report back in a line: carry a
+    claim in progress on, on its thread and as the same attempt, or start a waiting
+    claim on a new thread. The backend refuses to start any other claim, and the
+    line says why. A rate limit or a timeout leaves the claim in progress and is
+    raised for the caller to wait out."""
     claim = api.get_claim(claim_id)
-    agent = context(run_id, llm, instructions, round_id)
+    agent = context(claim, run_id, llm, version, round_id)
     if claim["status"] == "in_progress":
-        return report(
-            claim_id, run_id, lambda: harness.carry_on_claim_agent(agent, claim)
-        )
+        return report(agent, lambda: harness.carry_on_claim_agent(agent, claim))
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
-    return report(
-        claim_id, run_id, lambda: harness.run_claim_agent(agent, claim_id, thread_id)
-    )
+    return report(agent, lambda: harness.run_claim_agent(agent, thread_id))

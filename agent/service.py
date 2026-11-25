@@ -90,7 +90,7 @@ def run(run_id: str, n: int, open_run: OpenRun) -> None:
         version = api.get_current_version()
         open_run(run_id, version)
         llm = harness.model(version)
-        work = partial(claim.work, llm=llm, instructions=version["instructions"])
+        work = partial(claim.work, llm=llm, version=version)
         for line in dispatcher.dispatch(run_id, n, work):
             logger.info(line)
     except httpx.HTTPError as error:

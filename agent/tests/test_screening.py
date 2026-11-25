@@ -1,7 +1,8 @@
+import json
 import pathlib
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from agent import claim, harness, screening
 from agent.tests.test_claim import (
@@ -21,7 +22,6 @@ from agent.tests.test_claim import (
     stop,
     stub,
 )
-from agent.tools import get_claim
 from backend.tables import model_calls
 
 LAB_INSTRUCTIONS = """You check claims sent to UnderCover Travel Insurance before a claims handler sees them.
@@ -132,15 +132,18 @@ def test_a_flagged_claim_is_referred_without_the_claim_agents_model(
     assert (checked["run_id"], checked["cost"]) == (run_id, CHECK_USAGE["cost"])
 
 
-def test_the_check_reads_the_claim_as_the_get_claim_tool_gives_it(
-    client, run_id, checking
+def test_the_check_reads_the_claim_as_the_get_claim_tool_gives_it_on_each_route(
+    route, run_id, checking
 ):
     check = checking(screened(False))
-    stop("CLM-1001", run_id)
+    model = stub(call("get_claim"))
+    claim.work("CLM-1001", run_id, model)
     [prompt] = check.prompts
     assert [type(message) for message in prompt] == [SystemMessage, HumanMessage]
     assert prompt[0].content == screening.SCREEN_INSTRUCTIONS
-    assert prompt[1].content == get_claim.invoke({"claim_id": "CLM-1001"})
+    [given] = [m.text for m in model.prompts[1] if isinstance(m, ToolMessage)]
+    assert prompt[1].content == given
+    assert json.loads(given)["claim_id"] == "CLM-1001"
 
 
 def test_a_passed_claim_goes_to_the_claim_agent_as_before(client, run_id, checking):
@@ -213,7 +216,7 @@ def test_the_checks_result_is_saved_and_the_referral_takes_its_reason(
 
 def test_a_claim_stopped_after_the_check_isnt_checked_again(client, run_id, checking):
     check = checking(screened(False))
-    stop("CLM-1001", run_id, call("get_claim", claim_id="CLM-1001"))
+    stop("CLM-1001", run_id, call("get_claim"))
     model = stub(decide("approve", 420.0))
     assert claim.work("CLM-1001", None, model) == "CLM-1001  approve  $420.00"
     assert len(check.prompts) == 1

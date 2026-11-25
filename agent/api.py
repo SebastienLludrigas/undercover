@@ -6,12 +6,14 @@ refuses a request, it raises httpx.HTTPStatusError with the backend's message.
 """
 
 import os
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import Any, Literal, TypedDict
 
 import httpx
 from pydantic import BaseModel, Field
 
 BACKEND_URL = "http://localhost:8000"
+"""The backend's address when UNDERCOVER_API isn't set."""
 
 Document = Literal["policy_wording", "claims_manual"]
 
@@ -56,11 +58,23 @@ class Line(BaseModel):
     )
 
 
+StepKind = Literal["screening", "tool_call", "tool_result", "refusal", "message"]
+
+
+class Step(TypedDict):
+    """One step of the agent's work on a claim, its content as text."""
+
+    kind: StepKind
+    content: str
+
+
 def client() -> httpx.Client:
-    """Return a client for the UnderCover backend. It retries a refused connection
-    for about 7 seconds, while the backend comes up beside the agent's service."""
+    """Return a client for the UnderCover backend at UNDERCOVER_API, read as it is
+    built, or at BACKEND_URL. It retries a refused connection for about 7 seconds,
+    while the backend comes up beside the agent's service."""
     transport = httpx.HTTPTransport(retries=5)
-    return httpx.Client(base_url=BACKEND_URL, timeout=30, transport=transport)
+    url = os.getenv("UNDERCOVER_API") or BACKEND_URL
+    return httpx.Client(base_url=url, timeout=30, transport=transport)
 
 
 def api_key() -> str:
@@ -71,7 +85,7 @@ def api_key() -> str:
     return key
 
 
-def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+def request(method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
     """Send a request to the backend's API with the agent's key, read as it is
     sent, and return its JSON."""
     headers = {"X-API-Key": api_key()}
@@ -193,7 +207,7 @@ def fail_claim(claim_id: str, error: str) -> dict[str, Any]:
     return request("POST", f"/claims/{claim_id}/failure", {"error": error})
 
 
-def record_step(claim_id: str, step: dict[str, str]) -> dict[str, Any]:
+def record_step(claim_id: str, step: Step) -> dict[str, Any]:
     """Record one step of the agent's work on a claim."""
     return request("POST", f"/claims/{claim_id}/steps", step)
 
@@ -206,6 +220,12 @@ def record_decision(claim_id: str, decision: dict[str, Any]) -> dict[str, Any]:
 def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
     """Pay the approved payout on a claim."""
     return request("POST", f"/claims/{claim_id}/payment", {"amount": amount})
+
+
+def hold_for_sign_off(claim_id: str) -> dict[str, Any]:
+    """Hold an approval whose payment the Gateway refused for a handler's
+    sign-off."""
+    return request("POST", f"/claims/{claim_id}/hold")
 
 
 def record_model_call(claim_id: str, call: dict[str, Any]) -> dict[str, Any]:

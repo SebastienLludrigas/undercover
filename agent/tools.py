@@ -1,9 +1,12 @@
 """The claim agent's tools, and the improver's.
 
-Each claim tool is named after the backend operation it calls and returns the
-backend's JSON as text. `record_decision` also puts the decision and the claim's
-status in the claim graph's state. The improver's tools have the lab's names, and
-what they need from the round comes through its runtime context.
+Each claim tool is a thin layer over an operation on the claim's route, the Gateway
+or the direct route, named after it, and returns its JSON as text. It fills in what
+the agent knows from its runtime context: the claim's id, its policy and its
+customer, so the model acts only on its own claim and reads only its own customer's
+data (claims manual section 11). `record_decision` also puts the decision and the
+claim's status in the claim graph's state. The improver's tools have the lab's
+names, and what they need from the round comes through its runtime context.
 """
 
 import json
@@ -12,11 +15,34 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from langchain.tools import ToolRuntime, tool
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
-from agent import api, improver_api
+from agent import improver_api
 from agent.api import Benefit, Document, Line
+from agent.direct import Direct
+from agent.gateway import Gateway
+
+Route = Direct | Gateway
+
+
+@dataclass
+class ClaimContext:
+    """What the claim graph's nodes and tools work with: the model, instructions
+    and number of a version of the configuration, the claim with its policy and
+    customer, the route to its tools, and the run and round the work happens in,
+    if any."""
+
+    model: BaseChatModel
+    instructions: str
+    version: int
+    claim_id: str
+    policy_id: str
+    customer_id: str
+    route: Route
+    run_id: str | None
+    round_id: str | None = None
 
 
 def text(data: Any) -> str:
@@ -25,44 +51,53 @@ def text(data: Any) -> str:
 
 
 @tool
-def get_claim(claim_id: str) -> str:
-    """Get one claim in full: the story, items, documents, status and any decision."""
-    return text(api.get_claim(claim_id))
+def get_claim(runtime: ToolRuntime[ClaimContext]) -> str:
+    """Get the claim you are working in full: the story, items, documents, status
+    and any decision."""
+    context = runtime.context
+    return text(context.route.get_claim(context.claim_id))
 
 
 @tool
-def get_policy(policy_id: str) -> str:
-    """Get one policy: the plan, add-ons, purchase date, trip and travelers."""
-    return text(api.get_policy(policy_id))
+def get_policy(runtime: ToolRuntime[ClaimContext]) -> str:
+    """Get the policy the claim is made under: the plan, add-ons, purchase date,
+    trip and travelers."""
+    context = runtime.context
+    return text(context.route.get_policy(context.policy_id))
 
 
 @tool
-def get_claim_history(customer_id: str) -> str:
-    """Get a customer's earlier claims."""
-    return text(api.get_claim_history(customer_id))
+def get_claim_history(runtime: ToolRuntime[ClaimContext]) -> str:
+    """Get the customer's earlier claims."""
+    context = runtime.context
+    return text(context.route.get_claim_history(context.customer_id))
 
 
 @tool
-def list_sections(document: Document) -> str:
+def list_sections(document: Document, runtime: ToolRuntime[ClaimContext]) -> str:
     """List the sections of the policy wording or the claims manual: the number
     and title of each."""
-    return text(api.list_sections(document))
+    return text(runtime.context.route.list_sections(document))
 
 
 @tool
-def read_section(document: Document, number: int) -> str:
+def read_section(
+    document: Document, number: int, runtime: ToolRuntime[ClaimContext]
+) -> str:
     """Read one section of the policy wording or the claims manual by its number."""
-    return text(api.read_section(document, number))
+    return text(runtime.context.route.read_section(document, number))
 
 
 @tool(parse_docstring=True)
 def calculate_payout(
-    policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+    benefit: Benefit,
+    lines: list[Line],
+    paid_by_others: float,
+    runtime: ToolRuntime[ClaimContext],
 ) -> str:
-    """Work out the payout on an approved claim with UnderCover's payout rules.
+    """Work out the payout on the claim, if approved, with UnderCover's payout rules.
 
     Args:
-        policy_id: The customer's policy id
         benefit: The benefit the claim is paid under
         lines: The covered items and expenses, one for each line of the claim, with
             any excluded ones left out. A pair or a set counts as one item
@@ -72,7 +107,12 @@ def calculate_payout(
     Returns:
         The calculation, the payout and whether it needs a handler's sign-off
     """
-    return text(api.calculate_payout(policy_id, benefit, lines, paid_by_others))
+    context = runtime.context
+    return text(
+        context.route.calculate_payout(
+            context.policy_id, benefit, lines, paid_by_others
+        )
+    )
 
 
 @tool
@@ -81,7 +121,7 @@ def record_decision(
     payout: float,
     section: str,
     reason: str,
-    runtime: ToolRuntime[Any, Any],
+    runtime: ToolRuntime[ClaimContext],
 ) -> Command[Any]:
     """Record the decision on the claim you are working: the payout (0 unless
     approved), the section of the policy wording it rests on, and a reason of two
@@ -92,7 +132,7 @@ def record_decision(
         "section": section,
         "reason": reason,
     }
-    claim = api.record_decision(runtime.state["claim_id"], body)
+    claim = runtime.context.route.record_decision(runtime.context.claim_id, body)
     reply = ToolMessage(
         text(claim), tool_call_id=runtime.tool_call_id, name="record_decision"
     )

@@ -307,3 +307,54 @@ def test_a_new_approval_limit_applies_to_the_decisions_after_it(client):
     first = pay(client, "CLM-1010", 1200.0)
     assert first.status_code == 403
     assert first.json() == {"detail": SIGN_OFF_MESSAGE}
+
+
+def hold(client, claim_id, headers=None):
+    return client.post(f"/api/claims/{claim_id}/hold", headers=headers)
+
+
+def test_a_hold_needs_the_agents_key(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001")
+    response = hold(client, "CLM-1001", headers={"X-API-Key": ""})
+    assert response.status_code == 401
+    assert client.get("/api/claims/CLM-1001").json()["status"] == "in_progress"
+
+
+def test_a_hold_waits_an_unpaid_approval_for_a_sign_off(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001")
+    found = hold(client, "CLM-1001").json()
+    assert found["status"] == "waiting_for_sign_off"
+    assert found["payment"] is None
+    paid = sign_off(client, "CLM-1001").json()
+    assert paid["status"] == "decided"
+    assert paid["payment"]["amount"] == 420.0
+
+
+def declined(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001", "decline", 0)
+
+
+def paid(client):
+    start(client, "CLM-1001")
+    decide(client, "CLM-1001")
+    pay(client, "CLM-1001", 420.0)
+
+
+def waiting(client):
+    held(client, "CLM-1001")
+
+
+@pytest.mark.parametrize("make", [declined, paid, waiting])
+def test_a_hold_refuses_anything_but_an_unpaid_approval_in_progress(client, make):
+    make(client)
+    before = client.get("/api/claims/CLM-1001").json()
+    response = hold(client, "CLM-1001")
+    assert response.status_code == 409
+    assert client.get("/api/claims/CLM-1001").json() == before
+
+
+def test_a_hold_refuses_a_claim_in_the_queue(client):
+    assert hold(client, "CLM-1001").status_code == 409

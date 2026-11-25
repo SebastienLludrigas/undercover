@@ -189,7 +189,7 @@ def test_a_dispatch_carries_on_a_claim_left_in_progress(client):
     only_waiting(TWO)
     open_dispatch(client, "run-1")
     api.record_run_claims("run-1", TWO)
-    stop("CLM-1001", "run-1", call("get_claim", claim_id="CLM-1001"))
+    stop("CLM-1001", "run-1", call("get_claim"))
     stopped = backend_claim(client, "CLM-1001")
     lines = run_dispatch(client, ClaimStub(), "run-2")
     assert sorted(lines) == [refer("CLM-1001"), refer("CLM-1002")]

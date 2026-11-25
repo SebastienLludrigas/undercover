@@ -199,6 +199,21 @@ def pay_claim(claim_id: str, body: Payment, db: DB) -> dict[str, Any]:
     return find_claim(db, claim_id)
 
 
+@router.post(
+    "/hold", operation_id="hold_for_sign_off", dependencies=[Depends(agent_key)]
+)
+def hold_for_sign_off(claim_id: str, db: DB) -> dict[str, Any]:
+    """Hold an approved, unpaid claim in progress for a handler's sign-off."""
+    with db.begin():
+        claim = find_claim(db, claim_id)
+        require_status(claim, "in_progress")
+        decision = claim["decision"]
+        if decision is None or decision["decision"] != "approve":
+            raise HTTPException(409, f"Claim {claim_id} is not approved")
+        change_claim(db, claim_id, status="waiting_for_sign_off")
+    return find_claim(db, claim_id)
+
+
 @router.post("/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(claim_id: str, handler: Approver, db: DB) -> dict[str, Any]:
     """Sign off a held payout as the signed-in handler, which pays it."""

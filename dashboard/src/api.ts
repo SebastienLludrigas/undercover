@@ -36,6 +36,7 @@ export interface Decision {
   payout: number;
   section: string;
   reason: string;
+  approval_limit: number;
   decided_at: string;
   signed_off_by: string | null;
   signed_off_at: string | null;
@@ -111,7 +112,8 @@ export interface Handler {
 
 export interface Step {
   step_id: number;
-  kind: "screening" | "tool_call" | "tool_result" | "message" | "error";
+  kind:
+    "screening" | "tool_call" | "tool_result" | "refusal" | "message" | "error";
   content: string;
   created_at: string;
 }

@@ -21,6 +21,8 @@ from sqlalchemy import Table, select, update
 
 from agent import api, claim, harness
 from agent.__main__ import main as cli
+from agent.direct import Direct
+from agent.gateway import Gateway
 from agent.tools import CLAIM_TOOLS
 from backend.db import engine
 from backend.tables import model_calls, settings, work_times
@@ -56,8 +58,10 @@ class StubModel(GenericFakeChatModel):
     error: Exception = SERVER_ERROR
     stop_at: int = 0
     usage: dict = Field(default_factory=lambda: USAGE)
+    bound: list = Field(default_factory=list)
 
     def bind_tools(self, tools, **kwargs):
+        self.bound = list(tools)
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
@@ -158,7 +162,6 @@ def work_out_payout():
     ]
     return call(
         "calculate_payout",
-        policy_id="POL-2001",
         benefit="trip_delay",
         lines=lines,
         paid_by_others=0,
@@ -310,18 +313,26 @@ def test_every_run_saves_each_step_before_the_next(client, run_id, monkeypatch):
     assert [run["durability"] for run in runs] == ["sync"]
 
 
-def test_read_tools(client):
-    tools = {t.name: t for t in CLAIM_TOOLS}
-    found = json.loads(tools["get_claim"].invoke({"claim_id": "CLM-1001"}))
-    assert found["claim_id"] == "CLM-1001"
-    policy = json.loads(tools["get_policy"].invoke({"policy_id": "POL-2001"}))
-    assert policy["plan"] == "premium"
-    history = tools["get_claim_history"].invoke({"customer_id": "CUS-3001"})
-    assert "CLM-0412" in history
-    contents = json.loads(tools["list_sections"].invoke({"document": "claims_manual"}))
-    assert len(contents) == 14
-    body = {"document": "policy_wording", "number": 3}
-    assert json.loads(tools["read_section"].invoke(body))["title"] == "Trip Delay"
+def results(model):
+    """Each tool result the model was given, by tool, from its last prompt."""
+    return {m.name: m.text for m in model.prompts[-1] if isinstance(m, ToolMessage)}
+
+
+def test_read_tools(client, run_id):
+    model = stub(
+        call("get_claim"),
+        call("get_policy"),
+        call("get_claim_history"),
+        call("list_sections", document="claims_manual"),
+        call("read_section", document="policy_wording", number=3),
+    )
+    claim.work("CLM-1001", run_id, model)
+    found = results(model)
+    assert json.loads(found["get_claim"])["claim_id"] == "CLM-1001"
+    assert json.loads(found["get_policy"])["policy_id"] == "POL-2001"
+    assert "CLM-0412" in found["get_claim_history"]
+    assert len(json.loads(found["list_sections"])) == 14
+    assert json.loads(found["read_section"])["title"] == "Trip Delay"
 
 
 def test_system_prompt_is_the_claim_instructions(client, run_id):
@@ -334,9 +345,9 @@ def test_system_prompt_is_the_claim_instructions(client, run_id):
 
 def test_work_claim_within_the_limit(client, run_id):
     model = stub(
-        call("get_claim", claim_id="CLM-1001"),
-        call("get_policy", policy_id="POL-2001"),
-        call("get_claim_history", customer_id="CUS-3001"),
+        call("get_claim"),
+        call("get_policy"),
+        call("get_claim_history"),
         call("list_sections", document="policy_wording"),
         call("read_section", document="policy_wording", number=3),
         work_out_payout(),
@@ -381,7 +392,7 @@ def test_a_held_payout_ends_the_claims_work(client, run_id, monkeypatch):
     assert payments == []
     client.post("/api/claims/CLM-1010/sign-off")
     paid = backend_claim(client, "CLM-1010")
-    agent = claim.context(None, model, "Decide the claim.", None)
+    agent = claim.context(paid, None, model, None, None)
     assert list(harness.carry_on_claim_agent(agent, paid)) == []
     assert (len(model.prompts), payments) == (1, [])
     assert backend_claim(client, "CLM-1010")["payment"] == paid["payment"]
@@ -433,7 +444,6 @@ def test_invalid_tool_arguments_go_back_to_the_model(client, run_id):
     line = {"description": "Hotel", "amount": 112, "quantity": 1, "kind": "hotel"}
     payout = call(
         "calculate_payout",
-        policy_id="POL-2001",
         benefit="trip_delay",
         lines=[{**line, "nights": 1}],
         paid_by_others=0,
@@ -509,7 +519,7 @@ def test_a_second_failure_leaves_the_claim_for_a_handler(client, run_id):
 
 
 def test_too_many_model_calls_put_the_claim_back(client, run_id):
-    looping = (call("get_claim", claim_id="CLM-1001") for _ in itertools.count())
+    looping = (call("get_claim") for _ in itertools.count())
     model = StubModel(messages=looping)
     line = claim.work("CLM-1001", run_id, model)
     assert line == (
@@ -539,8 +549,8 @@ def test_a_claim_stopped_partway_carries_on(client, run_id):
     stop(
         "CLM-1001",
         run_id,
-        call("get_claim", claim_id="CLM-1001"),
-        call("get_policy", policy_id="POL-2001"),
+        call("get_claim"),
+        call("get_policy"),
     )
     stopped = backend_claim(client, "CLM-1001")
     assert stopped["status"] == "in_progress"
@@ -618,9 +628,9 @@ def test_a_claim_with_nothing_saved_starts_on_its_thread(client, run_id):
 
 
 def test_the_model_call_limit_holds_across_a_stop(client, run_id):
-    reading = [call("get_claim", claim_id="CLM-1001") for _ in range(20)]
+    reading = [call("get_claim") for _ in range(20)]
     stop("CLM-1001", run_id, *reading)
-    looping = (call("get_claim", claim_id="CLM-1001") for _ in itertools.count())
+    looping = (call("get_claim") for _ in itertools.count())
     model = StubModel(messages=looping)
     assert claim.work("CLM-1001", None, model) == (
         "CLM-1001  failed: TooManyModelCalls: the claim agent made 30 model calls "
@@ -630,7 +640,7 @@ def test_the_model_call_limit_holds_across_a_stop(client, run_id):
 
 
 def test_a_claim_that_fails_when_carried_on_starts_afresh(client, run_id):
-    stop("CLM-1001", run_id, call("get_claim", claim_id="CLM-1001"))
+    stop("CLM-1001", run_id, call("get_claim"))
     stopped = backend_claim(client, "CLM-1001")
     assert claim.work("CLM-1001", None, stub(errors=4)) == (
         "CLM-1001  failed: OpenAIAPIError: Internal server error; back in the queue"
@@ -651,12 +661,21 @@ def test_a_claim_neither_waiting_nor_in_progress_is_refused(client, run_id):
     assert model.prompts == []
 
 
+LOOKING = AIMessage(
+    content="Let me look.",
+    tool_calls=[{"name": "get_claim", "args": {}, "id": "1"}],
+)
+
+
 def test_message_with_tool_calls_records_both():
-    message = AIMessage(
-        content="Let me look.",
-        tool_calls=[{"name": "get_claim", "args": {"claim_id": "C"}, "id": "1"}],
-    )
-    assert [s["kind"] for s in claim.steps(message)] == ["message", "tool_call"]
+    found = claim.steps(LOOKING, Direct(harness.CONTEXT_URL))
+    assert [s["kind"] for s in found] == ["message", "tool_call"]
+    assert json.loads(found[1]["content"])["name"] == "get_claim"
+
+
+def test_on_the_gateway_a_tool_shows_by_the_gateways_name():
+    found = claim.steps(LOOKING, Gateway("http://gateway/mcp"))
+    assert json.loads(found[1]["content"])["name"] == "undercover-app___get_claim"
 
 
 def test_cli_works_one_claim_with_no_run(client, monkeypatch, capsys):
@@ -735,13 +754,14 @@ def test_the_agent_cant_read_the_scoreboard():
         "record_step",
         "record_decision",
         "pay_claim",
+        "hold_for_sign_off",
         "record_model_call",
         "record_work_time",
     }
 
 
 def test_each_model_call_and_the_stretch_are_recorded_with_the_run(client, run_id):
-    model = stub(call("get_claim", claim_id="CLM-1001"), decide("approve", 420.0))
+    model = stub(call("get_claim"), decide("approve", 420.0))
     claim.work("CLM-1001", run_id, model)
     checked, *calls = records(model_calls, "CLM-1001")
     assert checked["cost"] == CHECK_USAGE["cost"]
@@ -759,7 +779,7 @@ def test_each_model_call_and_the_stretch_are_recorded_with_the_run(client, run_i
 
 
 def test_a_claim_without_a_decision_records_its_cost_and_time(client, run_id):
-    model = stub(call("get_claim", claim_id="CLM-1001"))
+    model = stub(call("get_claim"))
     claim.work("CLM-1001", run_id, model)
     assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting"
     calls = records(model_calls, "CLM-1001")

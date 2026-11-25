@@ -91,7 +91,7 @@ class StartClaim(BaseModel):
 
 
 class Step(BaseModel):
-    kind: Literal["screening", "tool_call", "tool_result", "message"]
+    kind: Literal["screening", "tool_call", "tool_result", "refusal", "message"]
     content: str
 
 

@@ -28,6 +28,7 @@ AGENT_KEY = [
     "record_step",
     "record_decision",
     "pay_claim",
+    "hold_for_sign_off",
     "open_dispatch",
     "get_run",
     "list_claims_to_work",

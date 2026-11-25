@@ -54,6 +54,7 @@ const APPROVAL = {
   payout: 1350,
   section: "5. Baggage and Personal Effects",
   reason: "The bag was lost by the carrier.",
+  approval_limit: 1000,
   decided_at: "2026-10-22T10:00:02+00:00",
   signed_off_by: null,
   signed_off_at: null,
@@ -297,6 +298,25 @@ it("signs off a held payout as the signed-in handler", async () => {
     "disabled",
     true,
   );
+});
+
+it("says the Gateway refused a held payout within the approval limit", async () => {
+  stubApi(
+    routes({
+      status: "waiting_for_sign_off",
+      decision: { ...APPROVAL, approval_limit: 2000 },
+    }),
+  );
+  renderClaim();
+  expect(
+    await screen.findByText(
+      "The Gateway refused the payment, so it waits for a handler's sign-off.",
+    ),
+  ).toBeDefined();
+  expect(
+    screen.queryByText("The payment is held until a handler signs off."),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign off" })).toBeDefined();
 });
 
 it("shows a copy for an evaluation with no sign-off form", async () => {

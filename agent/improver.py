@@ -58,7 +58,7 @@ def evaluate(found: dict[str, Any], version: int, eval_set: str) -> str | None:
     work = partial(
         claim.work,
         llm=harness.model(configuration),
-        instructions=configuration["instructions"],
+        version=configuration,
         round_id=found["round_id"],
     )
     lines = harness.in_own_trace(lambda: dispatcher.dispatch(run_id, n, work))

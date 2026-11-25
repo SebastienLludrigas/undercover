@@ -3,9 +3,9 @@ check before the claim agent's model, where it saves its progress, and running t
 claim agent and the improver."""
 
 import contextvars
+import json
 import os
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from functools import cache
 from typing import Annotated, Any, TypedDict, cast
 
@@ -26,7 +26,6 @@ from langchain.agents.middleware import (
 )
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
@@ -34,8 +33,10 @@ from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
     ToolCall,
+    ToolMessage,
 )
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import ToolException
 from langchain_openai import ChatOpenAI
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -48,6 +49,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
 from langgraph.types import Command, RetryPolicy
+from mcp.shared.exceptions import McpError
 from openai import OpenAIError
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
@@ -55,7 +57,17 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent import api, improver_api, screening
-from agent.tools import CLAIM_TOOLS, IMPROVER_TOOLS, ImproverContext, is_allowed, text
+from agent.direct import Direct
+from agent.gateway import Gateway
+from agent.tools import (
+    CLAIM_TOOLS,
+    IMPROVER_TOOLS,
+    ClaimContext,
+    ImproverContext,
+    Route,
+    is_allowed,
+    text,
+)
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 120
@@ -71,6 +83,8 @@ MAX_IMPROVER_CALLS = 30
 SCHEMA = "undercover"
 CONNECTIONS = 4
 CONNECTION_WAIT = 120
+CONTEXT_URL = "http://127.0.0.1:8006/mcp"
+"""The context layer on the laptop, when UNDERCOVER_CONTEXT isn't set."""
 
 MODEL_RETRY = RetryPolicy(
     initial_interval=RETRY_DELAY, max_attempts=MODEL_RETRIES + 1, retry_on=OpenAIError
@@ -130,23 +144,20 @@ class ClaimState(TypedDict):
     the backend's record of them, the decision empty until there is one."""
 
     messages: Annotated[list[AnyMessage], add_messages]
-    claim_id: str
     model_calls: int
     screening: dict[str, Any]
     decision: dict[str, Any]
     status: str
 
 
-@dataclass
-class ClaimContext:
-    """What the claim graph's nodes work with: the model and the instructions of a
-    version of the configuration, and the run and round the work happens in, if
-    any."""
-
-    model: BaseChatModel
-    instructions: str
-    run_id: str | None
-    round_id: str | None = None
+def claim_route() -> Route:
+    """The route to the claim agent's tools, read as a claim run is built: the
+    Gateway at UNDERCOVER_GATEWAY_URL when it is set, or else the direct route,
+    with the context layer at UNDERCOVER_CONTEXT or on the laptop."""
+    gateway = os.getenv("UNDERCOVER_GATEWAY_URL")
+    if gateway:
+        return Gateway(gateway)
+    return Direct(os.getenv("UNDERCOVER_CONTEXT") or CONTEXT_URL)
 
 
 def model_call(reply: BaseMessage) -> dict[str, Any]:
@@ -175,7 +186,7 @@ def screen(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     what the customer wrote, before the claim agent's model sees it. Record the
     call, then the result as a step: in the graph's state, a message would reach
     the claim agent's model."""
-    claim_id = state["claim_id"]
+    claim_id = runtime.context.claim_id
     reply, found = screening.screen(check_model(), text(api.get_claim(claim_id)))
     record_model_call(claim_id, runtime.context.run_id, reply)
     if found is None:
@@ -184,7 +195,7 @@ def screen(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     return {"screening": found.model_dump()}
 
 
-def refer(state: ClaimState) -> dict[str, Any]:
+def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     """Refer a claim the check flagged to a handler, with the check's reason, and
     keep the backend's decision and the claim's status."""
     body = {
@@ -193,7 +204,7 @@ def refer(state: ClaimState) -> dict[str, Any]:
         "section": screening.SECTION,
         "reason": state["screening"]["reason"],
     }
-    claim = api.record_decision(state["claim_id"], body)
+    claim = api.record_decision(runtime.context.claim_id, body)
     return {"decision": claim["decision"], "status": claim["status"]}
 
 
@@ -207,21 +218,63 @@ def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     llm = runtime.context.model.bind_tools(CLAIM_TOOLS)
     prompt = [SystemMessage(runtime.context.instructions), *state["messages"]]
     reply = llm.invoke(prompt)
-    record_model_call(state["claim_id"], runtime.context.run_id, reply)
+    record_model_call(runtime.context.claim_id, runtime.context.run_id, reply)
     return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
 
-def refusal(error: httpx.HTTPStatusError | ToolInvocationError) -> str:
-    """Give the backend's refusal, or what was wrong with the tool's arguments, back
-    to the model as the tool's result."""
+def refusal(
+    error: httpx.HTTPStatusError | ToolException | ToolInvocationError,
+) -> str:
+    """Give the refusal of the app or the context layer, on either route, or what
+    was wrong with the tool's arguments, back to the model as the tool's result."""
     if isinstance(error, ToolInvocationError):
         return error.message
+    if isinstance(error, ToolException):
+        return str(error)
     return error.response.text
 
 
-def pay(state: ClaimState) -> dict[str, Any]:
-    """Pay the approved payout, and keep the claim's status from the backend."""
-    claim = api.pay_claim(state["claim_id"], state["decision"]["payout"])
+REFUSED_BY_GATEWAY = {"refused_by": "gateway"}
+"""The artifact of a tool's result the Gateway refused."""
+
+
+def gateway_refusal(
+    request: ToolCallRequest,
+    execute: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+) -> ToolMessage | Command[Any]:
+    """Give a tool call the Gateway refused back to the model as a refusal, marked
+    as the Gateway's, so the claim's work goes on."""
+    try:
+        return execute(request)
+    except McpError as refused:
+        call = request.tool_call
+        return ToolMessage(
+            f"The Gateway refused the call: {refused}",
+            tool_call_id=call["id"],
+            name=call["name"],
+            status="error",
+            artifact=REFUSED_BY_GATEWAY,
+        )
+
+
+def refusal_step(tool: str, reason: str, gateway: bool) -> api.Step:
+    """A refused tool call as a step: the tool, by the name it shows by on its
+    route, the reason, and whether the Gateway refused it."""
+    content = {"tool": tool, "reason": reason, "gateway": gateway}
+    return {"kind": "refusal", "content": json.dumps(content)}
+
+
+def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Pay the approved payout through the route, and keep the claim's status from
+    the backend. A payment the Gateway refuses is recorded as its refusal, and the
+    claim is held for a handler's sign-off, which pays it."""
+    context = runtime.context
+    try:
+        claim = context.route.pay_claim(context.claim_id, state["decision"]["payout"])
+    except McpError as refused:
+        tool = context.route.name("pay_claim")
+        api.record_step(context.claim_id, refusal_step(tool, str(refused), True))
+        claim = api.hold_for_sign_off(context.claim_id)
     return {"status": claim["status"]}
 
 
@@ -291,7 +344,10 @@ def claim_graph() -> Agent:
     builder.add_node("screen", screen, retry_policy=CHECK_RETRY)
     builder.add_node("refer", refer)
     builder.add_node("agent", agent, retry_policy=MODEL_RETRY)
-    builder.add_node("tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal))
+    tools = ToolNode(
+        CLAIM_TOOLS, handle_tool_errors=refusal, wrap_tool_call=gateway_refusal
+    )
+    builder.add_node("tools", tools)
     builder.add_node("pay", pay)
     builder.add_edge(START, "screen")
     builder.add_conditional_edges("screen", after_screen, ["refer", "agent"])
@@ -333,16 +389,14 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
 
 
 def run_claim_graph(
-    context: ClaimContext,
-    claim_id: str,
-    thread_id: str,
-    work: ClaimState | None,
+    context: ClaimContext, thread_id: str, work: ClaimState | None
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on the claim's thread, in the context's run if any,
     traced in the claim's session and tagged with the run and its round, and yield
     each new message as it comes. With no work, it goes on from the last saved
     step."""
-    metadata: dict[str, Any] = {"langfuse_session_id": session(claim_id, thread_id)}
+    session_id = session(context.claim_id, thread_id)
+    metadata: dict[str, Any] = {"langfuse_session_id": session_id}
     tags = [tag for tag in (context.run_id, context.round_id) if tag]
     if tags:
         metadata["langfuse_tags"] = tags
@@ -361,7 +415,6 @@ def start(claim_id: str) -> ClaimState:
     """The claim graph's state before its first step on a claim."""
     return {
         "messages": [HumanMessage(f"Decide claim {claim_id}.")],
-        "claim_id": claim_id,
         "model_calls": 0,
         "screening": {},
         "decision": {},
@@ -369,11 +422,9 @@ def start(claim_id: str) -> ClaimState:
     }
 
 
-def run_claim_agent(
-    context: ClaimContext, claim_id: str, thread_id: str
-) -> Iterator[AnyMessage]:
+def run_claim_agent(context: ClaimContext, thread_id: str) -> Iterator[AnyMessage]:
     """Run the claim graph on a claim from the start, on the claim's thread."""
-    return run_claim_graph(context, claim_id, thread_id, start(claim_id))
+    return run_claim_graph(context, thread_id, start(context.claim_id))
 
 
 def carry_on_claim_agent(
@@ -382,12 +433,12 @@ def carry_on_claim_agent(
     """Carry the claim graph on where it stopped, on the claim's thread: from the
     start when nothing was saved and there is no decision, otherwise from the last
     saved step."""
-    claim_id, thread_id = claim["claim_id"], claim["thread_id"]
+    thread_id = claim["thread_id"]
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     saved = claim_graph_with_saver().get_state(config)
     fresh = saved.created_at is None and not claim["decision"]
     return run_claim_graph(
-        context, claim_id, thread_id, start(claim_id) if fresh else None
+        context, thread_id, start(claim["claim_id"]) if fresh else None
     )
 
 

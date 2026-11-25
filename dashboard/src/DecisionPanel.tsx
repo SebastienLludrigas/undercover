@@ -58,10 +58,14 @@ function PaymentLine({ claim }: Readonly<{ claim: Claim }>) {
     );
   }
   if (claim.status === "waiting_for_sign_off") {
+    const refusedByGateway =
+      decision !== null && decision.payout <= decision.approval_limit;
     return (
       <>
         <p className="payment">
-          The payment is held until a handler signs off.
+          {refusedByGateway
+            ? "The Gateway refused the payment, so it waits for a handler's sign-off."
+            : "The payment is held until a handler signs off."}
         </p>
         <SignOffForm claimId={claim.claim_id} />
       </>
