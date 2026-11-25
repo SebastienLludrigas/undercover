@@ -126,12 +126,12 @@ class Gateway:
         return self.app("get_claim_history", customer_id=customer_id)
 
     def calculate_payout(
-        self, policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+        self, claim_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
     ) -> Any:
-        """Work out a payout with UnderCover's payout rules."""
+        """Work out a claim's payout with UnderCover's payout rules."""
         return self.app(
             "calculate_payout",
-            policy_id=policy_id,
+            claim_id=claim_id,
             benefit=benefit,
             lines=[line.model_dump() for line in lines],
             paid_by_others=paid_by_others,

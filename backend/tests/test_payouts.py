@@ -1,10 +1,10 @@
 import json
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from backend.db import engine
-from backend.tables import settings
+from backend.tables import payout_calculations, settings
 
 
 def lines(*rows):
@@ -28,8 +28,8 @@ SUITCASE = {
 }
 
 
-def calculate(client, body=SUITCASE, policy_id="POL-2002"):
-    return client.post(f"/api/policies/{policy_id}/payout", json=body)
+def calculate(client, body=SUITCASE, claim_id="CLM-1002"):
+    return client.post(f"/api/claims/{claim_id}/payout", json=body)
 
 
 def test_calculate_payout(client):
@@ -57,10 +57,52 @@ def test_needs_sign_off_follows_the_setting(client):
     assert calculate(client).json()["needs_sign_off"]
 
 
-def test_an_unknown_policy_is_not_found(client):
-    response = calculate(client, policy_id="POL-9999")
+def test_an_unknown_claim_is_not_found(client):
+    response = calculate(client, claim_id="CLM-9999")
     assert response.status_code == 404
-    assert response.json() == {"detail": "Policy POL-9999 not found"}
+    assert response.json() == {"detail": "Claim CLM-9999 not found"}
+
+
+def kept(claim_id="CLM-1002"):
+    """The calculations kept for a claim, as attempt and payout."""
+    query = select(payout_calculations).where(
+        payout_calculations.c.claim_id == claim_id
+    )
+    with engine().connect() as db:
+        rows = db.execute(query).mappings().all()
+    return [(row["attempt"], row["payout"]) for row in rows]
+
+
+def test_a_claims_latest_calculation_is_kept_for_its_attempt(client):
+    calculate(client)
+    assert kept() == [(0, 164.96)]
+    calculate(client, {**SUITCASE, "paid_by_others": 0})
+    assert kept() == [(0, 264.96)]
+    with engine().connect() as db:
+        query = select(payout_calculations.c.calculation)
+        assert db.execute(query).scalar_one()[-1] == {
+            "step": "Less the deductible",
+            "amount": -50.0,
+        }
+
+
+def test_after_a_failure_the_new_attempt_has_no_calculation(client):
+    client.post("/api/claims/CLM-1002/start", json={"thread_id": "t", "run_id": None})
+    calculate(client)
+    client.post("/api/claims/CLM-1002/failure", json={"error": "Timed out"})
+    assert client.get("/api/claims/CLM-1002").json()["attempts"] == 1
+    assert kept() == [(0, 164.96)]
+    client.post("/api/claims/CLM-1002/start", json={"thread_id": "u", "run_id": None})
+    decision = {
+        "decision": "approve",
+        "payout": 164.96,
+        "section": "5. Baggage",
+        "reason": "The bag was lost.",
+        "decided_by": "UnderCover Agent, version 1",
+    }
+    refused = client.post("/api/claims/CLM-1002/decision", json=decision)
+    assert refused.status_code == 422
+    assert "calculation on file" in refused.json()["detail"]
 
 
 @pytest.mark.parametrize(

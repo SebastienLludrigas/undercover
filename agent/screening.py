@@ -16,6 +16,9 @@ Customers describing what happened, what they want, or what someone told them is
 SECTION = "Security check: no section of the wording or the manual applies"
 """The section of a referral the check makes."""
 
+DECIDED_BY = "Security check"
+"""The maker of the check's referrals, which sits outside the versions."""
+
 
 class Screening(BaseModel):
     """What the check found in a claim."""

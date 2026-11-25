@@ -133,15 +133,15 @@ Add the `context` package, its group, `check:context` and `dev:context`; seed th
 
 Move `calculate_payout` under the claim with `payout_calculations`, add section 14's checks and the record's new fields, the maker on both of the agent's decisions, and one helper per test suite.
 
-- [ ] pytest: `calculate_payout` on a claim keeps its result for the claim's current attempt, a second calculation replaces it, and after a failure the new attempt has none
-- [ ] pytest: a blank reason, section or maker, an approval of $0, and a decline or a referral that pays something each answer 422 with a message naming section 14 and what's missing, the same on a claim in progress and on CLM-9999, and record nothing
-- [ ] pytest: an approval with no calculation for this attempt, and one whose payout differs from the calculation's, each answer 422 naming section 14, and record nothing
-- [ ] pytest: a complete approval holds the calculation's lines and payout, `decided_by`, `decided_at` and `manual_version` 2026.2; a decline and a referral hold no calculation; a sign-off adds who signed off and when
-- [ ] Stub test: the agent's decision is recorded by "UnderCover Agent, version 1", and the check's referral by "Security check"; the model's `record_decision` tool has no `decided_by` and no claim id among its inputs
-- [ ] Stub test: a refused record reaches the model as a refusal naming section 14, and its next attempt is recorded
-- [ ] Each suite records approvals through its one helper: `grep` finds no direct approval outside the helpers in `backend/tests`, `agent/tests` and `e2e`, and no expected payout changed
-- [ ] e2e: every spec passes
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] pytest: `calculate_payout` on a claim keeps its result for the claim's current attempt, a second calculation replaces it, and after a failure the new attempt has none
+- [x] pytest: a blank reason, section or maker, an approval of $0, and a decline or a referral that pays something each answer 422 with a message naming section 14 and what's missing, the same on a claim in progress and on CLM-9999, and record nothing
+- [x] pytest: an approval with no calculation for this attempt, and one whose payout differs from the calculation's, each answer 422 naming section 14, and record nothing
+- [x] pytest: a complete approval holds the calculation's lines and payout, `decided_by`, `decided_at` and `manual_version` 2026.2; a decline and a referral hold no calculation; a sign-off adds who signed off and when
+- [x] Stub test: the agent's decision is recorded by "UnderCover Agent, version 1", and the check's referral by "Security check"; the model's `record_decision` tool has no `decided_by` and no claim id among its inputs
+- [x] Stub test: a refused record reaches the model as a refusal naming section 14, and its next attempt is recorded
+- [x] Each suite records approvals through its one helper: `grep` finds no direct approval outside the helpers in `backend/tests`, `agent/tests` and `e2e`, and no expected payout changed
+- [x] e2e: every spec passes
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 4: Memory of each customer
 

@@ -5,6 +5,7 @@ import httpx
 import pytest
 from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
@@ -13,7 +14,7 @@ from agent.tests.test_claim import (
     CHECK_USAGE,
     STUB_MODEL,
     USAGE,
-    decide,
+    approve,
     open_dispatch,
     saved,
 )
@@ -51,8 +52,8 @@ class HeldStub(ClaimStub):
 
 
 class ApprovingStub(ClaimStub):
-    """A stub that approves each claim in `approve` for its payout, and refers the
-    rest."""
+    """A stub that approves each claim in `approve` for its payout, one reply of
+    the suite's approval at each call, and refers the rest."""
 
     approve: dict[str, float] = Field(default_factory=dict)
 
@@ -60,7 +61,8 @@ class ApprovingStub(ClaimStub):
         claim_id = messages[1].text.split()[-1].rstrip(".")
         if claim_id not in self.approve:
             return super()._generate(messages, stop, run_manager, **kwargs)
-        reply = decide("approve", self.approve[claim_id])
+        replies = approve(claim_id, self.approve[claim_id])
+        reply = replies[sum(isinstance(m, AIMessage) for m in messages)]
         usage = {"token_usage": USAGE, "model_name": STUB_MODEL}
         return ChatResult(generations=[ChatGeneration(message=reply)], llm_output=usage)
 
@@ -196,7 +198,10 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
     assert copies.pop("CLM-1021-E1")["status"] == "waiting_for_sign_off"
     assert {c["status"] for c in copies.values()} == {"decided"}
     assert saved(client, "CLM-1021-E1").next == ()
-    assert run["cost"] == pytest.approx(5 * (USAGE["cost"] + CHECK_USAGE["cost"]))
+    model_calls = 5 + 2
+    assert run["cost"] == pytest.approx(
+        model_calls * USAGE["cost"] + 5 * CHECK_USAGE["cost"]
+    )
     assert all(c["started_at"] for c in run["claims"])
 
 

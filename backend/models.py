@@ -3,6 +3,7 @@
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 EvalSet = Literal["evaluation", "held_out"]
 
@@ -101,19 +102,41 @@ class Failure(BaseModel):
     error: str
 
 
+def section_14(missing: str) -> PydanticCustomError:
+    """A decision record that falls short of claims manual section 14."""
+    template = "Claims manual section 14: {missing}"
+    return PydanticCustomError("section_14", template, {"missing": missing})
+
+
+NEEDED = {
+    "section": "a decision record needs the section it relies on",
+    "reason": "a decision record needs a reason",
+    "decided_by": "a decision record needs who or what made the decision",
+}
+
+
 class Decision(BaseModel):
+    """A decision as claims manual section 14 asks for it, checked before the
+    claim is read."""
+
     decision: Literal["approve", "decline", "refer"]
     payout: float = Field(ge=0)
-    section: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
+    section: str
+    reason: str
+    decided_by: str
 
     @model_validator(mode="after")
-    def payout_fits_decision(self) -> Self:
-        """An approval pays something; a decline or referral pays nothing."""
+    def meets_section_14(self) -> Self:
+        """A section, a reason and a maker, none of them blank, and a payout that
+        fits the decision: an approval pays something, a decline or a referral
+        nothing."""
+        for field, missing in NEEDED.items():
+            if not getattr(self, field).strip():
+                raise section_14(missing)
         if self.decision == "approve" and self.payout == 0:
-            raise ValueError("An approval needs a payout above zero")
+            raise section_14("an approval needs a payout above zero")
         if self.decision != "approve" and self.payout != 0:
-            raise ValueError("A decline or referral needs a payout of zero")
+            raise section_14("a decline or a referral pays nothing")
         return self
 
 

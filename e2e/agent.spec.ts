@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 import { createServer, type Server } from "node:http";
-import { test } from "./fixtures";
+import { decide, test } from "./fixtures";
 
 /** A request the stand-in for the agent's service gets, such as
  * `POST /dispatches` with `{ n: 5 }`. */
@@ -87,7 +87,7 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
   });
   await expect(page.getByText("Approved for $900.00.")).toBeVisible();
 
-  await agent.post(`${api}/decision`, { data: decision(900) });
+  await decide(agent, "CLM-1003", decision(900));
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.locator("h1").getByText("In progress")).toBeVisible();
   await agent.post(`${api}/payment`, { data: { amount: 900 } });
@@ -99,7 +99,7 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
 test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
   const api = "/api/claims/CLM-1020";
   await start(agent, "CLM-1020", "e2e-2-thread");
-  await agent.post(`${api}/decision`, { data: decision(1350) });
+  await decide(agent, "CLM-1020", decision(1350));
   const payment = await agent.post(`${api}/payment`, {
     data: { amount: 1350 },
   });
@@ -148,13 +148,11 @@ test("the queue page follows a dispatch", async ({ page, agent }) => {
     const line = claims.getByRole("listitem").filter({ hasText: claimId });
     await expect(line.getByText("In progress")).toBeVisible();
   }
-  await agent.post("/api/claims/CLM-1006/decision", {
-    data: {
-      decision: "refer",
-      payout: 0,
-      section: "4. Baggage",
-      reason: "The airline's report is missing.",
-    },
+  await decide(agent, "CLM-1006", {
+    decision: "refer",
+    payout: 0,
+    section: "4. Baggage",
+    reason: "The airline's report is missing.",
   });
   await agent.post(`/api/runs/${runId}/finish`);
   await expect(

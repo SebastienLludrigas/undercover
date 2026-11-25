@@ -6,7 +6,7 @@ from sqlalchemy import event
 
 from backend import agent_service, evaluations, runs
 from backend.db import ROOT, engine
-from backend.tests.conftest import agent_client
+from backend.tests.conftest import agent_client, decide
 
 EVALUATION = {
     "n": 5,
@@ -61,8 +61,7 @@ def test_open_an_evaluation_of_the_evaluation_set(client):
 
 def test_a_copy_takes_the_claims_record_but_not_where_it_stands(client):
     client.post("/api/claims/CLM-1001/start", json={"thread_id": "t-1", "run_id": None})
-    body = {"decision": "refer", "payout": 0, "section": "3", "reason": "R."}
-    client.post("/api/claims/CLM-1001/decision", json=body)
+    decide(client, "CLM-1001", "refer", 0, section="3", reason="R.")
     original = client.get("/api/claims/CLM-1001").json()
     open_evaluation(client)
     found = client.get("/api/claims/CLM-1001-E1").json()
@@ -170,8 +169,7 @@ def test_a_copy_held_for_sign_off_cant_be_signed_off(client, agent_calls):
     open_evaluation(client, tiny=True)
     body = {"thread_id": "t-1", "run_id": "eval-1"}
     client.post("/api/claims/CLM-1020-E1/start", json=body)
-    decision = {"decision": "approve", "payout": 2000, "section": "4", "reason": "R."}
-    client.post("/api/claims/CLM-1020-E1/decision", json=decision)
+    decide(client, "CLM-1020-E1", payout=2000, section="4", reason="R.")
     held = client.get("/api/claims/CLM-1020-E1").json()
     assert held["status"] == "waiting_for_sign_off"
     response = client.post("/api/claims/CLM-1020-E1/sign-off")
@@ -236,8 +234,7 @@ def play_out(client, claim_id, answer, cost, seconds):
     client.post(f"/api/claims/{claim_id}/work-times", json=stretch)
     if answer:
         decision, payout = answer
-        body = {"decision": decision, "payout": payout, "section": "3", "reason": "R."}
-        client.post(f"/api/claims/{claim_id}/decision", json=body)
+        decide(client, claim_id, decision, payout, section="3", reason="R.")
 
 
 def tiny_evaluation_played_out(client, monkeypatch):

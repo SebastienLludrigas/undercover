@@ -36,10 +36,10 @@ class Direct:
         return mcp_client.call(self.context_url, None, tool, args)
 
     def calculate_payout(
-        self, policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+        self, claim_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
     ) -> Any:
-        """Work out a payout with UnderCover's payout rules."""
-        return api.calculate_payout(policy_id, benefit, lines, paid_by_others)
+        """Work out a claim's payout with UnderCover's payout rules."""
+        return api.calculate_payout(claim_id, benefit, lines, paid_by_others)
 
     def record_decision(self, claim_id: str, decision: dict[str, Any]) -> Any:
         """Record the decision on a claim."""

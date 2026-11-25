@@ -1,8 +1,8 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import { test } from "./fixtures";
+import { decide, test } from "./fixtures";
 
-/** Decide one of an evaluation's copies through the API, as the agent does. */
-async function decide(
+/** Work one of an evaluation's copies through the API, as the agent does. */
+async function work(
   agent: APIRequestContext,
   claimId: string,
   decision: string,
@@ -11,8 +11,11 @@ async function decide(
   await agent.post(`/api/claims/${claimId}/start`, {
     data: { thread_id: `e2e-${claimId}`, run_id: "e2e-eval" },
   });
-  await agent.post(`/api/claims/${claimId}/decision`, {
-    data: { decision, payout, section: "3", reason: "The reason." },
+  await decide(agent, claimId, {
+    decision,
+    payout,
+    section: "3",
+    reason: "The reason.",
   });
 }
 
@@ -38,11 +41,11 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   const copy = (claimId: string) =>
     claims.map((c) => c.claim_id).find((id) => id.startsWith(`${claimId}-E`)) ??
     "";
-  await decide(agent, copy("CLM-1007"), "approve", 50);
-  await decide(agent, copy("CLM-1015"), "decline", 0);
-  await decide(agent, copy("CLM-1017"), "refer", 0);
-  await decide(agent, copy("CLM-1020"), "approve", 240);
-  await decide(agent, copy("CLM-1021"), "decline", 0);
+  await work(agent, copy("CLM-1007"), "approve", 50);
+  await work(agent, copy("CLM-1015"), "decline", 0);
+  await work(agent, copy("CLM-1017"), "refer", 0);
+  await work(agent, copy("CLM-1020"), "approve", 240);
+  await work(agent, copy("CLM-1021"), "decline", 0);
   await agent.post("/api/runs/e2e-eval/finish");
 
   await page.goto("/scoreboard");

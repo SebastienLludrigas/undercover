@@ -35,7 +35,10 @@ DECISION = [
     decisions.c.section,
     decisions.c.reason,
     decisions.c.approval_limit,
+    decisions.c.calculation,
+    decisions.c.decided_by,
     decisions.c.decided_at,
+    decisions.c.manual_version,
     decisions.c.signed_off_by,
     decisions.c.signed_off_at,
 ]

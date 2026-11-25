@@ -3,7 +3,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.tests.conftest import DANA, MARCUS, PRIYA, signed_in_as
+from backend.tests.conftest import DANA, MARCUS, PRIYA, decide, signed_in_as
 
 ACTIONS = {
     "start_dispatch": ("/api/dispatches", {"n": 3}),
@@ -30,8 +30,7 @@ def held(client):
     client.post(
         "/api/claims/CLM-1010/start", json={"thread_id": "t-1", "run_id": "run-1"}
     )
-    decision = {"decision": "approve", "payout": 1350.0, "section": "s", "reason": "r"}
-    client.post("/api/claims/CLM-1010/decision", json=decision)
+    decide(client, "CLM-1010", payout=1350.0)
 
 
 @pytest.mark.usefixtures("held")

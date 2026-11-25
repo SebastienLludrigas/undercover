@@ -14,6 +14,7 @@ from agent.direct import Direct
 from agent.gateway import Gateway
 from agent.tests.conftest import GATEWAY_URL, STAND_IN_KEY
 from agent.tests.test_claim import (
+    approve,
     backend_claim,
     call,
     decide,
@@ -21,7 +22,6 @@ from agent.tests.test_claim import (
     results,
     set_limit,
     stub,
-    work_out_payout,
 )
 from context import server
 
@@ -82,21 +82,21 @@ def watched_requests(monkeypatch):
 def test_on_the_gateway_the_tools_and_the_payment_go_through_it(
     client, run_id, on_gateway, monkeypatch
 ):
-    sent = watched_requests(monkeypatch)
     model = stub(
         call("get_claim"),
         call("get_policy"),
         call("get_claim_history"),
         call("read_section", document="policy_wording", number=3),
-        work_out_payout(),
-        decide("approve", 420.0),
+        *approve("CLM-1001", 420.0),
     )
+    sent = watched_requests(monkeypatch)
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     assert on_gateway.calls == [
         "undercover-app___get_claim",
         "undercover-app___get_policy",
         "undercover-app___get_claim_history",
         "undercover-context___read_section",
+        "undercover-app___calculate_payout",
         "undercover-app___calculate_payout",
         "undercover-app___record_decision",
         "undercover-app___pay_claim",
@@ -118,12 +118,14 @@ def test_on_the_gateway_the_tools_and_the_payment_go_through_it(
 
 
 def test_a_refusal_by_the_app_reaches_the_model_on_each_route(client, route, run_id):
-    model = stub(decide("approve", 0), decide("approve", 420.0))
+    model = stub(decide("approve", 0), *approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     refused = model.prompts[1][-1]
     assert isinstance(refused, ToolMessage)
     assert refused.status == "error"
-    assert "An approval needs a payout above zero" in refused.text
+    assert "Claims manual section 14: an approval needs a payout above zero" in (
+        refused.text
+    )
     [refusal] = steps_of(client, "CLM-1001", "refusal")
     name = (
         "record_decision" if route == "direct" else "undercover-app___record_decision"
@@ -138,7 +140,7 @@ def test_a_tool_the_gateway_refuses_is_a_refusal_and_the_work_goes_on(
     client, run_id, on_gateway
 ):
     on_gateway.deny = {"undercover-app___get_policy"}
-    model = stub(call("get_policy"), decide("approve", 420.0))
+    model = stub(call("get_policy"), *approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     refused = model.prompts[1][-1]
     assert isinstance(refused, ToolMessage)
@@ -156,7 +158,7 @@ def test_a_tool_the_gateway_refuses_is_a_refusal_and_the_work_goes_on(
 
 def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(client, run_id, on_gateway):
     set_limit(2000.0)
-    model = stub(decide("approve", 1500.0))
+    model = stub(*approve("CLM-1001", 1500.0))
     line = claim.work("CLM-1001", run_id, model)
     assert line == "CLM-1001  approve  $1,500.00  waiting for sign-off"
     [refusal] = steps_of(client, "CLM-1001", "refusal")
@@ -246,7 +248,7 @@ LOOKUPS = [
 
 def test_the_context_layers_tools_answer_and_each_is_a_lookup(client, route, run_id):
     calls = [call(tool, **args) for tool, args, _ in LOOKUPS]
-    model = stub(*calls, decide("approve", 420.0))
+    model = stub(*calls, *approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     answers = results(model)
     for tool, args, _ in LOOKUPS:
@@ -274,7 +276,7 @@ def test_on_the_gateway_the_context_layers_tools_go_through_it(
     client, run_id, on_gateway
 ):
     calls = [call(tool, **args) for tool, args, _ in LOOKUPS]
-    claim.work("CLM-1001", run_id, stub(*calls, decide("approve", 420.0)))
+    claim.work("CLM-1001", run_id, stub(*calls, *approve("CLM-1001", 420.0)))
     gateway_names = [f"undercover-context___{tool}" for tool, _, _ in LOOKUPS]
     assert on_gateway.calls[: len(LOOKUPS)] == gateway_names
     shown = [step["name"] for step in steps_of(client, "CLM-1001", "tool_call")]
@@ -284,7 +286,7 @@ def test_on_the_gateway_the_context_layers_tools_go_through_it(
 def test_a_section_the_context_layer_refuses_reaches_the_model(client, route, run_id):
     model = stub(
         call("read_section", document="claims_manual", number=99),
-        decide("approve", 420.0),
+        *approve("CLM-1001", 420.0),
     )
     claim.work("CLM-1001", run_id, model)
     refused = model.prompts[1][-1]

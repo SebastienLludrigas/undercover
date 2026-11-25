@@ -164,9 +164,7 @@ def calculate_payout(
     """
     context = runtime.context
     return text(
-        context.route.calculate_payout(
-            context.policy_id, benefit, lines, paid_by_others
-        )
+        context.route.calculate_payout(context.claim_id, benefit, lines, paid_by_others)
     )
 
 
@@ -186,6 +184,7 @@ def record_decision(
         "payout": payout,
         "section": section,
         "reason": reason,
+        "decided_by": f"UnderCover Agent, version {runtime.context.version}",
     }
     claim = runtime.context.route.record_decision(runtime.context.claim_id, body)
     reply = ToolMessage(

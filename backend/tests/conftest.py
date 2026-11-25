@@ -9,8 +9,11 @@ from fastapi.testclient import TestClient
 from openrouter import components
 
 from backend import agent_service, auth, judge
+from backend.claims import find_claim
 from backend.db import engine
 from backend.main import app
+from backend.payout_rules import Payout
+from backend.payouts import keep_calculation
 from backend.seed import seed
 
 KEY = ec.generate_private_key(ec.SECP256R1())
@@ -25,6 +28,39 @@ API_KEY = "the-tests-agent-key-of-at-least-32-characters"
 
 AGENT = {"X-API-Key": API_KEY}
 """The headers of a request from the agent's side."""
+
+MAKER = "UnderCover Agent, version 1"
+"""Who made the decisions the tests record."""
+
+
+def file_calculation(claim_id, payout):
+    """Keep a calculation of the payout for the claim's current attempt, as
+    calculate_payout keeps it."""
+    worked_out: Payout = {
+        "calculation": [{"step": "The covered amount", "amount": payout}],
+        "payout": payout,
+        "needs_sign_off": False,
+    }
+    with engine().begin() as db:
+        keep_calculation(db, find_claim(db, claim_id), worked_out)
+
+
+def decide(client, claim_id, decision="approve", payout=420.0, **record):
+    """Record a decision on a claim in progress, as the agent does: an approval
+    with its calculation on file first, and every decision with its maker. The
+    record may name its own section and reason. The suite's one way to record a
+    decision."""
+    if decision == "approve":
+        file_calculation(claim_id, payout)
+    body = {
+        "decision": decision,
+        "payout": payout,
+        "section": "3. Trip Delay",
+        "reason": "The delay was covered.",
+        "decided_by": MAKER,
+        **record,
+    }
+    return client.post(f"/api/claims/{claim_id}/decision", json=body)
 
 
 def token(email, key=KEY, expires_in=3600):

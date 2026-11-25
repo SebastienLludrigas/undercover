@@ -7,7 +7,7 @@ from sqlalchemy import update
 from backend import agent_service, runs
 from backend.db import engine
 from backend.tables import claims
-from backend.tests.conftest import agent_client
+from backend.tests.conftest import agent_client, decide
 
 DISPATCH = {"n": 3, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
@@ -19,11 +19,6 @@ def open_dispatch(client, run_id="run-1"):
 def start(client, claim_id, run_id: str | None = "run-1"):
     body = {"thread_id": f"t-{claim_id}", "run_id": run_id}
     return client.post(f"/api/claims/{claim_id}/start", json=body)
-
-
-def decide(client, claim_id, decision="approve", payout=420.0):
-    body = {"decision": decision, "payout": payout, "section": "3", "reason": "R."}
-    return client.post(f"/api/claims/{claim_id}/decision", json=body)
 
 
 def fail(client, claim_id):

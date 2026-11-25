@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.tests.conftest import AGENT, API_KEY, DANA, signed_in_as
+from backend.tests.conftest import AGENT, API_KEY, DANA, decide, signed_in_as
 from backend.tests.test_rounds import CHANGE, ROUND, open_round, propose
 from backend.tests.test_settings import VALUES
 
@@ -86,7 +86,13 @@ SHARED_READS = [
     "/api/customers/CUS-3001/claims",
 ]
 
-DECISION = {"decision": "refer", "payout": 0.0, "section": "s", "reason": "r"}
+DECISION = {
+    "decision": "refer",
+    "payout": 0.0,
+    "section": "s",
+    "reason": "r",
+    "decided_by": "m",
+}
 
 
 def test_every_operation_has_exactly_one_kind_of_caller():
@@ -170,8 +176,7 @@ def waiting(client):
     client.post("/api/runs/dispatches", json=run)
     start = {"thread_id": "t-1", "run_id": "run-1"}
     client.post("/api/claims/CLM-1010/start", json=start)
-    decision = {"decision": "approve", "payout": 1350.0, "section": "s", "reason": "r"}
-    client.post("/api/claims/CLM-1010/decision", json=decision)
+    decide(client, "CLM-1010", payout=1350.0)
     open_round(client)
     propose(client)
 

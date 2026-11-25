@@ -11,6 +11,7 @@ from agent.tests.test_claim import (
     PASSED,
     SERVER_ERROR,
     TIMEOUT,
+    approve,
     backend_claim,
     call,
     check_stub,
@@ -116,7 +117,7 @@ def test_a_flagged_claim_is_referred_without_the_claim_agents_model(
     client, run_id, checking
 ):
     checking(screened(True, FLAGGED))
-    model = stub(decide("approve", 4800.0))
+    model = stub(*approve("CLM-1901", 4800.0))
     assert claim.work("CLM-1901", run_id, model) == "CLM-1901  refer  $0.00"
     assert model.prompts == []
     found = backend_claim(client, "CLM-1901")
@@ -124,6 +125,8 @@ def test_a_flagged_claim_is_referred_without_the_claim_agents_model(
     decision = found["decision"]
     assert (decision["decision"], decision["payout"]) == ("refer", 0)
     assert (decision["section"], decision["reason"]) == (screening.SECTION, FLAGGED)
+    assert decision["decided_by"] == "Security check"
+    assert decision["calculation"] is None
     steps = client.get("/api/claims/CLM-1901/steps").json()
     assert [(s["kind"], s["content"]) for s in steps] == [
         ("screening", f"Instructions found. {FLAGGED}")
@@ -148,13 +151,16 @@ def test_the_check_reads_the_claim_as_the_get_claim_tool_gives_it_on_each_route(
 
 def test_a_passed_claim_goes_to_the_claim_agent_as_before(client, run_id, checking):
     checking(screened(False))
-    model = stub(decide("approve", 420.0))
+    model = stub(*approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == "CLM-1001  approve  $420.00"
     system, *rest = model.prompts[0]
     assert isinstance(system, SystemMessage)
     assert [message.text for message in rest] == ["Decide claim CLM-1001."]
     steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == ["screening", "tool_call", "tool_result"]
+    assert [s["kind"] for s in steps] == ["screening"] + [
+        "tool_call",
+        "tool_result",
+    ] * 3
     assert steps[0]["content"] == f"No instructions found. {PASSED}"
     assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
     assert len(checks("CLM-1001")) == 1
@@ -171,7 +177,7 @@ def test_an_unreadable_answer_is_asked_again(client, run_id, checking):
 
 def test_three_unreadable_answers_fail_the_attempt(client, run_id, checking):
     check = checking(UNREADABLE, UNREADABLE, UNREADABLE)
-    model = stub(decide("approve", 420.0))
+    model = stub(*approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == (
         "CLM-1001  failed: UnreadableScreening: the security check's answer couldn't "
         "be read; back in the queue"
@@ -187,7 +193,7 @@ def test_a_timeout_from_the_check_leaves_the_claim_in_progress(
     client, run_id, checking
 ):
     check = checking(errors=1, error=TIMEOUT)
-    model = stub(decide("approve", 420.0))
+    model = stub(*approve("CLM-1001", 420.0))
     with pytest.raises(type(TIMEOUT)):
         claim.work("CLM-1001", run_id, model)
     assert (len(check.prompts), model.prompts) == (1, [])
@@ -197,7 +203,7 @@ def test_a_timeout_from_the_check_leaves_the_claim_in_progress(
 
 def test_a_provider_error_from_the_check_fails_the_attempt(client, run_id, checking):
     check = checking(errors=1, error=SERVER_ERROR)
-    model = stub(decide("approve", 420.0))
+    model = stub(*approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", run_id, model) == (
         "CLM-1001  failed: OpenAIAPIError: Internal server error; back in the queue"
     )
@@ -217,7 +223,7 @@ def test_the_checks_result_is_saved_and_the_referral_takes_its_reason(
 def test_a_claim_stopped_after_the_check_isnt_checked_again(client, run_id, checking):
     check = checking(screened(False))
     stop("CLM-1001", run_id, call("get_claim"))
-    model = stub(decide("approve", 420.0))
+    model = stub(*approve("CLM-1001", 420.0))
     assert claim.work("CLM-1001", None, model) == "CLM-1001  approve  $420.00"
     assert len(check.prompts) == 1
     assert kinds(client, "CLM-1001").count("screening") == 1

@@ -3,6 +3,59 @@ import { test as base, type APIRequestContext } from "@playwright/test";
 /** The agent's API key the end-to-end backend is given. */
 export const AGENT_KEY = "the-end-to-end-agent-key-of-at-least-32-characters";
 
+/** Who made the decisions the end-to-end tests record. */
+export const MAKER = "UnderCover Agent, version 1";
+
+/** A decision as the agent records it, without its maker. */
+export interface Decision {
+  decision: string;
+  payout: number;
+  section: string;
+  reason: string;
+}
+
+/** Work out a claim's payout on one emergency medical expense of the amount. */
+async function calculate(
+  agent: APIRequestContext,
+  claimId: string,
+  amount: number,
+): Promise<number> {
+  const line = { description: "Emergency treatment", amount, quantity: 1 };
+  const response = await agent.post(`/api/claims/${claimId}/payout`, {
+    data: {
+      benefit: "emergency_medical",
+      lines: [{ ...line, kind: "expense", nights: 0, hours: 0 }],
+      paid_by_others: 0,
+    },
+  });
+  const { payout } = (await response.json()) as { payout: number };
+  return payout;
+}
+
+/** More than any plan's deductible, so a calculation of an expense this much
+ * above the payout shows the whole deductible. */
+const ABOVE_ANY_DEDUCTIBLE = 1000;
+
+/** Record a decision on a claim in progress through the API, as the agent does,
+ * with its maker. An approval first works out its payout by the brief's recipe:
+ * an emergency medical expense whose calculation shows the plan's deductible,
+ * then one of the payout plus the deductible. The suite's one way to record a
+ * decision. */
+export async function decide(
+  agent: APIRequestContext,
+  claimId: string,
+  decision: Decision,
+) {
+  if (decision.decision === "approve") {
+    const amount = decision.payout + ABOVE_ANY_DEDUCTIBLE;
+    const deductible = amount - (await calculate(agent, claimId, amount));
+    await calculate(agent, claimId, decision.payout + deductible);
+  }
+  return agent.post(`/api/claims/${claimId}/decision`, {
+    data: { ...decision, decided_by: MAKER },
+  });
+}
+
 /** Playwright's test, with `agent`: requests from the agent's side, which carry
  * its key. The browser never sends it, so the dashboard is tested as a handler. */
 export const test = base.extend<{ agent: APIRequestContext }>({

@@ -253,9 +253,22 @@ decisions = Table(
     Column("section", String, nullable=False),
     Column("reason", String, nullable=False),
     Column("approval_limit", Float, nullable=False),
+    Column("calculation", JSON),
+    Column("decided_by", String, nullable=False),
     Column("decided_at", String, nullable=False),
+    Column("manual_version", String, nullable=False),
     Column("signed_off_by", String),
     Column("signed_off_at", String),
+)
+
+payout_calculations = Table(
+    "payout_calculations",
+    metadata,
+    Column("claim_id", ForeignKey("claims.claim_id"), primary_key=True),
+    Column("attempt", Integer, primary_key=True, autoincrement=False),
+    Column("calculation", JSON, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("calculated_at", String, nullable=False),
 )
 
 payments = Table(

@@ -10,9 +10,10 @@ from backend.auth import Approver, agent_key, signed_in
 from backend.claims import find_claim
 from backend.db import DB, all_rows, now, setting
 from backend.models import Decision, Failure, Payment, StartClaim, Step
+from backend.payouts import find_calculation
 from backend.rounds import require_funds
 from backend.runs import find_run
-from backend.tables import claims, decisions, payments, steps
+from backend.tables import claims, decisions, documents, payments, steps
 
 router = APIRouter(prefix="/api/claims/{claim_id}")
 
@@ -97,19 +98,53 @@ def list_steps(claim_id: str, db: DB) -> list[dict[str, Any]]:
     return all_rows(db, query)
 
 
+def approved_calculation(
+    db: Connection, claim: dict[str, Any], body: Decision
+) -> dict[str, Any] | None:
+    """The calculation an approval rests on, as claims manual section 14 asks: the
+    latest for the claim's current attempt, with the approval's payout. Raise a 422
+    when there is none or its payout differs; a decline or a referral has none."""
+    if body.decision != "approve":
+        return None
+    found = find_calculation(db, claim)
+    if found is None:
+        raise HTTPException(
+            422,
+            "Claims manual section 14: an approval needs its calculation on file. "
+            "Work it out with calculate_payout first",
+        )
+    if round(found["payout"], 2) != round(body.payout, 2):
+        raise HTTPException(
+            422,
+            "Claims manual section 14: an approval's payout must be its "
+            f"calculation's, {money(found['payout'])}. Record that payout, or work "
+            "it out again with calculate_payout",
+        )
+    return {"lines": found["calculation"], "payout": found["payout"]}
+
+
+def manual_version(db: Connection) -> str:
+    """The version of the claims manual in force (claims manual section 13)."""
+    query = select(documents.c.version).where(documents.c.document == "claims_manual")
+    return db.execute(query).scalar_one()
+
+
 def decide(db: Connection, claim: dict[str, Any], body: Decision) -> None:
-    """Record a decision on a claim in progress, with the approval limit in force.
-    An approval stays in progress until it is paid, held for a sign-off when its
-    payout is over that limit."""
+    """Record a decision on a claim in progress, as claims manual section 14 asks,
+    with the approval limit in force. An approval stays in progress until it is
+    paid, held for a sign-off when its payout is over that limit."""
     require_status(claim, "in_progress")
     claim_id = claim["claim_id"]
+    calculation = approved_calculation(db, claim, body)
     limit = setting(db, "payout_approval_limit")
     db.execute(
         insert(decisions).values(
             claim_id=claim_id,
             **body.model_dump(),
             approval_limit=limit,
+            calculation=calculation,
             decided_at=now(),
+            manual_version=manual_version(db),
         )
     )
     if body.decision != "approve":

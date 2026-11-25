@@ -119,15 +119,16 @@ def get_claim_history(customer_id: str) -> dict[str, Any]:
 
 
 def calculate_payout(
-    policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
+    claim_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float
 ) -> dict[str, Any]:
-    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    """Work out the payout on a claim with UnderCover's payout rules; the backend
+    keeps it for the claim's current attempt."""
     body = {
         "benefit": benefit,
         "lines": [line.model_dump() for line in lines],
         "paid_by_others": paid_by_others,
     }
-    return request("POST", f"/policies/{policy_id}/payout", body)
+    return request("POST", f"/claims/{claim_id}/payout", body)
 
 
 def get_current_version() -> dict[str, Any]:

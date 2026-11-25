@@ -8,6 +8,7 @@ from backend import agent_service
 from backend.db import engine
 from backend.tables import configuration_versions, proposals, recipe_versions
 from backend.tests.conftest import MARCUS, agent_client, signed_in_as
+from backend.tests.conftest import decide as decide_claim
 from backend.tests.test_evaluations import evals, statements
 
 ROUND = "round-1"
@@ -83,13 +84,7 @@ def run_evaluation(client, run_id, eval_set, version=1, **options):
         client.post(
             f"/api/claims/{claim_id}/work-times", json=stretch | {"seconds": seconds}
         )
-        answer = {
-            "decision": decision,
-            "payout": payout,
-            "section": "3",
-            "reason": "R.",
-        }
-        client.post(f"/api/claims/{claim_id}/decision", json=answer)
+        decide_claim(client, claim_id, decision, payout, section="3", reason="R.")
     if o["finish"]:
         client.post(f"/api/runs/{run_id}/finish")
     return opened

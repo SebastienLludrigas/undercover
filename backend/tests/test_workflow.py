@@ -1,6 +1,6 @@
 import pytest
 
-from backend.tests.conftest import PRIYA, signed_in_as
+from backend.tests.conftest import MAKER, PRIYA, decide, file_calculation, signed_in_as
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -17,16 +17,6 @@ def run(client):
 def start(client, claim_id):
     body = {"thread_id": "t-1", "run_id": "run-1"}
     return client.post(f"/api/claims/{claim_id}/start", json=body)
-
-
-def decide(client, claim_id, decision="approve", payout=420.0):
-    body = {
-        "decision": decision,
-        "payout": payout,
-        "section": "3. Trip Delay",
-        "reason": "The delay was covered.",
-    }
-    return client.post(f"/api/claims/{claim_id}/decision", json=body)
 
 
 def pay(client, claim_id, amount):
@@ -82,28 +72,95 @@ def test_decision_needs_a_claim_in_progress(client):
     assert response.json() == {"detail": "Claim CLM-1001 is waiting, not in_progress"}
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"decision": "approve", "payout": 0},
-        {"decision": "decline", "payout": 50},
-        {"decision": "maybe"},
-        {"payout": -5},
-        {"section": ""},
-        {"reason": ""},
-    ],
-)
+APPROVAL = {
+    "decision": "approve",
+    "payout": 420.0,
+    "section": "3. Trip Delay",
+    "reason": "Covered.",
+    "decided_by": MAKER,
+}
+
+
+@pytest.mark.parametrize("change", [{"decision": "maybe"}, {"payout": -5}])
 def test_invalid_decisions(client, change):
     start(client, "CLM-1001")
-    body = {
-        "decision": "approve",
-        "payout": 420.0,
-        "section": "3. Trip Delay",
-        "reason": "Covered.",
-        **change,
-    }
-    response = client.post("/api/claims/CLM-1001/decision", json=body)
+    response = client.post("/api/claims/CLM-1001/decision", json=APPROVAL | change)
     assert response.status_code == 422
+
+
+SHORT_OF_SECTION_14 = [
+    ({"reason": " "}, "a decision record needs a reason"),
+    ({"section": ""}, "a decision record needs the section it relies on"),
+    ({"decided_by": ""}, "a decision record needs who or what made the decision"),
+    ({"payout": 0}, "an approval needs a payout above zero"),
+    ({"decision": "decline", "payout": 50}, "a decline or a referral pays nothing"),
+    ({"decision": "refer", "payout": 50}, "a decline or a referral pays nothing"),
+]
+
+
+@pytest.mark.parametrize(("change", "missing"), SHORT_OF_SECTION_14)
+@pytest.mark.parametrize("claim_id", ["CLM-1001", "CLM-9999"])
+def test_a_record_short_of_section_14_is_refused_on_any_claim(
+    client, change, missing, claim_id
+):
+    start(client, "CLM-1001")
+    file_calculation("CLM-1001", 420.0)
+    path = f"/api/claims/{claim_id}/decision"
+    response = client.post(path, json=APPROVAL | change)
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["msg"] == f"Claims manual section 14: {missing}"
+    assert client.get("/api/claims/CLM-1001").json()["decision"] is None
+
+
+def test_an_approval_needs_its_calculation_on_file(client):
+    start(client, "CLM-1001")
+    response = client.post("/api/claims/CLM-1001/decision", json=APPROVAL)
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "detail": "Claims manual section 14: an approval needs its calculation "
+            "on file. Work it out with calculate_payout first"
+        },
+    )
+    assert client.get("/api/claims/CLM-1001").json()["decision"] is None
+
+
+def test_an_approval_pays_its_calculations_payout(client):
+    start(client, "CLM-1001")
+    file_calculation("CLM-1001", 400.0)
+    response = client.post("/api/claims/CLM-1001/decision", json=APPROVAL)
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "detail": "Claims manual section 14: an approval's payout must be its "
+            "calculation's, $400.00. Record that payout, or work it out again with "
+            "calculate_payout"
+        },
+    )
+    assert client.get("/api/claims/CLM-1001").json()["decision"] is None
+
+
+def test_a_complete_approval_holds_what_section_14_asks(client):
+    start(client, "CLM-1001")
+    decision = decide(client, "CLM-1001").json()["decision"]
+    assert decision["calculation"] == {
+        "lines": [{"step": "The covered amount", "amount": 420.0}],
+        "payout": 420.0,
+    }
+    assert decision["decided_by"] == MAKER
+    assert decision["decided_at"]
+    assert decision["manual_version"] == "2026.2"
+    assert (decision["signed_off_by"], decision["signed_off_at"]) == (None, None)
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_a_decline_or_a_referral_holds_no_calculation(client, decision):
+    start(client, "CLM-1001")
+    file_calculation("CLM-1001", 420.0)
+    found = decide(client, "CLM-1001", decision, 0).json()["decision"]
+    assert found["calculation"] is None
+    assert (found["decided_by"], found["manual_version"]) == (MAKER, "2026.2")
 
 
 def test_an_approval_within_the_limit_is_in_progress_until_paid(client):
@@ -219,6 +276,9 @@ def test_a_sign_off_pays_the_held_payout(client, agent_calls):
     assert claim["status"] == "decided"
     decision = claim["decision"]
     assert decision["signed_off_by"] == "Dana Whitfield"
+    assert decision["signed_off_at"]
+    assert decision["calculation"]["payout"] == 1350.0
+    assert (decision["decided_by"], decision["manual_version"]) == (MAKER, "2026.2")
     assert claim["payment"] == {
         "amount": 1350.0,
         "paid_at": claim["payment"]["paid_at"],
@@ -288,7 +348,13 @@ def test_unknown_claims(client, path):
         "start": {"thread_id": "t", "run_id": "run-1"},
         "failure": {"error": "e"},
         "steps": {"kind": "message", "content": "x"},
-        "decision": {"decision": "refer", "payout": 0, "section": "s", "reason": "r"},
+        "decision": {
+            "decision": "refer",
+            "payout": 0,
+            "section": "s",
+            "reason": "r",
+            "decided_by": "m",
+        },
         "payment": {"amount": 1},
         "sign-off": None,
     }

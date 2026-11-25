@@ -203,6 +203,7 @@ def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
         "payout": 0,
         "section": screening.SECTION,
         "reason": state["screening"]["reason"],
+        "decided_by": screening.DECIDED_BY,
     }
     claim = api.record_decision(runtime.context.claim_id, body)
     return {"decision": claim["decision"], "status": claim["status"]}
