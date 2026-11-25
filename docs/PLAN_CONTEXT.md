@@ -161,12 +161,12 @@ Add `langgraph-checkpoint-aws`, the store for each claim run, the `remember` nod
 
 Show each kind of step, `ContextUsed.tsx` in place of `SectionsRead.tsx`, and the whole record in `DecisionPanel.tsx`.
 
-- [ ] vitest: each kind of step shows as the design says: a tool call by its recorded name, the Gateway's included; a lookup with what was looked up and its file and system; a memory search with what it found and a save with what it saved; a refusal standing out, labeled as the Gateway's when it was
-- [ ] vitest: Context used lists each lookup once, grouped by file, with each file's system, owner and review date, and says so when there are none
-- [ ] vitest: the decision panel shows the calculation line by line, the maker, the date, the manual's version and a sign-off
-- [ ] e2e: a claim page with lookups, a refusal and an approval recorded through the API shows the steps, Context used and the calculation
-- [ ] `grep -rn "SectionsRead\|What the agent read" dashboard/src e2e` finds nothing
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] vitest: each kind of step shows as the design says: a tool call by its recorded name, the Gateway's included; a lookup with what was looked up and its file and system; a memory search with what it found and a save with what it saved; a refusal standing out, labeled as the Gateway's when it was
+- [x] vitest: Context used lists each lookup once, grouped by file, with each file's system, owner and review date, and says so when there are none
+- [x] vitest: the decision panel shows the calculation line by line, the maker, the date, the manual's version and a sign-off
+- [x] e2e: a claim page with lookups, a refusal and an approval recorded through the API shows the steps, Context used and the calculation
+- [x] `grep -rn "SectionsRead\|What the agent read" dashboard/src e2e` finds nothing
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 6: The live checks, the documents and the review
 

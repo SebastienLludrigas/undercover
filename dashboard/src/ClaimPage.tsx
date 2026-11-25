@@ -7,9 +7,9 @@ import {
   type Step,
 } from "./api";
 import { PageHeader, Pending, StatusBadge } from "./components";
+import { ContextUsed } from "./ContextUsed";
 import { DecisionPanel } from "./DecisionPanel";
 import { date, label, money } from "./format";
-import { SectionsRead } from "./SectionsRead";
 import { Steps } from "./Steps";
 import { stillLoading, useResource, type Resource } from "./useResource";
 
@@ -167,7 +167,7 @@ function ClaimView({ claim }: Readonly<{ claim: Claim }>) {
             <Documents claim={claim} />
           </div>
           <div className="stack">
-            <SectionsRead steps={steps} />
+            <ContextUsed steps={steps} />
             <HistoryPanel history={history} />
             <PolicyPanel policyId={claim.policy_id} policy={policy} />
           </div>

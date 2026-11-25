@@ -474,8 +474,7 @@ tbody tr.miss {
   font-weight: 500;
 }
 
-.run-claims,
-.sections-read {
+.run-claims {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -688,6 +687,49 @@ tbody tr.miss {
 .step-flagged {
   color: var(--raspberry);
   font-weight: 600;
+}
+
+.step-refusal {
+  box-shadow: inset 4px 0 0 var(--raspberry);
+}
+
+.remembered {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.calculation {
+  margin: 4px 0;
+}
+
+.calculation caption {
+  padding: 0 12px 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.calculation td {
+  text-align: right;
+}
+
+.context-file + .context-file {
+  margin-top: 16px;
+}
+
+.context-file h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.context-file p {
+  margin: 2px 0 6px;
+  font-size: 0.85rem;
+}
+
+.context-file ul {
+  margin: 0;
+  padding-left: 18px;
 }
 
 .args {

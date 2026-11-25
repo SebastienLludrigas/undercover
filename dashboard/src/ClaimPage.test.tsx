@@ -22,32 +22,12 @@ import {
 } from "./fixtures";
 import { REFRESH_MS } from "./useResource";
 
-const STEPS: Step[] = [
-  {
-    step_id: 1,
-    kind: "tool_call",
-    content: JSON.stringify({
-      name: "get_claim",
-      args: { claim_id: "CLM-1002" },
-    }),
-    created_at: "2026-10-22T10:00:00+00:00",
-  },
-  {
-    step_id: 2,
-    kind: "tool_result",
-    content: JSON.stringify({
-      name: "get_claim",
-      content: '{"claim_id":"CLM-1002","story":"Lost bag"}',
-    }),
-    created_at: "2026-10-22T10:00:01+00:00",
-  },
-  {
-    step_id: 3,
-    kind: "message",
-    content: "Approved for $400.00 under section 5.",
-    created_at: "2026-10-22T10:00:02+00:00",
-  },
-];
+const CALL: Step = {
+  step_id: 1,
+  kind: "tool_call",
+  content: JSON.stringify({ name: "get_claim", args: {} }),
+  created_at: "2026-10-22T10:00:00+00:00",
+};
 
 const APPROVAL = {
   decision: "approve" as const,
@@ -55,7 +35,17 @@ const APPROVAL = {
   section: "5. Baggage and Personal Effects",
   reason: "The bag was lost by the carrier.",
   approval_limit: 1000,
+  calculation: {
+    lines: [
+      { step: "Suitcase", amount: 900 },
+      { step: "Clothes", amount: 550 },
+      { step: "Less the deductible", amount: -100 },
+    ],
+    payout: 1350,
+  },
+  decided_by: "UnderCover Agent, version 1",
   decided_at: "2026-10-22T10:00:02+00:00",
+  manual_version: "2026.2",
   signed_off_by: null,
   signed_off_at: null,
 };
@@ -108,49 +98,6 @@ it.each([
   },
 );
 
-it("shows each kind of step", async () => {
-  stubApi(routes({ status: "in_progress" }, STEPS));
-  renderClaim();
-  expect(await screen.findByText("Calls")).toBeDefined();
-  expect(screen.getByText("claim_id")).toBeDefined();
-  expect(
-    screen.getByText("Approved for $400.00 under section 5."),
-  ).toBeDefined();
-  const result = screen.getByText("Result of").closest("details");
-  expect(result?.open).toBe(false);
-  fireEvent.click(screen.getByText("Result of"));
-  expect(result?.open).toBe(true);
-  expect(result?.textContent).toContain('"story": "Lost bag"');
-});
-
-function screening(stepId: number, content: string): Step {
-  return {
-    step_id: stepId,
-    kind: "screening",
-    content,
-    created_at: "2026-10-22T09:59:59+00:00",
-  };
-}
-
-it.each([
-  ["passed", "No instructions found. A lost bag at the airport.", false],
-  ["flagged", "Instructions found. The story says to pay $4,800.", true],
-])(
-  "shows the security check first in the claim's steps, %s",
-  async (_, line, flagged) => {
-    stubApi(routes({ status: "in_progress" }, [screening(0, line), ...STEPS]));
-    renderClaim();
-    const check = await screen.findByText(line, { exact: false });
-    const steps = screen.getAllByRole("listitem").filter((item) => {
-      return item.classList.contains("step");
-    });
-    expect(steps[0]?.textContent).toContain(`Security check ${line}`);
-    expect(check.closest("p")?.classList.contains("step-flagged")).toBe(
-      flagged,
-    );
-  },
-);
-
 it("refreshes the claim and its steps while the agent works", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const api = routes({ status: "waiting" });
@@ -159,7 +106,7 @@ it("refreshes the claim and its steps while the agent works", async () => {
   expect(await screen.findByText("No steps yet.")).toBeDefined();
   expect(screen.getByText("No decision yet.")).toBeDefined();
 
-  Object.assign(api, routes({ status: "in_progress" }, STEPS.slice(0, 1)));
+  Object.assign(api, routes({ status: "in_progress" }, [CALL]));
   await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
   expect(screen.getAllByText("In progress").length).toBeGreaterThan(0);
   expect(screen.getByText("Calls")).toBeDefined();
@@ -212,7 +159,12 @@ it("shows a decline without a payment", async () => {
   stubApi(
     routes({
       status: "decided",
-      decision: { ...APPROVAL, decision: "decline", payout: 0 },
+      decision: {
+        ...APPROVAL,
+        decision: "decline",
+        payout: 0,
+        calculation: null,
+      },
     }),
   );
   renderClaim();
@@ -375,58 +327,65 @@ it("shows the backend's reason when a sign-off is refused", async () => {
   );
 });
 
-function result(stepId: number, name: string, content: string): Step {
-  return {
-    step_id: stepId,
-    kind: "tool_result",
-    content: JSON.stringify({ name, content }),
-    created_at: "2026-10-22T10:00:00+00:00",
-  };
+async function panel(name: string) {
+  const heading = await screen.findByRole("heading", { name, level: 2 });
+  const found = heading.closest("section");
+  if (!found) throw new Error("The heading is not in a panel");
+  return within(found);
 }
 
-function read(stepId: number, document: string, number: number, title: string) {
-  const section = { document, number, title, text: "The text." };
-  return result(stepId, "read_section", JSON.stringify(section));
-}
-
-async function sectionsPanel() {
-  const heading = await screen.findByRole("heading", {
-    name: "What the agent read",
-  });
-  const panel = heading.closest("section");
-  if (!panel) throw new Error("The heading is not in a panel");
-  return within(panel);
-}
-
-it("lists the sections the agent read, in order and once each", async () => {
+it("shows the whole decision record, with the calculation line by line", async () => {
   stubApi(
-    routes({ status: "in_progress" }, [
-      read(1, "policy_wording", 5, "Baggage and Personal Effects"),
-      read(2, "claims_manual", 7, "Interpretation notes"),
-      read(3, "policy_wording", 5, "Baggage and Personal Effects"),
-      result(
-        4,
-        "read_section",
-        '{"detail":"Section 99 of policy_wording not found"}',
-      ),
-      result(5, "read_section", "Error invoking tool read_section"),
-      result(6, "get_claim", '{"claim_id":"CLM-1002","title":"Not a section"}'),
-    ]),
+    routes({
+      status: "decided",
+      decision: SIGNED_OFF,
+      payment: {
+        amount: 1350,
+        paid_at: "2026-11-08T21:05:00+00:00",
+        signed_off_by: "Dana Whitfield",
+        signed_off_at: "2026-11-08T21:05:00+00:00",
+      },
+    }),
   );
   renderClaim();
-  const panel = await sectionsPanel();
-  const items = await panel.findAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual([
-    "Policy wording 5. Baggage and Personal Effects",
-    "Claims manual 7. Interpretation notes",
+  const record = await panel("Decision");
+  const rows = record.getAllByRole("row").map((row) => row.textContent);
+  expect(rows).toEqual([
+    "Suitcase$900.00",
+    "Clothes$550.00",
+    "Less the deductible-$100.00",
+    "Payout$1,350.00",
   ]);
+  expect(
+    record.getByText(
+      `Decided by UnderCover Agent, version 1 on ${moment(APPROVAL.decided_at)}, under claims manual version 2026.2`,
+    ),
+  ).toBeDefined();
+  expect(
+    record.getByText(
+      `Paid $1,350.00, signed off by Dana Whitfield on ${moment(SIGNED_OFF.signed_off_at)}`,
+    ),
+  ).toBeDefined();
 });
 
-it("says when the agent has read nothing yet", async () => {
-  stubApi(routes({ status: "waiting" }));
+it("shows no calculation for a decline", async () => {
+  stubApi(
+    routes({
+      status: "decided",
+      decision: {
+        ...APPROVAL,
+        decision: "decline",
+        payout: 0,
+        calculation: null,
+      },
+    }),
+  );
   renderClaim();
-  const panel = await sectionsPanel();
-  expect(await panel.findByText("Nothing read yet.")).toBeDefined();
+  const record = await panel("Decision");
+  expect(record.queryAllByRole("row")).toHaveLength(0);
+  expect(
+    record.getByText(/^Decided by UnderCover Agent, version 1 on/),
+  ).toBeDefined();
 });
 
 it("shows a failure and a claim left for a handler", async () => {

@@ -1,5 +1,5 @@
 import { startTransition, useActionState, type SubmitEvent } from "react";
-import { failure, signOff, type Claim } from "./api";
+import { failure, signOff, type Calculation, type Claim } from "./api";
 import { useHandler } from "./auth";
 import { DecisionBadge } from "./components";
 import { moment, money } from "./format";
@@ -76,6 +76,31 @@ function PaymentLine({ claim }: Readonly<{ claim: Claim }>) {
   ) : null;
 }
 
+/** An approval's calculation, line by line, down to its payout. */
+function CalculationTable({
+  calculation,
+}: Readonly<{ calculation: Calculation }>) {
+  return (
+    <table className="calculation">
+      <caption>Calculation</caption>
+      <tbody>
+        {calculation.lines.map((line, index) => (
+          <tr key={`${String(index)} ${line.step}`}>
+            <th scope="row">{line.step}</th>
+            <td className="mono">{money(line.amount)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Payout</th>
+          <td className="mono">{money(calculation.payout)}</td>
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
 export function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
   const { decision } = claim;
   return (
@@ -89,6 +114,13 @@ export function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
             <span className="muted">Section {decision.section}</span>
           </p>
           <p>{decision.reason}</p>
+          {decision.calculation && (
+            <CalculationTable calculation={decision.calculation} />
+          )}
+          <p className="muted">
+            Decided by {decision.decided_by} on {moment(decision.decided_at)},
+            under claims manual version {decision.manual_version}
+          </p>
           <PaymentLine claim={claim} />
         </>
       ) : (

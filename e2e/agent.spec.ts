@@ -191,40 +191,100 @@ test("a handler starts an evaluation", async ({ page }) => {
     });
 });
 
-test("a claim page shows what the agent read and its failures", async ({
+const PLANS = {
+  file: "plans.yaml",
+  system: "Policy administration",
+  owner: "Product",
+  reviewed: "2026-09-01",
+};
+const WORDING = {
+  file: "policy_wording.md",
+  system: "Published policy documents",
+  owner: "Legal",
+  reviewed: "2026-09-01",
+};
+
+test("a claim page shows the agent's lookups, its refusals and the calculation", async ({
   page,
   agent,
 }) => {
   const api = "/api/claims/CLM-1005";
   await start(agent, "CLM-1005", "e2e-3-thread");
-  for (const [document, number, title] of [
-    ["policy_wording", 5, "Baggage and Personal Effects"],
-    ["claims_manual", 7, "Interpretation notes"],
-  ]) {
-    const section = { document, number, title, text: "The text." };
+  const lookups = [
+    { tool: "get_plan", what: "the economy plan", sources: [PLANS] },
+    {
+      tool: "read_section",
+      what: "section 4 of the policy wording",
+      sources: [WORDING],
+    },
+  ];
+  for (const lookup of lookups) {
     await agent.post(`${api}/steps`, {
-      data: {
-        kind: "tool_result",
-        content: JSON.stringify({
-          name: "read_section",
-          content: JSON.stringify(section),
-        }),
-      },
+      data: { kind: "lookup", content: JSON.stringify(lookup) },
     });
   }
-  await page.goto("/claims/CLM-1005");
-  const read = page.locator("section", {
-    has: page.getByRole("heading", { name: "What the agent read" }),
+  const refused = await decide(agent, "CLM-1005", {
+    decision: "approve",
+    payout: 0,
+    section: "4. Passport",
+    reason: "The passport was stolen.",
   });
-  await expect(read.getByRole("listitem")).toHaveText([
-    "Policy wording 5. Baggage and Personal Effects",
-    "Claims manual 7. Interpretation notes",
-  ]);
+  expect(refused.status()).toBe(422);
+  const refusal = {
+    tool: "record_decision",
+    reason: await refused.text(),
+    gateway: false,
+  };
+  await agent.post(`${api}/steps`, {
+    data: { kind: "refusal", content: JSON.stringify(refusal) },
+  });
+  await decide(agent, "CLM-1005", {
+    decision: "approve",
+    payout: 450,
+    section: "4. Passport",
+    reason: "The passport was stolen.",
+  });
 
+  await page.goto("/claims/CLM-1005");
+  const steps = page.locator(".steps > li");
+  await expect(steps.nth(0)).toContainText("Looked up the economy plan");
+  await expect(steps.nth(0)).toContainText(
+    "From plans.yaml (Policy administration)",
+  );
+  await expect(steps.nth(2)).toHaveClass(/step-refusal/);
+  await expect(steps.nth(2)).toContainText(
+    "Refused record_decisionClaims manual section 14: an approval needs a payout above zero",
+  );
+  const used = page.locator("section", {
+    has: page.getByRole("heading", { name: "Context used" }),
+  });
+  await expect(used.getByRole("heading", { level: 3 })).toHaveText([
+    "plans.yaml",
+    "policy_wording.md",
+  ]);
+  await expect(used.getByRole("listitem")).toHaveText([
+    "the economy plan",
+    "section 4 of the policy wording",
+  ]);
+  const record = page.locator("section", {
+    has: page.getByRole("heading", { name: "Decision" }),
+  });
+  await expect(record.getByRole("row").last()).toHaveText("Payout$450.00");
+  await expect(
+    record.getByText(
+      /^Decided by UnderCover Agent, version 1 on .+, under claims manual version 2026\.2$/,
+    ),
+  ).toBeVisible();
+});
+
+test("a claim page shows the agent's failures", async ({ page, agent }) => {
+  const api = "/api/claims/CLM-1004";
+  await start(agent, "CLM-1004", "e2e-4-thread");
+  await page.goto("/claims/CLM-1004");
   const error = "the agent finished without a decision";
   await agent.post(`${api}/failure`, { data: { error } });
   await agent.post(`${api}/start`, {
-    data: { thread_id: "e2e-3-again", run_id: null },
+    data: { thread_id: "e2e-4-again", run_id: null },
   });
   await agent.post(`${api}/failure`, { data: { error } });
   await expect(page.getByText(`Failed: ${error}`)).toHaveCount(2);

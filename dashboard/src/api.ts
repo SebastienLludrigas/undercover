@@ -31,13 +31,28 @@ export interface ClaimDocument {
   content: string;
 }
 
+/** One line of a payout's calculation. */
+export interface CalculationLine {
+  step: string;
+  amount: number;
+}
+
+/** The calculation an approval rests on, line by line. */
+export interface Calculation {
+  lines: CalculationLine[];
+  payout: number;
+}
+
 export interface Decision {
   decision: DecisionKind;
   payout: number;
   section: string;
   reason: string;
   approval_limit: number;
+  calculation: Calculation | null;
+  decided_by: string;
   decided_at: string;
+  manual_version: string;
   signed_off_by: string | null;
   signed_off_at: string | null;
 }
