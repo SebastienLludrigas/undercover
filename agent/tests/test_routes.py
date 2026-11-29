@@ -9,7 +9,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from agent import api, claim, gateway, mcp_client
+from agent import api, claim, gateway, harness, mcp_client
 from agent.direct import Direct
 from agent.gateway import Gateway
 from agent.tests.conftest import GATEWAY_URL, STAND_IN_KEY
@@ -170,7 +170,9 @@ def test_a_tool_the_gateway_refuses_is_a_refusal_and_the_work_goes_on(
     }
 
 
-def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(client, run_id, on_gateway):
+def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(
+    client, run_id, on_gateway, monkeypatch
+):
     set_limit(2000.0)
     model = stub(*approve("CLM-1001", 1500.0))
     line = claim.work("CLM-1001", run_id, model)
@@ -181,14 +183,22 @@ def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(client, run_id, on_g
     assert refusal["reason"].startswith("Tool Execution Denied")
     held = backend_claim(client, "CLM-1001")
     assert (held["status"], held["payment"]) == ("waiting_for_sign_off", None)
+    assert harness.paused(held)
+    monkeypatch.setattr(harness, "model", lambda _: stub())
     client.post("/api/claims/CLM-1001/sign-off")
     paid = backend_claim(client, "CLM-1001")
     assert paid["status"] == "decided"
     assert paid["payment"]["amount"] == 1500.0
     assert paid["payment"]["signed_off_by"] == "Dana Whitfield"
+    assert not harness.paused(paid)
 
 
-CLAIM = {"claim_id": "CLM-1001", "policy_id": "POL-2001", "customer_id": "CUS-3001"}
+CLAIM = {
+    "claim_id": "CLM-1001",
+    "policy_id": "POL-2001",
+    "customer_id": "CUS-3001",
+    "copy_of": None,
+}
 
 
 def route_of_next_run():

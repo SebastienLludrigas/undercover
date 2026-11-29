@@ -1,12 +1,12 @@
-"""Write operations: the agent's work on a claim, its failures, decision, payment
-and sign-off."""
+"""Write operations: the agent's work on a claim, its failures, decision and
+payment."""
 
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, insert, select, update
 
-from backend.auth import Approver, agent_key, signed_in
+from backend.auth import agent_key, signed_in
 from backend.claims import find_claim
 from backend.db import DB, all_rows, now, setting
 from backend.models import Decision, Failure, Payment, StartClaim, Step
@@ -36,6 +36,19 @@ def money(amount: float) -> str:
 def change_claim(db: Connection, claim_id: str, **values: Any) -> None:
     """Change some of a claim's columns, such as its status."""
     db.execute(update(claims).where(claims.c.claim_id == claim_id).values(**values))
+
+
+def move_claim(db: Connection, claim_id: str, current: str, **values: Any) -> None:
+    """Change a claim's columns, its new status among them, only while its status
+    is `current`, and raise a 409 otherwise, so of two requests at once only one
+    moves it."""
+    moved = db.execute(
+        update(claims)
+        .where(claims.c.claim_id == claim_id, claims.c.status == current)
+        .values(**values)
+    )
+    if moved.rowcount != 1:
+        require_status(find_claim(db, claim_id), current)
 
 
 def add_step(db: Connection, claim_id: str, kind: str, content: str) -> dict[str, Any]:
@@ -246,24 +259,4 @@ def hold_for_sign_off(claim_id: str, db: DB) -> dict[str, Any]:
         if decision is None or decision["decision"] != "approve":
             raise HTTPException(409, f"Claim {claim_id} is not approved")
         change_claim(db, claim_id, status="waiting_for_sign_off")
-    return find_claim(db, claim_id)
-
-
-@router.post("/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(claim_id: str, handler: Approver, db: DB) -> dict[str, Any]:
-    """Sign off a held payout as the signed-in handler, which pays it."""
-    with db.begin():
-        claim = find_claim(db, claim_id)
-        if claim["copy_of"]:
-            raise HTTPException(
-                409,
-                f"Claim {claim_id} is a copy for an evaluation, which nobody signs off",
-            )
-        require_status(claim, "waiting_for_sign_off")
-        db.execute(
-            update(decisions)
-            .where(decisions.c.claim_id == claim_id)
-            .values(signed_off_by=handler["name"], signed_off_at=now())
-        )
-        record_payment(db, find_claim(db, claim_id))
     return find_claim(db, claim_id)

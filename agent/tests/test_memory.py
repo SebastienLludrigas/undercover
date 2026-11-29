@@ -102,7 +102,7 @@ def test_nothing_is_saved_for_a_claim_the_check_referred(
     assert steps(client, "CLM-1901", "memory_save") == []
 
 
-def test_a_claim_stopped_after_it_was_saved_doesnt_save_again(
+def test_a_claim_stopped_before_its_payment_is_saved_once_paid(
     client, run_id, memory, monkeypatch
 ):
     pay_claim = api.pay_claim
@@ -113,7 +113,7 @@ def test_a_claim_stopped_after_it_was_saved_doesnt_save_again(
     monkeypatch.setattr(api, "pay_claim", stopped)
     with pytest.raises(KeyboardInterrupt):
         claim.work("CLM-1001", run_id, stub(*approve("CLM-1001", 420.0)))
-    assert len(memory.events) == 2
+    assert memory.events == []
     monkeypatch.setattr(api, "pay_claim", pay_claim)
     model = stub()
     assert claim.work("CLM-1001", None, model) == "CLM-1001  approve  $420.00"
@@ -123,7 +123,7 @@ def test_a_claim_stopped_after_it_was_saved_doesnt_save_again(
     assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
 
 
-def test_a_claim_stopped_while_it_was_saved_is_paid_when_memory_is_gone(
+def test_a_claim_stopped_while_it_was_saved_is_already_paid(
     client, run_id, memory, monkeypatch
 ):
     def stopped(ops):
@@ -132,9 +132,11 @@ def test_a_claim_stopped_while_it_was_saved_is_paid_when_memory_is_gone(
     monkeypatch.setattr(memory, "batch", stopped)
     with pytest.raises(KeyboardInterrupt):
         claim.work("CLM-1001", run_id, stub(*approve("CLM-1001", 420.0)))
-    monkeypatch.delenv("UNDERCOVER_MEMORY_ID")
-    assert claim.work("CLM-1001", None, stub()) == "CLM-1001  approve  $420.00"
-    assert backend_claim(client, "CLM-1001")["payment"]["amount"] == 420.0
+    found = backend_claim(client, "CLM-1001")
+    assert (found["status"], found["payment"]["amount"]) == ("decided", 420.0)
+    assert claim.work("CLM-1001", None, stub()) == (
+        "CLM-1001  Claim CLM-1001 is decided, not waiting"
+    )
     assert steps(client, "CLM-1001", "memory_save") == []
 
 

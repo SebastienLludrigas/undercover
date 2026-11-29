@@ -1,6 +1,7 @@
 """The UnderCover Agent's harness: the models, the claim graph with the security
-check before the claim agent's model, where it saves its progress, its memory of
-each customer, and running the claim agent and the improver."""
+check before the claim agent's model and its pause for a handler's sign-off, where
+it saves its progress, its memory of each customer, and running the claim agent and
+the improver."""
 
 import contextvars
 import json
@@ -53,7 +54,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
 from langgraph.store.base import BaseStore
-from langgraph.types import Command, RetryPolicy
+from langgraph.types import Command, RetryPolicy, StateSnapshot, interrupt
 from langgraph_checkpoint_aws import AgentCoreMemoryStore
 from mcp.shared.exceptions import McpError
 from openai import OpenAIError
@@ -62,7 +63,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, SecretStr, ValidationError
 
-from agent import api, improver_api, screening
+from agent import api, handler_answer, improver_api, screening
 from agent.direct import Direct
 from agent.gateway import Gateway
 from agent.tools import (
@@ -357,20 +358,52 @@ def after_agent(state: ClaimState) -> str:
     return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
 
 
+def end_of_work(runtime: Runtime[ClaimContext]) -> str:
+    """The end of the work on a claim: remember it when the run has memory."""
+    return "remember" if runtime.store else END
+
+
+def held(runtime: Runtime[ClaimContext]) -> str:
+    """Wait for a handler's sign-off on an approval the app holds for one, except on
+    an evaluation's copy, which nobody signs off."""
+    return end_of_work(runtime) if runtime.context.copy else "wait_for_sign_off"
+
+
 def after_tools(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
-    """Go back to the model until there is a decision; then remember it when the
-    run has memory, or go on as after remembering it."""
+    """Go back to the model until there is a decision. Then wait for a sign-off on a
+    payout the app holds, pay any other approval, or end the work."""
     if not state["decision"]:
         return "agent"
-    return "remember" if runtime.store else after_decision(state)
-
-
-def after_decision(state: ClaimState) -> str:
-    """Pay an approval the backend can pay at once, or stop: a payout held for a
-    sign-off is paid by the handler's sign-off."""
     if state["status"] == "waiting_for_sign_off":
-        return END
-    return "pay" if state["decision"]["decision"] == "approve" else END
+        return held(runtime)
+    if state["decision"]["decision"] == "approve":
+        return "pay"
+    return end_of_work(runtime)
+
+
+def after_pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
+    """Wait for a sign-off on a payment the Gateway refused, or end the work."""
+    if state["status"] == "waiting_for_sign_off":
+        return held(runtime)
+    return end_of_work(runtime)
+
+
+def wait_for_sign_off(
+    state: ClaimState, runtime: Runtime[ClaimContext]
+) -> dict[str, Any]:
+    """Pause until a handler answers the approval the app holds for a sign-off,
+    with the claim's place saved on its thread. A resume runs this node again from
+    the top, so the pause comes first. A sign-off has paid the claim, which is
+    decided."""
+    interrupt(
+        {"claim_id": runtime.context.claim_id, "payout": state["decision"]["payout"]}
+    )
+    return {"status": "decided"}
+
+
+def after_sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
+    """End the work once a handler has signed the approval off."""
+    return end_of_work(runtime)
 
 
 POOL_OPENING = threading.Lock()
@@ -434,6 +467,7 @@ def claim_graph() -> Agent:
         wrap_tool_call=refused_call,
     )
     builder.add_node("tools", tools)
+    builder.add_node("wait_for_sign_off", wait_for_sign_off)
     builder.add_node("remember", remember)
     builder.add_node("pay", pay)
     builder.add_edge(START, "screen")
@@ -441,10 +475,15 @@ def claim_graph() -> Agent:
     builder.add_edge("refer", END)
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
     builder.add_conditional_edges(
-        "tools", after_tools, ["agent", "remember", "pay", END]
+        "tools", after_tools, ["agent", "wait_for_sign_off", "pay", "remember", END]
     )
-    builder.add_conditional_edges("remember", after_decision, ["pay", END])
-    builder.add_edge("pay", END)
+    builder.add_conditional_edges(
+        "pay", after_pay, ["wait_for_sign_off", "remember", END]
+    )
+    builder.add_conditional_edges(
+        "wait_for_sign_off", after_sign_off, ["remember", END]
+    )
+    builder.add_edge("remember", END)
     return builder.compile()
 
 
@@ -471,9 +510,12 @@ def in_own_trace[T](work: Callable[[], T]) -> T:
 
 def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
     """Yield each new message from a graph's stream of updates. A node writes a
-    dict, or a list of them when a tool returns a Command."""
+    dict, or a list of them when a tool returns a Command; a pause writes no
+    message."""
     for update in updates:
-        for written in update.values():
+        for node, written in update.items():
+            if node == "__interrupt__":
+                continue
             for write in written if isinstance(written, list) else [written]:
                 yield from (write or {}).get("messages", [])
 
@@ -481,7 +523,7 @@ def messages(updates: Iterator[dict[str, Any]]) -> Iterator[AnyMessage]:
 def run_claim_graph(
     context: ClaimContext,
     thread_id: str,
-    work: ClaimState | None,
+    work: ClaimState | Command[Any] | None,
     store: BaseStore | None,
 ) -> Iterator[AnyMessage]:
     """Run the claim graph on the claim's thread, with its memory if any, in the
@@ -522,18 +564,31 @@ def run_claim_agent(
     return run_claim_graph(context, thread_id, start(context.claim_id), store)
 
 
+def saved_state(claim: dict[str, Any]) -> StateSnapshot:
+    """The claim graph's state as saved on the claim's thread."""
+    config: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
+    return claim_graph_with_saver().get_state(config)
+
+
+def paused(claim: dict[str, Any]) -> bool:
+    """Whether the claim's thread has a pause waiting for a handler's answer."""
+    return bool(saved_state(claim).interrupts)
+
+
 def carry_on_claim_agent(
     context: ClaimContext, claim: dict[str, Any], store: BaseStore | None
 ) -> Iterator[AnyMessage]:
-    """Carry the claim graph on where it stopped, on the claim's thread: from the
-    start when nothing was saved and there is no decision, otherwise from the last
-    saved step."""
-    thread_id = claim["thread_id"]
-    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
-    saved = claim_graph_with_saver().get_state(config)
-    fresh = saved.created_at is None and not claim["decision"]
-    work = start(claim["claim_id"]) if fresh else None
-    return run_claim_graph(context, thread_id, work, store)
+    """Carry the claim graph on where it stopped, on the claim's thread: with the
+    handler's answer in the app's record when its next step is the pause, whether
+    the pause has run or not; from the start when nothing was saved and there is no
+    decision; otherwise from the last saved step."""
+    saved = saved_state(claim)
+    work: ClaimState | Command[Any] | None = None
+    if saved.next == ("wait_for_sign_off",):
+        work = Command(resume=handler_answer.answer_of(claim))
+    elif saved.created_at is None and not claim["decision"]:
+        work = start(claim["claim_id"])
+    return run_claim_graph(context, claim["thread_id"], work, store)
 
 
 def improver_model() -> ChatOpenAI:

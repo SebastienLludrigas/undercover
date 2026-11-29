@@ -148,21 +148,21 @@ Points where the brief leaves a choice, or where this build doesn't line up with
 
 The pause, the sign-off's call to the agent, and the agent's `resume_claim` on its FastAPI service.
 
-- [ ] Stub test, stand-ins: an approval over the limit pauses, with the claim waiting for sign-off, an interrupt waiting on its thread that a new graph on the same saver also sees, and the run counts it as held, as today
-- [ ] Stub test, on the stand-in Gateway with the approval limit above $1,000: a payment the Gateway refused holds the claim and pauses
-- [ ] Stub test: an evaluation's held copy ends with no interrupt and nothing left to run
-- [ ] Stub test: a claim worked on the command line, with no run, pauses like a dispatch's
-- [ ] Stub test: a resume after a sign-off ends the work with no interrupt left and nothing left to run, makes no payment of its own, and saves the claim to the stand-in memory with a `memory_save` step; with memory off it ends with no `memory_save` step
-- [ ] Stub test: with memory, an approval within the limit is saved after its payment, and a decline after its decision; the check's referral saves nothing
-- [ ] Service test: `resume_claim` on a paused, signed-off claim answers 202 at once and works it in the background, its time and model calls recorded in no run
-- [ ] Service test: `resume_claim` refuses with a 409 a claim that isn't paused, a paused claim still waiting for sign-off, an evaluation's copy, and a claim whose next step is the pause with no interrupt waiting; an unknown claim gets the app's 404; it runs while a dispatch holds the one-run lock
-- [ ] Backend test: a sign-off pays the claim, records who and when, and makes one call to the agent naming only the claim; the agent's stand-in, reading the claim through a fresh connection when the call arrives, finds it decided and paid
-- [ ] Backend test: when the call can't connect, is refused, gets an error answer or times out, the sign-off still answers 200 with the paid claim, and a warning names the claim
-- [ ] Backend test: two sign-offs of the same claim released together from a `threading.Barrier` pay it once, and the other gets a 409
-- [ ] e2e: the sign-off test sees the resume request for its claim
-- [ ] `grep -n "^from agent\|^import agent" agent/handler_answer.py` finds nothing
-- [ ] `docs/STATUS.md`'s known gaps say that a sign-off whose call to the agent fails, or whose claim never paused, stands, and the claim isn't saved to memory
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Stub test, stand-ins: an approval over the limit pauses, with the claim waiting for sign-off, an interrupt waiting on its thread that a new graph on the same saver also sees, and the run counts it as held, as today
+- [x] Stub test, on the stand-in Gateway with the approval limit above $1,000: a payment the Gateway refused holds the claim and pauses
+- [x] Stub test: an evaluation's held copy ends with no interrupt and nothing left to run
+- [x] Stub test: a claim worked on the command line, with no run, pauses like a dispatch's
+- [x] Stub test: a resume after a sign-off ends the work with no interrupt left and nothing left to run, makes no payment of its own, and saves the claim to the stand-in memory with a `memory_save` step; with memory off it ends with no `memory_save` step
+- [x] Stub test: with memory, an approval within the limit is saved after its payment, and a decline after its decision; the check's referral saves nothing
+- [x] Service test: `resume_claim` on a paused, signed-off claim answers 202 at once and works it in the background, its time and model calls recorded in no run
+- [x] Service test: `resume_claim` refuses with a 409 a claim that isn't paused, a paused claim still waiting for sign-off, an evaluation's copy, and a claim whose next step is the pause with no interrupt waiting; an unknown claim gets the app's 404; it runs while a dispatch holds the one-run lock
+- [x] Backend test: a sign-off pays the claim, records who and when, and makes one call to the agent naming only the claim; the agent's stand-in, reading the claim through a fresh connection when the call arrives, finds it decided and paid
+- [x] Backend test: when the call can't connect, is refused, gets an error answer or times out, the sign-off still answers 200 with the paid claim, and a warning names the claim
+- [x] Backend test: two sign-offs of the same claim released together from a `threading.Barrier` pay it once, and the other gets a 409
+- [x] e2e: the sign-off test sees the resume request for its claim
+- [x] `grep -n "^from agent\|^import agent" agent/handler_answer.py` finds nothing
+- [x] `docs/STATUS.md`'s known gaps say that a sign-off whose call to the agent fails, or whose claim never paused, stands, and the claim isn't saved to memory
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 2: Sign off or send back
 

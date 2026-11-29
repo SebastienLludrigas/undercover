@@ -1,5 +1,5 @@
 """The backend's one way to the agent's service: its address, the starts of its
-runs and rounds, and the handlers' word on a round."""
+runs and rounds, and the handlers' word on a round or a held claim."""
 
 import logging
 import os
@@ -65,3 +65,13 @@ def stop_round(round_id: str) -> None:
         logger.warning(
             "The agent's service didn't hear %s stopped: %s", round_id, error
         )
+
+
+def resume_claim(claim_id: str) -> None:
+    """Ask the agent's service to resume a claim a handler answered. However that
+    goes, the handler's answer stands, so a failure is a warning naming the claim."""
+    try:
+        with client() as http:
+            http.post(f"/claims/{claim_id}/resume").raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("The agent's service didn't resume %s: %s", claim_id, error)

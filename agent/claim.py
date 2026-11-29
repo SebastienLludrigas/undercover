@@ -121,7 +121,8 @@ def context(
 ) -> harness.ClaimContext:
     """The claim agent's context for a claim: the run's version of the
     configuration, or the current one, with its model unless one is given, the
-    claim's ids, the route to its tools, and the run and round."""
+    claim's ids, whether it is a copy, the route to its tools, and the run and
+    round."""
     version = version or api.get_current_version()
     return harness.ClaimContext(
         model=llm or harness.model(version),
@@ -130,6 +131,7 @@ def context(
         claim_id=claim["claim_id"],
         policy_id=claim["policy_id"],
         customer_id=claim["customer_id"],
+        copy=claim["copy_of"] is not None,
         route=harness.claim_route(),
         run_id=run_id,
         round_id=round_id,
@@ -151,12 +153,25 @@ def work(
     raised for the caller to wait out."""
     claim = api.get_claim(claim_id)
     agent = context(claim, run_id, llm, version, round_id)
-    store = harness.memory_store(claim)
     if claim["status"] == "in_progress":
-        return report(agent, lambda: harness.carry_on_claim_agent(agent, claim, store))
+        return carry_on(agent, claim)
     thread_id = str(uuid.uuid4())
     try:
         api.start_claim(claim_id, thread_id, run_id)
     except httpx.HTTPStatusError as refusal:
         return f"{claim_id}  {refusal.response.json()['detail']}"
+    store = harness.memory_store(claim)
     return report(agent, lambda: harness.run_claim_agent(agent, thread_id, store))
+
+
+def carry_on(agent: harness.ClaimContext, claim: dict[str, Any]) -> str:
+    """Carry a claim on where its thread stopped, and report back in a line."""
+    store = harness.memory_store(claim)
+    return report(agent, lambda: harness.carry_on_claim_agent(agent, claim, store))
+
+
+def resume(claim_id: str) -> str:
+    """Carry a paused claim on with the handler's answer in the app's record, in no
+    run, with the current version, and report back in a line."""
+    claim = api.get_claim(claim_id)
+    return carry_on(context(claim, None, None, None, None), claim)

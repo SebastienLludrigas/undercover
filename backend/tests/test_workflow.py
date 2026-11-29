@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from backend.db import engine
 from backend.tables import decisions
-from backend.tests.conftest import MAKER, PRIYA, decide, file_calculation, signed_in_as
+from backend.tests.conftest import MAKER, decide, file_calculation
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -273,48 +273,6 @@ def test_a_payment_is_checked_against_the_limit_in_force(client):
     assert refused.status_code == 403
     assert refused.json() == {
         "detail": "A payout over $2,000.00 needs a handler's sign-off"
-    }
-
-
-def test_a_sign_off_pays_the_held_payout(client, agent_calls):
-    held(client)
-    claim = sign_off(client, "CLM-1010").json()
-    assert claim["status"] == "decided"
-    decision = claim["decision"]
-    assert decision["signed_off_by"] == "Dana Whitfield"
-    assert decision["signed_off_at"]
-    assert decision["calculation"]["payout"] == 1350.0
-    assert (decision["decided_by"], decision["manual_version"]) == (MAKER, "2026.2")
-    assert claim["payment"] == {
-        "amount": 1350.0,
-        "paid_at": claim["payment"]["paid_at"],
-        "signed_off_by": "Dana Whitfield",
-        "signed_off_at": decision["signed_off_at"],
-    }
-    assert agent_calls == []
-
-
-def test_a_signed_off_claim_is_paid_once(client):
-    held(client)
-    claim = sign_off(client, "CLM-1010").json()
-    paid = pay(client, "CLM-1010", 1350.0)
-    assert paid.status_code == 403
-    assert paid.json() == {"detail": SIGN_OFF_MESSAGE}
-    assert sign_off(client, "CLM-1010").status_code == 409
-    assert client.get("/api/claims/CLM-1010").json() == claim
-
-
-def test_sign_off_needs_a_held_claim(client):
-    response = sign_off(client, "CLM-1001")
-    assert response.status_code == 409
-
-
-def test_sign_off_needs_a_handler_who_can_approve(client):
-    held(client)
-    response = sign_off(client, "CLM-1010", signed_in_as(PRIYA))
-    assert response.status_code == 403
-    assert response.json() == {
-        "detail": "Priya Raman can't sign off payouts over the limit"
     }
 
 

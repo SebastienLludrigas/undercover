@@ -21,6 +21,7 @@ from backend import (
     rounds,
     runs,
     settings,
+    sign_offs,
     usage,
     verdicts,
     versions,
@@ -54,6 +55,7 @@ app.include_router(results.router)
 app.include_router(rounds.router)
 app.include_router(runs.router)
 app.include_router(settings.router)
+app.include_router(sign_offs.router)
 app.include_router(usage.router)
 app.include_router(verdicts.router)
 app.include_router(versions.router)

@@ -1,6 +1,7 @@
 """The UnderCover Agent's service, its entry point beside the command line: it starts
-dispatches, evaluations and rounds of improvement, one at a time, and resumes a
-round on a handler's decision. Its lines go to uvicorn's log."""
+dispatches, evaluations and rounds of improvement, one at a time, resumes a round
+on a handler's decision, and resumes a paused claim on a handler's answer, beside
+any run. Its lines go to uvicorn's log."""
 
 import logging
 import threading
@@ -16,7 +17,15 @@ from langchain_core.exceptions import ModelError
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 
-from agent import api, claim, dispatcher, harness, improver, improver_api
+from agent import (
+    api,
+    claim,
+    dispatcher,
+    handler_answer,
+    harness,
+    improver,
+    improver_api,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -200,3 +209,22 @@ def decide_proposal(
 def stop_round(round_id: str) -> None:
     """Hear that a round was stopped: the backend refuses its next work."""
     logger.info("Round %s stopped", round_id)
+
+
+def resume(claim_id: str) -> None:
+    """Resume a paused claim with its handler's answer, and log its line."""
+    logger.info(claim.resume(claim_id))
+
+
+@app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
+def resume_claim(claim_id: str, background: BackgroundTasks) -> None:
+    """Resume a paused claim with its handler's answer, beside any run."""
+    try:
+        found = api.get_claim(claim_id)
+    except httpx.HTTPStatusError as refusal:
+        raise refused(refusal) from refusal
+    if not harness.paused(found):
+        raise HTTPException(409, f"Claim {claim_id} isn't paused")
+    if handler_answer.answer_of(found) is None:
+        raise HTTPException(409, f"Claim {claim_id} is waiting for sign-off")
+    background.add_task(resume, claim_id)

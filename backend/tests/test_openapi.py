@@ -85,6 +85,7 @@ def test_the_agent_services_operations():
         "start_round",
         "decide_proposal",
         "stop_round",
+        "resume_claim",
     ]
 
 

@@ -261,6 +261,7 @@ def test_the_graph_follows_the_design():
         "refer",
         "agent",
         "tools",
+        "wait_for_sign_off",
         "remember",
         "pay",
         "__end__",
@@ -273,12 +274,16 @@ def test_the_graph_follows_the_design():
         ("agent", "tools"),
         ("agent", "__end__"),
         ("tools", "agent"),
-        ("tools", "remember"),
+        ("tools", "wait_for_sign_off"),
         ("tools", "pay"),
+        ("tools", "remember"),
         ("tools", "__end__"),
-        ("remember", "pay"),
-        ("remember", "__end__"),
+        ("pay", "wait_for_sign_off"),
+        ("pay", "remember"),
         ("pay", "__end__"),
+        ("wait_for_sign_off", "remember"),
+        ("wait_for_sign_off", "__end__"),
+        ("remember", "__end__"),
     }
 
 
@@ -444,19 +449,14 @@ def watched_payments(monkeypatch):
     return amounts
 
 
-def test_a_held_payout_ends_the_claims_work(client, run_id, monkeypatch):
+def test_a_held_payout_waits_for_its_sign_off_unpaid(client, run_id, monkeypatch):
     payments = watched_payments(monkeypatch)
     model = stub(*approve("CLM-1010", 1350.0))
     line = claim.work("CLM-1010", run_id, model)
     assert line == "CLM-1010  approve  $1,350.00  waiting for sign-off"
-    assert saved(client, "CLM-1010").next == ()
-    assert payments == []
-    client.post("/api/claims/CLM-1010/sign-off")
-    paid = backend_claim(client, "CLM-1010")
-    agent = claim.context(paid, None, model, None, None)
-    assert list(harness.carry_on_claim_agent(agent, paid, None)) == []
+    assert saved(client, "CLM-1010").next == ("wait_for_sign_off",)
     assert (len(model.prompts), payments) == (3, [])
-    assert backend_claim(client, "CLM-1010")["payment"] == paid["payment"]
+    assert backend_claim(client, "CLM-1010")["payment"] is None
 
 
 def test_an_approval_within_the_limit_is_paid_once_by_the_graph(
@@ -895,11 +895,12 @@ def test_a_claim_worked_on_its_own_is_one_root_run_with_no_tag(client, recorder)
     assert recorder.tags == [None]
 
 
-def test_a_sign_off_adds_no_work_time(client, run_id):
+def test_a_sign_off_adds_no_work_time_to_the_run(client, run_id, monkeypatch):
     claim.work("CLM-1003", run_id, stub(*approve("CLM-1003", 3750.0)))
+    monkeypatch.setattr(harness, "model", lambda _: stub())
     client.post("/api/claims/CLM-1003/sign-off")
     assert backend_claim(client, "CLM-1003")["status"] == "decided"
-    assert [s["run_id"] for s in records(work_times, "CLM-1003")] == [run_id]
+    assert [s["run_id"] for s in records(work_times, "CLM-1003")] == [run_id, None]
 
 
 def test_no_tracing_without_langfuse_keys(monkeypatch):

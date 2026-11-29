@@ -41,8 +41,8 @@ Lookup = tuple[str, dict[str, Any]]
 class ClaimContext:
     """What the claim graph's nodes and tools work with: the model, instructions
     and number of a version of the configuration, the claim with its policy and
-    customer, the route to its tools, and the run and round the work happens in,
-    if any."""
+    customer, whether it is an evaluation's copy, the route to its tools, and the
+    run and round the work happens in, if any."""
 
     model: BaseChatModel
     instructions: str
@@ -50,6 +50,7 @@ class ClaimContext:
     claim_id: str
     policy_id: str
     customer_id: str
+    copy: bool
     route: Route
     run_id: str | None
     round_id: str | None = None

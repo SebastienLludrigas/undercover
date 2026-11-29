@@ -117,7 +117,9 @@ test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
   await expect(
     page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield on .+/),
   ).toBeVisible();
-  expect(agentRequests.slice(heard)).toEqual([]);
+  expect(agentRequests.slice(heard)).toEqual([
+    { request: "POST /claims/CLM-1020/resume", body: null },
+  ]);
 });
 
 test("the queue page follows a dispatch", async ({ page, agent }) => {
