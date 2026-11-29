@@ -431,8 +431,9 @@ def pool() -> ConnectionPool[Connection[DictRow]]:
 @cache
 def open_pool() -> ConnectionPool[Connection[DictRow]]:
     """Open the process's pool of connections to Postgres at DATABASE_URL, in the
-    undercover schema, and set up the savers' tables once. Its claim runs share
-    its 4 connections and wait for one rather than fail."""
+    undercover schema, with no prepared statements so either of Supabase's poolers
+    works, and set up the savers' tables once. Its claim runs share its 4
+    connections and wait for one rather than fail."""
     connections = ConnectionPool[Connection[DictRow]](
         os.environ["DATABASE_URL"],
         min_size=1,
@@ -441,7 +442,7 @@ def open_pool() -> ConnectionPool[Connection[DictRow]]:
         open=True,
         kwargs={
             "autocommit": True,
-            "prepare_threshold": 0,
+            "prepare_threshold": None,
             "row_factory": dict_row,
             "options": f"-c search_path={SCHEMA}",
         },

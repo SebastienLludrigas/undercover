@@ -1,14 +1,15 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service, the context layer and the dashboard, the first two with `.env`. `npm run build` builds the dashboard into `dashboard/dist`, which the backend serves beside the API. `npm run seed` reseeds the database they use, from `data/` and `context/`: Supabase when `DATABASE_URL` is set in `.env`, and `undercover.db` otherwise.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's AgentCore app on 127.0.0.1:8080, the context layer and the dashboard, the first two with `.env`. `npm run build` builds the dashboard into `dashboard/dist`, which the backend serves beside the API. `npm run seed` reseeds the database they use, from `data/` and `context/`: Supabase when `DATABASE_URL` is set in `.env`, and `undercover.db` otherwise.
 
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - The server group (`check:server`): the backend imports with only the `server` dependency group, the one the Lambda package installs, in a temporary environment
 - The context group (`check:context`): the context layer's server imports with only the `context` dependency group, the one its Lambda package installs, in a temporary environment
+- The runtime group (`check:runtime`): the platform team's `runtime/main.py` imports with only the `runtime` dependency group, the one the agent's runtime installs, in a temporary environment
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
-- Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's service, Supabase Auth and the judge. The test backend has a key of its own in `e2e/fixtures.ts`, which the specs' `agent` fixture sends when they play the agent; the browser never sends it
+- Playwright end-to-end tests, signed in as Dana Whitfield, with stand-ins for the agent's AgentCore app, Supabase Auth and the judge. The agent's, `e2e/stand-ins/agent.mjs` on port 8003, accepts each payload at `/invocations`, answers `/ping`, and lists the payloads it was given at `GET /started`, which the specs read through `started` in `e2e/fixtures.ts`. The test backend has a key of its own in `e2e/fixtures.ts`, which the specs' `agent` fixture sends when they play the agent; the browser never sends it
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
@@ -46,7 +47,7 @@ The review is part of the change: fix what it finds before you commit.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model, Jev, Supabase Auth, AWS or the Gateway, or reach the network: use a stub model and the stand-ins, including the stand-in Gateway and the stand-in for AgentCore Memory, and run the backend, the agent's service and the context layer in the test process. They never read `.env`, and always run on SQLite.
+- Add tests with each change. Tests never call a model, Jev, Supabase Auth, AWS or the Gateway, or reach the network: use a stub model and the stand-ins, including the stand-in Gateway and the stand-in for AgentCore Memory, and run the backend, the agent's AgentCore app and the context layer in the test process, waiting on the app's `/ping` for the work a request started to end. pytest's setup removes `UNDERCOVER_AGENT_RUNTIME` and every `AGENTCORE_CREDENTIAL_*`, and the end-to-end backend blanks `UNDERCOVER_AGENT_RUNTIME`, `DATABASE_URL` and `MODEL_NAME`. They never read `.env`, and always run on SQLite.
 - Browser checks of the real product sign in as a handler with `HANDLER_PASSWORD` from `.env`, read by a script, never typed into a tool call or shown.
 - Live runs with the real model come after one `npm run seed`, and keep to the runs the plan names.
 - Live checks of the security work the seeded queue: a dispatch refers CLM-1901 with the check's reason and flags no other claim, a tiny evaluation flags none, and a handler's sign-off pays at once.

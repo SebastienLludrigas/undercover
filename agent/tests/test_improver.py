@@ -5,18 +5,18 @@ import threading
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatResult
 from pydantic import Field
 from sqlalchemy import func, select
 
-from agent import api, harness, improver_api, service
+from agent import api, harness, improver_api, work
 from agent.improver import INSTRUCTIONS
+from agent.tests.conftest import ACCEPTED, ask, invoke, settle
 from agent.tests.test_claim import STUB_MODEL, USAGE
 from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
-from agent.tests.test_service import HeldStub
+from agent.tests.test_entrypoint import DISPATCH, HeldStub
 from agent.tools import CLAIM_TOOLS, search_memory
 from backend.db import engine
 from backend.tables import improver_calls
@@ -77,10 +77,12 @@ def improver(client, monkeypatch):
     return scripted
 
 
+START_ROUND = {"operation": "start_round", "started_by": "Dana Whitfield"}
+
+
 def start_round():
-    return TestClient(service.app).post(
-        "/rounds", json={"started_by": "Dana Whitfield"}
-    )
+    """Start a round as the app asks the agent, and wait for its stretch to end."""
+    return ask(START_ROUND)
 
 
 def latest_round(client):
@@ -113,9 +115,8 @@ def test_the_improver_knows_each_of_the_claim_agents_tools():
 
 def test_a_round_runs_the_first_evaluations_then_pauses_on_a_proposal(client, improver):
     stub = improver(act("read_results"), act("propose_change", **CHANGE))
-    started = start_round()
-    assert started.status_code == 202
-    round_id = started.json()["round_id"]
+    assert start_round().json() == ACCEPTED
+    round_id = latest_round(client)["round_id"]
     runs = round_runs(client, round_id)
     assert sorted(run["eval_set"] for run in runs) == [
         "evaluation",
@@ -130,7 +131,7 @@ def test_a_round_runs_the_first_evaluations_then_pauses_on_a_proposal(client, im
     [proposal] = found["proposals"]
     assert proposal["content"] == {k: v for k, v in CHANGE.items() if k != "reason"}
     assert proposal["reason"] == CHANGE["reason"]
-    assert not service.running.lock.locked()
+    assert not work.running.lock.locked()
 
 
 def test_a_rejections_reason_reaches_the_improver_and_it_proposes_again(
@@ -162,16 +163,13 @@ def test_an_approval_while_a_dispatch_runs_is_refused(client, improver, monkeypa
     only_waiting(SIX[:2])
     held = HeldStub()
     monkeypatch.setattr(harness, "model", lambda _: held)
-    dispatch = threading.Thread(
-        target=lambda: TestClient(service.app).post("/dispatches", json={"n": 2})
-    )
-    dispatch.start()
+    assert invoke(DISPATCH).json() == ACCEPTED
     assert held.entered.wait(5)
     refused = decide(client)
     assert refused.status_code == 409
     assert refused.json() == {"detail": "A dispatch is running"}
     held.release.set()
-    dispatch.join(5)
+    settle()
     [proposal] = latest_round(client)["proposals"]
     assert proposal["status"] == "waiting"
 
@@ -182,14 +180,11 @@ def test_a_dispatch_while_a_rounds_stretch_runs_is_refused(
     improver(act("propose_change", **CHANGE))
     held = HeldStub()
     monkeypatch.setattr(harness, "model", lambda _: held)
-    working = threading.Thread(target=start_round)
-    working.start()
+    assert invoke(START_ROUND).json() == ACCEPTED
     assert held.entered.wait(5)
-    refused = TestClient(service.app).post("/dispatches", json={"n": 2})
-    assert refused.status_code == 409
-    assert refused.json() == {"detail": "Round 1 is running"}
+    assert invoke(DISPATCH).json() == {"refused": "Round 1 is running"}
     held.release.set()
-    working.join(30)
+    settle()
     assert latest_round(client)["stage"] == "waiting_for_change"
 
 
@@ -198,12 +193,11 @@ def timed_out(*_):
 
 
 def test_a_round_that_cant_open_lets_the_next_run_start(client, improver, monkeypatch):
-    monkeypatch.setattr(service.improver, "open_round", timed_out)
-    with pytest.raises(httpx.ReadTimeout):
-        start_round()
+    monkeypatch.setattr("agent.improver.open_round", timed_out)
+    failed = invoke(START_ROUND)
+    assert (failed.status_code, failed.json()) == (500, {"error": "timed out"})
     only_waiting(SIX[:2])
-    started = TestClient(service.app).post("/dispatches", json={"n": 2})
-    assert started.status_code == 202
+    assert ask(DISPATCH).json() == ACCEPTED
 
 
 def test_a_decision_that_cant_be_recorded_lets_the_next_run_start(
@@ -213,14 +207,18 @@ def test_a_decision_that_cant_be_recorded_lets_the_next_run_start(
     start_round()
     found = latest_round(client)
     monkeypatch.setattr(improver_api, "record_proposal_decision", timed_out)
-    body = {"proposal_id": found["proposals"][0]["proposal_id"], "decision": "approve"}
-    body |= {"reason": "", "handler": "Dana Whitfield"}
-    path = f"/rounds/{found['round_id']}/decision"
-    with pytest.raises(httpx.ReadTimeout):
-        TestClient(service.app).post(path, json=body)
+    payload = {
+        "operation": "decide_proposal",
+        "round_id": found["round_id"],
+        "proposal_id": found["proposals"][0]["proposal_id"],
+        "decision": "approve",
+        "reason": "",
+        "handler": "Dana Whitfield",
+    }
+    failed = invoke(payload)
+    assert (failed.status_code, failed.json()) == (500, {"error": "timed out"})
     only_waiting(SIX[:2])
-    started = TestClient(service.app).post("/dispatches", json={"n": 2})
-    assert started.status_code == 202
+    assert ask(DISPATCH).json() == ACCEPTED
 
 
 def test_a_round_whose_work_fails_unexpectedly_is_stopped(
@@ -229,22 +227,24 @@ def test_a_round_whose_work_fails_unexpectedly_is_stopped(
     def fails(*_):
         raise KeyError("reason")
 
-    monkeypatch.setattr(service.improver, "improve", fails)
-    with pytest.raises(KeyError):
-        start_round()
+    errors = []
+    monkeypatch.setattr(threading, "excepthook", errors.append)
+    monkeypatch.setattr("agent.improver.improve", fails)
+    assert start_round().json() == ACCEPTED
+    assert [type(error.exc_value) for error in errors] == [KeyError]
     found = latest_round(client)
     assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
-    assert not service.running.lock.locked()
+    assert not work.running.lock.locked()
 
 
 def test_a_round_the_backend_or_model_fails_is_stopped_by_an_error(
     client, improver, monkeypatch
 ):
-    monkeypatch.setattr(service.improver, "improve", timed_out)
+    monkeypatch.setattr("agent.improver.improve", timed_out)
     start_round()
     found = latest_round(client)
     assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
-    assert not service.running.lock.locked()
+    assert not work.running.lock.locked()
 
 
 def backend_fails(*_):
@@ -260,7 +260,8 @@ def test_a_backend_failure_in_the_first_evaluations_stops_the_round(
 ):
     stub = improver(act("read_results"))
     monkeypatch.setattr(api, "finish_run", backend_fails)
-    round_id = start_round().json()["round_id"]
+    start_round()
+    round_id = latest_round(client)["round_id"]
     found = latest_round(client)
     assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
     assert [run["status"] for run in round_runs(client, round_id)] == ["stopped"]
@@ -298,8 +299,7 @@ def test_a_dispatch_while_a_round_waits_for_a_handler_starts(client, improver):
     improver(act("propose_change", **CHANGE))
     start_round()
     only_waiting(SIX[:2])
-    started = TestClient(service.app).post("/dispatches", json={"n": 2})
-    assert started.status_code == 202
+    assert ask(DISPATCH).json() == ACCEPTED
 
 
 def test_an_approval_runs_the_evaluations_the_verdict_then_a_recipe(client, improver):
@@ -308,7 +308,8 @@ def test_an_approval_runs_the_evaluations_the_verdict_then_a_recipe(client, impr
         act("run_evaluation"),
         act("propose_recipe", **RECIPE),
     )
-    round_id = start_round().json()["round_id"]
+    start_round()
+    round_id = latest_round(client)["round_id"]
     assert decide(client).status_code == 202
     tried = [run for run in round_runs(client, round_id) if run["version"] == 2]
     assert sorted(run["eval_set"] for run in tried) == [
@@ -387,7 +388,8 @@ def test_the_rounds_claims_are_tagged_and_the_improver_has_one_session(
     client, improver, recorder
 ):
     improver(act("propose_change", **CHANGE), act("run_evaluation"))
-    round_id = start_round().json()["round_id"]
+    start_round()
+    round_id = latest_round(client)["round_id"]
     decide(client)
     traced = list(zip(recorder.roots, recorder.tags, strict=True))
     assert [session for session, _ in traced if session == "Round 1"] == [

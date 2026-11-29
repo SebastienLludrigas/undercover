@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { AGENT_KEY } from "./e2e/fixtures";
+import { AGENT, AGENT_KEY } from "./e2e/fixtures";
 
 const AUTH = "http://127.0.0.1:8004";
 const JUDGE = "http://127.0.0.1:8005";
@@ -29,12 +29,20 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/stand-ins/agent.mjs",
+      url: `${AGENT}/ping`,
+      reuseExistingServer: false,
+    },
+    {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       env: {
         UNDERCOVER_DB: "e2e/undercover.db",
-        UNDERCOVER_AGENT: "http://127.0.0.1:8003",
+        UNDERCOVER_AGENT: AGENT,
+        UNDERCOVER_AGENT_RUNTIME: "",
+        DATABASE_URL: "",
+        MODEL_NAME: "",
         VITE_SUPABASE_URL: AUTH,
         OPENROUTER_URL: JUDGE,
         OPENROUTER_API_KEY: "stand-in",

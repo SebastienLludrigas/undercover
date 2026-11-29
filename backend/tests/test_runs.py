@@ -1,5 +1,3 @@
-import json
-
 import httpx
 import pytest
 from sqlalchemy import update
@@ -197,39 +195,27 @@ def test_a_finished_run_has_its_seconds(client, monkeypatch):
     assert client.post("/api/runs/run-1/finish").json()["seconds"] == 150
 
 
-def service_answers(monkeypatch, response):
-    """Make the agent's service record each request's path and body, and answer
-    with `response`."""
-    seen = []
-
-    def service(request):
-        seen.append((request.method, request.url.path, json.loads(request.content)))
-        return response
-
-    monkeypatch.setattr(agent_service, "client", agent_client(service))
-    return seen
-
-
-def test_start_dispatch_asks_the_agents_service(client, monkeypatch):
-    answer = httpx.Response(202, json={"run_id": "run-7"})
-    seen = service_answers(monkeypatch, answer)
+def test_start_dispatch_asks_the_agent(client, agent_calls):
     response = client.post("/api/dispatches", json={"n": 5})
-    assert response.status_code == 202
-    assert response.json() == {"run_id": "run-7"}
-    assert seen == [("POST", "/dispatches", {"n": 5})]
+    assert (response.status_code, response.json()) == (202, {"accepted": True})
+    assert agent_calls == [{"operation": "start_dispatch", "n": 5}]
     assert client.get("/api/dispatches/latest").json() is None
 
 
-def test_start_dispatch_relays_the_services_refusal(client, monkeypatch):
-    detail = "A dispatch or evaluation is already running"
-    service_answers(monkeypatch, httpx.Response(409, json={"detail": detail}))
+def test_start_dispatch_relays_the_agents_refusal(client, monkeypatch):
+    detail = "A dispatch is running"
+
+    def refuse(request):
+        return httpx.Response(200, json={"refused": detail})
+
+    monkeypatch.setattr(agent_service, "client", agent_client(refuse))
     response = client.post("/api/dispatches", json={"n": 3})
     assert response.status_code == 409
     assert response.json() == {"detail": detail}
     assert client.get("/api/dispatches/latest").json() is None
 
 
-def test_start_dispatch_when_the_service_isnt_running(client, monkeypatch):
+def test_start_dispatch_when_the_agent_isnt_running(client, monkeypatch):
     def unreachable(request):
         raise httpx.ConnectError("Connection refused")
 

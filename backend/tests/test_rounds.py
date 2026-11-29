@@ -1,13 +1,9 @@
-import json
-
-import httpx
 import pytest
 from sqlalchemy import func, select
 
-from backend import agent_service
 from backend.db import engine
 from backend.tables import configuration_versions, proposals, recipe_versions
-from backend.tests.conftest import MARCUS, agent_client, signed_in_as
+from backend.tests.conftest import MARCUS, signed_in_as
 from backend.tests.conftest import decide as decide_claim
 from backend.tests.test_evaluations import evals, statements
 
@@ -125,20 +121,6 @@ def decide(client, proposal_id, decision="approve", reason=""):
     body = {"decision": decision, "reason": reason, "handler": "Dana Whitfield"}
     path = f"/proposals/{proposal_id}/decision"
     return improver(client, "POST", path, json=body)
-
-
-@pytest.fixture
-def service(monkeypatch):
-    """Record the backend's calls to the agent's service with their bodies; it
-    answers 202 with the round's id."""
-    calls = []
-
-    def answer(request):
-        calls.append((request.url.path, json.loads(request.content or b"null")))
-        return httpx.Response(202, json={"round_id": ROUND})
-
-    monkeypatch.setattr(agent_service, "client", agent_client(answer))
-    return calls
 
 
 def get_round(client):
@@ -347,7 +329,7 @@ def test_a_round_stopped_after_a_kept_verdict_keeps_it(client):
 def test_a_stopped_round_records_nothing(client, agent_calls):
     open_round(client)
     client.post(f"/api/rounds/{ROUND}/stop")
-    assert ("POST", f"/rounds/{ROUND}/stop") in agent_calls
+    assert {"operation": "stop_round", "round_id": ROUND} in agent_calls
     refused = improver(client, "POST", "/proposals", json=CHANGE)
     assert refused.status_code == 409
     assert refused.json() == {"detail": "Round 1 is stopped"}
@@ -406,28 +388,27 @@ def test_the_rounds_take_as_many_queries_however_many_rounds(client):
     assert statements(client, "/api/rounds") == one
 
 
-def test_start_round_asks_the_agents_service(client, service):
+def test_start_round_asks_the_agent(client, agent_calls):
     started = client.post("/api/rounds")
-    assert (started.status_code, started.json()) == (202, {"round_id": ROUND})
-    assert service == [("/rounds", {"started_by": "Dana Whitfield"})]
+    assert (started.status_code, started.json()) == (202, {"accepted": True})
+    assert agent_calls == [{"operation": "start_round", "started_by": "Dana Whitfield"}]
 
 
-def test_decide_proposal_passes_the_decision_to_the_agents_service(client, service):
+def test_decide_proposal_passes_the_decision_to_the_agent(client, agent_calls):
     open_round(client)
     proposal_id = propose(client)["proposal_id"]
     path = f"/api/rounds/{ROUND}/proposals/{proposal_id}/decision"
     body = {"decision": "reject", "reason": "Not that."}
     assert client.post(path, json=body).status_code == 202
-    assert service == [
-        (
-            f"/rounds/{ROUND}/decision",
-            {
-                "proposal_id": proposal_id,
-                "decision": "reject",
-                "reason": "Not that.",
-                "handler": "Dana Whitfield",
-            },
-        )
+    assert agent_calls == [
+        {
+            "operation": "decide_proposal",
+            "round_id": ROUND,
+            "proposal_id": proposal_id,
+            "decision": "reject",
+            "reason": "Not that.",
+            "handler": "Dana Whitfield",
+        }
     ]
 
 

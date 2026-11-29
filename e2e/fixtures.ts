@@ -3,6 +3,18 @@ import { test as base, type APIRequestContext } from "@playwright/test";
 /** The agent's API key the end-to-end backend is given. */
 export const AGENT_KEY = "the-end-to-end-agent-key-of-at-least-32-characters";
 
+/** Where the stand-in for the agent's AgentCore app listens. */
+export const AGENT = "http://127.0.0.1:8003";
+
+/** An operation's payload, as the backend sends it to the agent. */
+export type Payload = Record<string, unknown> & { operation: string };
+
+/** The payloads the stand-in for the agent was given, oldest first. */
+export async function started(request: APIRequestContext): Promise<Payload[]> {
+  const response = await request.get(`${AGENT}/started`);
+  return (await response.json()) as Payload[];
+}
+
 /** Who made the decisions the end-to-end tests record. */
 export const MAKER = "UnderCover Agent, version 1";
 

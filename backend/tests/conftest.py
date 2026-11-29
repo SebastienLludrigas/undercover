@@ -1,3 +1,5 @@
+import json
+import os
 import time
 from types import SimpleNamespace
 
@@ -131,6 +133,15 @@ def agent_api_key(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_aws_settings(monkeypatch):
+    """Keep the tests off AgentCore Runtime and Identity, whatever the shell has."""
+    monkeypatch.delenv("UNDERCOVER_AGENT_RUNTIME", raising=False)
+    for name in list(os.environ):
+        if name.startswith("AGENTCORE_CREDENTIAL_"):
+            monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
 def no_database_url(monkeypatch):
     """Keep the tests on SQLite, whatever DATABASE_URL the shell has."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -155,12 +166,12 @@ def agent_client(handle):
 
 @pytest.fixture(autouse=True)
 def agent_calls(monkeypatch):
-    """Record the backend's calls to the agent's service, which answers 202."""
+    """Record the payloads the backend sends the agent, which accepts each."""
     calls = []
 
     def record(request):
-        calls.append((request.method, request.url.path))
-        return httpx.Response(202)
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"accepted": True})
 
     monkeypatch.setattr(agent_service, "client", agent_client(record))
     return calls

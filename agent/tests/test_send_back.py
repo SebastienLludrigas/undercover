@@ -3,14 +3,12 @@ import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
-import anyio
 import pytest
-from fastapi import BackgroundTasks
-from fastapi.testclient import TestClient
 from langchain_core.messages import HumanMessage, ToolMessage
 from sqlalchemy import update
 
-from agent import api, claim, dispatcher, harness, heartbeat, service, tools
+from agent import api, claim, dispatcher, harness, heartbeat, tools
+from agent.tests.conftest import invoke, settle
 from agent.tests.test_claim import (
     approve,
     backend_claim,
@@ -21,7 +19,7 @@ from agent.tests.test_claim import (
     stub,
 )
 from agent.tests.test_dispatcher import only_waiting
-from agent.tests.test_pause import held, watch_payments
+from agent.tests.test_pause import held, resume_payload, watch_payments
 from backend.db import engine
 from backend.tables import claims
 from backend.tests.test_versions import add_version
@@ -172,7 +170,7 @@ def test_a_send_back_the_agent_never_heard_is_worked_by_the_next_dispatch(
 ):
     held(run_id)
     send_back(client)
-    assert unheard[-1] == "/claims/CLM-1010/resume"
+    assert unheard[-1] == resume_payload("CLM-1010")
     open_dispatch(client, "run-2")
     model = stub(*approve("CLM-1010", 900.0))
     assert claim.work("CLM-1010", "run-2", model) == "CLM-1010  approve  $900.00"
@@ -230,19 +228,18 @@ def test_a_resume_and_a_dispatch_take_a_sent_back_claim_once(
     held(run_id)
     send_back(client)
     model = resumed_with(monkeypatch, *approve("CLM-1010", 900.0))
-    tasks = BackgroundTasks()
     take = api.take_sent_back_claim
 
     def resume_first(claim_id, run_id):
         if run_id == "run-2":
-            service.resume_claim(claim_id, tasks)
+            invoke(resume_payload(claim_id))
         return take(claim_id, run_id)
 
     monkeypatch.setattr(api, "take_sent_back_claim", resume_first)
     open_dispatch(client, "run-2")
     lost = claim.work("CLM-1010", "run-2", stub())
     assert lost == "CLM-1010  taken by a resume"
-    anyio.run(tasks)
+    settle()
     found = backend_claim(client, "CLM-1010")
     assert (found["decision"]["payout"], found["status"]) == (900.0, "decided")
     assert len(model.prompts) == 3
@@ -252,9 +249,8 @@ def test_a_resume_is_refused_a_claim_a_dispatch_took(client, run_id, unheard):
     held(run_id)
     send_back(client)
     api.take_sent_back_claim("CLM-1010", run_id)
-    response = TestClient(service.app).post("/claims/CLM-1010/resume")
-    assert response.status_code == 409
-    assert response.json() == {"detail": "Claim CLM-1010 is in_progress, not sent_back"}
+    answer = invoke(resume_payload("CLM-1010")).json()
+    assert answer == {"refused": "Claim CLM-1010 is in_progress, not sent_back"}
 
 
 def test_a_resume_tells_the_app_while_it_works(client, run_id, monkeypatch):

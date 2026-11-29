@@ -321,6 +321,27 @@ def test_the_pool_has_four_connections_and_waits_for_one(monkeypatch):
     assert made[0]["timeout"] == 120
 
 
+def test_the_pools_connections_prepare_no_statements(monkeypatch):
+    made = []
+
+    class StandIn:
+        def __init__(self, conninfo, **settings):
+            made.append(settings)
+
+        def __class_getitem__(cls, item):
+            return cls
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@localhost/db")
+    monkeypatch.setattr(harness, "ConnectionPool", StandIn)
+    monkeypatch.setattr(PostgresSaver, "setup", lambda self: None)
+    harness.open_pool.cache_clear()
+    harness.pool()
+    harness.open_pool.cache_clear()
+    connection = made[0]["kwargs"]
+    assert "prepare_threshold" in connection
+    assert connection["prepare_threshold"] is None
+
+
 def test_claim_runs_that_start_at_once_share_one_pool(monkeypatch):
     made = []
 

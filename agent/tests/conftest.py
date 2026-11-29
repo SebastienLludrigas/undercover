@@ -1,9 +1,12 @@
+import json
+import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api, dispatcher, gateway, harness, mcp_client, service
+from agent import api, dispatcher, entrypoint, gateway, harness, mcp_client, work
 from agent.tests.stand_in_gateway import StandInGateway
 from agent.tests.stand_in_memory import StandInMemory
 from agent.tests.test_claim import check_stub, open_dispatch
@@ -13,10 +16,12 @@ from backend.main import app
 from backend.seed import seed
 from backend.tests.conftest import (  # noqa: F401
     AGENT,
+    API_KEY,
     DANA,
     agent_api_key,
     agent_client,
     judge_calls,
+    no_aws_settings,
     signed_in_as,
     test_keys,
 )
@@ -116,7 +121,7 @@ def recorder(monkeypatch):
 
 class AppTransport(httpx.BaseTransport):
     """Send httpx requests to an app in the test process: the agent's to the
-    backend, and the backend's to the agent's service.
+    backend, and the backend's to the agent's AgentCore app.
 
     Starlette's TestClient is built on httpx2, so the clients stay real httpx
     clients, as in production, and only the transport goes through TestClient.
@@ -137,6 +142,53 @@ class AppTransport(httpx.BaseTransport):
             headers=dict(response.headers),
             content=response.content,
         )
+
+
+BEARER = {"Authorization": f"Bearer {API_KEY}"}
+"""The agent's key, as the app sends it to the AgentCore app off Runtime."""
+
+ACCEPTED = {"accepted": True}
+
+
+def invoke(payload, headers=BEARER):
+    """Post one payload to the AgentCore app, and return its answer at once."""
+    return TestClient(entrypoint.app).post(
+        "/invocations", json=payload, headers=headers
+    )
+
+
+def ping() -> str:
+    """The AgentCore app's status: Healthy, or HealthyBusy while work goes on."""
+    return TestClient(entrypoint.app).get("/ping").json()["status"]
+
+
+def settle():
+    """Wait on the AgentCore app's /ping for the work its requests started to end."""
+    deadline = time.monotonic() + 30
+    while ping() != "Healthy":
+        assert time.monotonic() < deadline, "The agent's work never ended"
+        time.sleep(0.01)
+
+
+def ask(payload):
+    """Post one payload to the AgentCore app, wait for the work it started to end,
+    and return the answer."""
+    answer = invoke(payload)
+    settle()
+    return answer
+
+
+class SettlingTransport(AppTransport):
+    """The AgentCore app in the test process, which answers the backend once the
+    work it accepted has ended, as /ping tells. A stop starts no work, so its
+    answer comes at once, while the work it stops goes on."""
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        response = super().handle_request(request)
+        stop = json.loads(request.content)["operation"] == "stop_round"
+        if response.json() == ACCEPTED and not stop:
+            settle()
+        return response
 
 
 class Servers(httpx.AsyncBaseTransport):
@@ -220,8 +272,16 @@ def route(request, client, stand_in_gateway, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_run_going(monkeypatch):
-    """Give each test a service with no run going."""
-    monkeypatch.setattr(service, "running", service.OneRun())
+    """Give each test an agent with no run going."""
+    monkeypatch.setattr(work, "running", work.OneRun())
+
+
+@pytest.fixture(autouse=True)
+def not_ready():
+    """Give each test an agent that gets ready on its first request."""
+    entrypoint.ready.cache_clear()
+    yield
+    entrypoint.ready.cache_clear()
 
 
 @pytest.fixture
@@ -232,13 +292,13 @@ def run_id(client):
 
 @pytest.fixture
 def unheard(monkeypatch):
-    """Keep the backend's calls to the agent's service from reaching it, so a
+    """Keep the backend's calls to the agent from reaching it, so a
     sign-off leaves the claim paused. Returns the calls."""
     calls = []
 
     def record(request):
-        calls.append(request.url.path)
-        return httpx.Response(202)
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json=ACCEPTED)
 
     monkeypatch.setattr(agent_service, "client", agent_client(record))
     return calls
@@ -247,7 +307,8 @@ def unheard(monkeypatch):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """Point the agent at the backend on a freshly seeded temporary database, and
-    the backend at the agent's service, both in process. The agent's requests carry
+    the backend at the agent's AgentCore app, both in process, each call to the
+    app answered once the work it started has ended. The agent's requests carry
     its key alone; the test's own client is signed in as Dana Whitfield and sends
     the key too."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
@@ -261,7 +322,7 @@ def client(tmp_path, monkeypatch):
         agent_service,
         "client",
         lambda: httpx.Client(
-            base_url="http://agent", transport=AppTransport(service.app)
+            base_url="http://agent", transport=SettlingTransport(entrypoint.app)
         ),
     )
     return TestClient(app, headers=signed_in_as(DANA) | AGENT)

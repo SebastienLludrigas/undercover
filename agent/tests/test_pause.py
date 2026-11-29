@@ -1,10 +1,10 @@
-import anyio
-import pytest
-from fastapi import BackgroundTasks, HTTPException
-from fastapi.testclient import TestClient
+import threading
 
-from agent import api, claim, harness, service
+import pytest
+
+from agent import api, claim, harness, work
 from agent.__main__ import main as cli
+from agent.tests.conftest import ACCEPTED, ask, invoke, settle
 from agent.tests.test_claim import (
     approve,
     backend_claim,
@@ -13,8 +13,8 @@ from agent.tests.test_claim import (
     saved,
     stub,
 )
+from agent.tests.test_entrypoint import ApprovingStub
 from agent.tests.test_memory import steps
-from agent.tests.test_service import ApprovingStub
 from backend.tables import model_calls, work_times
 
 
@@ -128,28 +128,28 @@ def test_memory_saves_a_decline_after_its_decision(client, run_id, memory):
 
 
 def test_resume_claim_answers_at_once_and_works_in_no_run(
-    client, run_id, current_model, unheard
+    client, run_id, current_model, unheard, monkeypatch
 ):
     held(run_id)
     client.post("/api/claims/CLM-1010/sign-off")
-    assert unheard == ["/claims/CLM-1010/resume"]
-    tasks = BackgroundTasks()
-    service.resume_claim("CLM-1010", tasks)
+    assert unheard == [resume_payload("CLM-1010")]
+    release, resume_claim = threading.Event(), claim.resume
+    monkeypatch.setattr(claim, "resume", lambda c: release.wait(5) and resume_claim(c))
+    assert invoke(resume_payload("CLM-1010")).json() == ACCEPTED
     assert saved(client, "CLM-1010").interrupts
-    anyio.run(tasks)
+    release.set()
+    settle()
     assert saved(client, "CLM-1010").interrupts == ()
     assert [s["run_id"] for s in records(work_times, "CLM-1010")] == [run_id, None]
     assert {c["run_id"] for c in records(model_calls, "CLM-1010")} == {run_id}
 
 
-def resume(claim_id):
-    return TestClient(service.app).post(f"/claims/{claim_id}/resume")
+def resume_payload(claim_id):
+    return {"operation": "resume_claim", "claim_id": claim_id}
 
 
 def refused(claim_id):
-    response = resume(claim_id)
-    assert response.status_code == 409
-    return response.json()["detail"]
+    return invoke(resume_payload(claim_id)).json()["refused"]
 
 
 def test_resume_claim_refuses_a_claim_that_isnt_paused(client, run_id):
@@ -168,7 +168,7 @@ def test_resume_claim_refuses_an_evaluations_copy(client, monkeypatch):
     model = ApprovingStub(approve={"CLM-1021-E1": 2000.0})
     monkeypatch.setattr(harness, "model", lambda _: model)
     body = {"n": 1, "eval_set": "evaluation", "tiny": True}
-    TestClient(service.app).post("/evaluations", json=body)
+    ask({"operation": "start_evaluation"} | body)
     found = backend_claim(client, "CLM-1021-E1")
     assert found["status"] == "waiting_for_sign_off"
     state = saved(client, "CLM-1021-E1")
@@ -192,8 +192,7 @@ def test_resume_claim_refuses_a_claim_stopped_before_its_pause(
 
 
 def test_resume_claim_passes_on_an_unknown_claim(client):
-    response = resume("CLM-9999")
-    assert response.status_code == 404
+    assert refused("CLM-9999") == "Claim CLM-9999 not found"
 
 
 def test_resume_claim_runs_while_a_dispatch_holds_the_lock(
@@ -201,8 +200,8 @@ def test_resume_claim_runs_while_a_dispatch_holds_the_lock(
 ):
     held(run_id)
     client.post("/api/claims/CLM-1010/sign-off")
-    service.running.take("A dispatch")
-    with pytest.raises(HTTPException):
-        service.running.take("A dispatch")
-    assert resume("CLM-1010").status_code == 202
+    work.running.take("A dispatch")
+    with pytest.raises(work.Refused):
+        work.running.take("A dispatch")
+    assert ask(resume_payload("CLM-1010")).json() == ACCEPTED
     assert saved(client, "CLM-1010").interrupts == ()

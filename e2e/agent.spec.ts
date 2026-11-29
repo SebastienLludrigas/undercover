@@ -1,43 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import { createServer, type Server } from "node:http";
-import { decide, test } from "./fixtures";
-
-/** A request the stand-in for the agent's service gets, such as
- * `POST /dispatches` with `{ n: 5 }`. */
-interface AgentRequest {
-  request: string;
-  body: unknown;
-}
-
-const agentRequests: AgentRequest[] = [];
-let service: Server;
-
-test.beforeAll(async () => {
-  service = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk: Buffer) => {
-      body += chunk.toString();
-    });
-    request.on("end", () => {
-      agentRequests.push({
-        request: `${request.method ?? ""} ${request.url ?? ""}`,
-        body: body ? JSON.parse(body) : null,
-      });
-      response
-        .writeHead(202, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ run_id: "stand-in" }));
-    });
-  });
-  await new Promise<void>((resolve) => {
-    service.listen(8003, "127.0.0.1", resolve);
-  });
-});
-
-test.afterAll(async () => {
-  await new Promise((resolve) => {
-    service.close(resolve);
-  });
-});
+import { decide, started, test } from "./fixtures";
 
 /** Start a claim in no run, as the agent does when it works one claim. */
 async function start(
@@ -96,7 +58,11 @@ test("the claim page follows the agent at work", async ({ page, agent }) => {
   await expect(page.getByText("Paid $900.00")).toBeVisible();
 });
 
-test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
+test("a handler's sign-off pays a held payout", async ({
+  page,
+  agent,
+  request,
+}) => {
   const api = "/api/claims/CLM-1020";
   await start(agent, "CLM-1020", "e2e-2-thread");
   await decide(agent, "CLM-1020", decision(1350));
@@ -113,20 +79,21 @@ test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
     page.getByText("You sign off or send back as Dana Whitfield."),
   ).toBeVisible();
   await expect(page.getByRole("combobox")).toHaveCount(0);
-  const heard = agentRequests.length;
+  const heard = (await started(request)).length;
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(page.locator("h1").getByText("Decided")).toBeVisible();
   await expect(
     page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield on .+/),
   ).toBeVisible();
-  expect(agentRequests.slice(heard)).toEqual([
-    { request: "POST /claims/CLM-1020/resume", body: null },
+  expect((await started(request)).slice(heard)).toEqual([
+    { operation: "resume_claim", claim_id: "CLM-1020" },
   ]);
 });
 
 test("a handler sends a held payout back to the agent with a note", async ({
   page,
   agent,
+  request,
 }) => {
   const api = "/api/claims/CLM-1010";
   const note = "The airline already refunded $350. Take it off the payout.";
@@ -136,7 +103,7 @@ test("a handler sends a held payout back to the agent with a note", async ({
 
   await page.goto("/claims/CLM-1010");
   await page.getByRole("textbox", { name: "Note for the agent" }).fill(note);
-  const heard = agentRequests.length;
+  const heard = (await started(request)).length;
   await page.getByRole("button", { name: "Send back" }).click();
   await expect(page.locator("h1").getByText("Sent back")).toBeVisible();
   await expect(
@@ -151,8 +118,8 @@ test("a handler sends a held payout back to the agent with a note", async ({
   const step = page.locator(".steps > li").last();
   await expect(step).toContainText("Sent back by Dana Whitfield");
   await expect(step).toContainText(note);
-  expect(agentRequests.slice(heard)).toEqual([
-    { request: "POST /claims/CLM-1010/resume", body: null },
+  expect((await started(request)).slice(heard)).toEqual([
+    { operation: "resume_claim", claim_id: "CLM-1010" },
   ]);
 
   const taken = await agent.post(`${api}/take`, { data: { run_id: null } });
@@ -219,29 +186,31 @@ test("the queue page follows a dispatch", async ({ page, agent }) => {
   ).toBeVisible();
 });
 
-test("a handler starts a dispatch", async ({ page }) => {
+test("a handler starts a dispatch", async ({ page, request }) => {
   await page.goto("/");
   const panel = page.getByRole("region", { name: "Latest dispatch" });
   await panel.getByLabel("Claim agents at once").fill("5");
   await panel.getByRole("button", { name: "Start" }).click();
   await expect
-    .poll(() => agentRequests)
-    .toContainEqual({ request: "POST /dispatches", body: { n: 5 } });
+    .poll(() => started(request))
+    .toContainEqual({ operation: "start_dispatch", n: 5 });
   await expect(panel.getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
-test("a handler starts an evaluation", async ({ page }) => {
+test("a handler starts an evaluation", async ({ page, request }) => {
   await page.goto("/scoreboard");
   await page.getByLabel("Set").selectOption({ label: "Held-out set" });
   await page.getByLabel("Only its five tiny claims").check();
   await page.getByLabel("Claim agents at once").fill("5");
   await page.getByRole("button", { name: "Start" }).click();
   await expect
-    .poll(() => agentRequests)
+    .poll(() => started(request))
     .toContainEqual({
-      request: "POST /evaluations",
-      body: { n: 5, eval_set: "held_out", tiny: true },
+      operation: "start_evaluation",
+      n: 5,
+      eval_set: "held_out",
+      tiny: true,
     });
 });
 
@@ -353,7 +322,11 @@ interface Version {
   reasoning_effort: string;
 }
 
-test("a handler approves the improver's change", async ({ page, agent }) => {
+test("a handler approves the improver's change", async ({
+  page,
+  agent,
+  request,
+}) => {
   const current = (await (
     await agent.get("/api/versions/current")
   ).json()) as Version;
@@ -389,14 +362,13 @@ test("a handler approves the improver's change", async ({ page, agent }) => {
   await expect(dialog.getByText("Approve this change?")).toBeVisible();
   await dialog.getByRole("button", { name: "Approve" }).click();
   await expect
-    .poll(() => agentRequests)
+    .poll(() => started(request))
     .toContainEqual({
-      request: "POST /rounds/e2e-round/decision",
-      body: {
-        proposal_id: 1,
-        decision: "approve",
-        reason: "",
-        handler: "Dana Whitfield",
-      },
+      operation: "decide_proposal",
+      round_id: "e2e-round",
+      proposal_id: 1,
+      decision: "approve",
+      reason: "",
+      handler: "Dana Whitfield",
     });
 });

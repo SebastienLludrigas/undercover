@@ -1,12 +1,11 @@
 import json
 
-import httpx
 import pytest
 from sqlalchemy import event
 
-from backend import agent_service, evaluations, runs
+from backend import evaluations, runs
 from backend.db import ROOT, engine
-from backend.tests.conftest import agent_client, decide
+from backend.tests.conftest import decide
 
 EVALUATION = {
     "n": 5,
@@ -201,19 +200,11 @@ def test_invalid_evaluations(client, change):
     assert client.post("/api/runs/evaluations", json=body).status_code == 422
 
 
-def test_start_evaluation_asks_the_agents_service(client, monkeypatch):
-    seen = []
-
-    def service(request):
-        seen.append((request.method, request.url.path, json.loads(request.content)))
-        return httpx.Response(202, json={"run_id": "eval-7"})
-
-    monkeypatch.setattr(agent_service, "client", agent_client(service))
+def test_start_evaluation_asks_the_agent(client, agent_calls):
     body = {"n": 5, "eval_set": "held_out", "tiny": True}
     response = client.post("/api/evaluations", json=body)
-    assert response.status_code == 202
-    assert response.json() == {"run_id": "eval-7"}
-    assert seen == [("POST", "/evaluations", body)]
+    assert (response.status_code, response.json()) == (202, {"accepted": True})
+    assert agent_calls == [{"operation": "start_evaluation"} | body]
 
 
 @pytest.mark.parametrize("change", [{"eval_set": "other"}, {"n": 0}, {"n": 26}])

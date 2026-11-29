@@ -1,16 +1,13 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import service
 from backend import main
 
 
-@pytest.fixture(params=["backend", "agent_service", "claim_agent"])
+@pytest.fixture(params=["backend", "claim_agent"])
 def schema(request, client):
-    """The OpenAPI schema of the backend, of the agent's service, then the claim
-    agent's own document, which the backend serves to its key or a handler."""
-    if request.param == "agent_service":
-        return TestClient(service.app).get("/openapi.json").json()
+    """The OpenAPI schema of the backend, then the claim agent's own document,
+    which the backend serves to its key or a handler."""
     if request.param == "claim_agent":
         return client.get("/api/agent/openapi.json").json()
     return client.get("/openapi.json").json()
@@ -74,19 +71,6 @@ def test_every_request_body_property_is_required(schema):
             for body in bodies:
                 for model in models_in(schema, body):
                     assert set(model.get("required", [])) == set(model["properties"])
-
-
-def test_the_agent_services_operations():
-    schema = TestClient(service.app).get("/openapi.json").json()
-    found = [op["operationId"] for op in operations(schema)]
-    assert found == [
-        "start_dispatch",
-        "start_evaluation",
-        "start_round",
-        "decide_proposal",
-        "stop_round",
-        "resume_claim",
-    ]
 
 
 def test_a_sign_off_has_no_body():

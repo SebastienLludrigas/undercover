@@ -192,29 +192,29 @@ The pause, the sign-off's call to the agent, and the agent's `resume_claim` on i
 
 ## Phase 3: The agent as an AgentCore app
 
-- [ ] `uv add bedrock-agentcore` locks a version, and its `BedrockAgentCoreApp`, `RequestContext`, `add_async_task`, `complete_async_task` and `requires_api_key` are checked against that version before use
-- [ ] Test through Starlette's `TestClient`: importing `agent.entrypoint` opens nothing (stand-ins for the pool and Identity that fail if called)
-- [ ] Test: on Runtime, the first request fetches each credential into its setting once, from a stand-in for `requires_api_key`, reseeds `random` and opens the pool before it answers, and the second fetches nothing
-- [ ] Test: when getting ready fails, the request gets a 503, "The agent couldn't get ready: ...", and the next request gets ready and is answered
-- [ ] Test: each operation accepts work and refuses it (a dispatch while another runs, a decision the app refuses, a claim that isn't paused), and `health` answers `{"healthy": true}`
-- [ ] Test: an unknown operation, an input missing, of the wrong type, out of range or extra each get a 400 that says what's wrong, and every operation's inputs are required
-- [ ] Test: `/ping` says `HealthyBusy` while a stand-in's work is going and `Healthy` once it has finished, and once it has failed
-- [ ] Test: off Runtime, a request without the key, or with a wrong one, gets a 401, and the health check doesn't need it; on Runtime, a request without the key goes through
-- [ ] Backend tests of the laptop route, with a stand-in agent: `http://127.0.0.1:8080/invocations` by default or `UNDERCOVER_AGENT`'s, the key as a bearer token, the payload and the 10-second timeout; an acceptance passed on as a 202, a refusal as a 409, a failed connection as the 503, an error answer as the 502, and a timeout and a cut-off answer as the 504 that change nothing
-- [ ] Backend test, each route: a whole answer of `{"accepted": false}`, `{"run_id": "stand-in"}` or a body that isn't JSON gives the 502 and counts as not taken
-- [ ] Backend tests of the Runtime route, with a stand-in boto3 client: the ARN, the payload as JSON, no key, a session id of at least 33 characters that differs on each call, the client's one attempt and timeouts; the five outcomes from an acceptance, a refusal, `EndpointConnectionError`, `ClientError`, `ReadTimeoutError` and `IncompleteReadError`; and a response whose `statusCode` is 400 or 500, with the agent's `{"error": ...}` as its body, gives the 502 without the body being read as an acceptance or a refusal
-- [ ] Backend test: a sign-off on the Runtime route sends `{"operation": "resume_claim", "claim_id": ...}`
-- [ ] The agent's tests run the backend against the AgentCore app in process, waiting on `/ping` for the work to end; `grep -rn "agent.service\|agent import.*service" agent backend e2e` finds nothing, and `agent/service.py` is gone
-- [ ] `grep -rln "fastapi" agent --include='*.py'` finds only tests; `grep -rln "UNDERCOVER_AGENT\|invocations\|invoke_agent_runtime" backend --include='*.py'` finds only `backend/agent_service.py` and tests; `grep -rln "AGENTCORE_CREDENTIAL_\|requires_api_key" agent --include='*.py'` finds only `agent/credentials.py` and tests
-- [ ] pytest's setup deletes `UNDERCOVER_AGENT_RUNTIME` and every `AGENTCORE_CREDENTIAL_*`, and the end-to-end backend blanks `UNDERCOVER_AGENT_RUNTIME`, `DATABASE_URL` and `MODEL_NAME`
-- [ ] `open_pool` sets `prepare_threshold=None`, checked on the pool's connections
-- [ ] `npm run check` runs `check:runtime`, which passes; `uv export --only-group runtime` lists `bedrock-agentcore`, and the `server` group has `boto3`; ruff and pyright cover `runtime/`
-- [ ] `package.json`'s `dev:agent` serves `agent.entrypoint:app` on 127.0.0.1:8080 with reload, and nothing mentions port 8002
-- [ ] e2e: the stand-in in `e2e/stand-ins/agent.mjs` answers `/invocations` and `/ping`, and the queue page's and the Scoreboard's starts and the sign-off reach it as payloads
-- [ ] `git diff` against the commit of Lab 1's move, on `agentcore runtime`, is empty
-- [ ] `docs/CODE_STANDARDS.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the AgentCore app as this phase built it
-- [ ] `npm run check` passes with `.env` moved out of the way
-- [ ] The health check through `runtime/main.py` is in phase 4's live checks, once getting ready no longer calls the app
+- [x] `uv add bedrock-agentcore` locks a version, and its `BedrockAgentCoreApp`, `RequestContext`, `add_async_task`, `complete_async_task` and `requires_api_key` are checked against that version before use
+- [x] Test through Starlette's `TestClient`: importing `agent.entrypoint` opens nothing (stand-ins for the pool and Identity that fail if called)
+- [x] Test: on Runtime, the first request fetches each credential into its setting once, from a stand-in for `requires_api_key`, reseeds `random` and opens the pool before it answers, and the second fetches nothing
+- [x] Test: when getting ready fails, the request gets a 503, "The agent couldn't get ready: ...", and the next request gets ready and is answered
+- [x] Test: each operation accepts work and refuses it (a dispatch while another runs, a decision the app refuses, a claim that isn't paused), and `health` answers `{"healthy": true}`
+- [x] Test: an unknown operation, an input missing, of the wrong type, out of range or extra each get a 400 that says what's wrong, and every operation's inputs are required
+- [x] Test: `/ping` says `HealthyBusy` while a stand-in's work is going and `Healthy` once it has finished, and once it has failed
+- [x] Test: off Runtime, a request without the key, or with a wrong one, gets a 401, and the health check doesn't need it; on Runtime, a request without the key goes through
+- [x] Backend tests of the laptop route, with a stand-in agent: `http://127.0.0.1:8080/invocations` by default or `UNDERCOVER_AGENT`'s, the key as a bearer token, the payload and the 10-second timeout; an acceptance passed on as a 202, a refusal as a 409, a failed connection as the 503, an error answer as the 502, and a timeout and a cut-off answer as the 504 that change nothing
+- [x] Backend test, each route: a whole answer of `{"accepted": false}`, `{"run_id": "stand-in"}` or a body that isn't JSON gives the 502 and counts as not taken
+- [x] Backend tests of the Runtime route, with a stand-in boto3 client: the ARN, the payload as JSON, no key, a session id of at least 33 characters that differs on each call, the client's one attempt and timeouts; the five outcomes from an acceptance, a refusal, `EndpointConnectionError`, `ClientError`, `ReadTimeoutError` and `IncompleteReadError`; and a response whose `statusCode` is 400 or 500, with the agent's `{"error": ...}` as its body, gives the 502 without the body being read as an acceptance or a refusal
+- [x] Backend test: a sign-off on the Runtime route sends `{"operation": "resume_claim", "claim_id": ...}`
+- [x] The agent's tests run the backend against the AgentCore app in process, waiting on `/ping` for the work to end; `grep -rn "agent.service\|agent import.*service" agent backend e2e` finds nothing, and `agent/service.py` is gone
+- [x] `grep -rln "fastapi" agent --include='*.py'` finds only tests; `grep -rln "UNDERCOVER_AGENT\|invocations\|invoke_agent_runtime" backend --include='*.py'` finds only `backend/agent_service.py` and tests; `grep -rln "AGENTCORE_CREDENTIAL_\|requires_api_key" agent --include='*.py'` finds only `agent/credentials.py` and tests
+- [x] pytest's setup deletes `UNDERCOVER_AGENT_RUNTIME` and every `AGENTCORE_CREDENTIAL_*`, and the end-to-end backend blanks `UNDERCOVER_AGENT_RUNTIME`, `DATABASE_URL` and `MODEL_NAME`
+- [x] `open_pool` sets `prepare_threshold=None`, checked on the pool's connections
+- [x] `npm run check` runs `check:runtime`, which passes; `uv export --only-group runtime` lists `bedrock-agentcore`, and the `server` group has `boto3`; ruff and pyright cover `runtime/`
+- [x] `package.json`'s `dev:agent` serves `agent.entrypoint:app` on 127.0.0.1:8080 with reload, and nothing mentions port 8002
+- [x] e2e: the stand-in in `e2e/stand-ins/agent.mjs` answers `/invocations` and `/ping`, and the queue page's and the Scoreboard's starts and the sign-off reach it as payloads
+- [x] `git diff` against the commit of Lab 1's move, on `agentcore runtime`, is empty
+- [x] `docs/CODE_STANDARDS.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the AgentCore app as this phase built it
+- [x] `npm run check` passes with `.env` moved out of the way
+- [x] The health check through `runtime/main.py` is in phase 4's live checks, once getting ready no longer calls the app
 
 ## Phase 4: The app keeps one run at a time, then the live checks
 

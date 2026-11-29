@@ -31,6 +31,8 @@ from backend.tests.test_workflow import (  # noqa: F401
     sign_off,
 )
 
+RESUME = {"operation": "resume_claim", "claim_id": "CLM-1010"}
+
 
 def test_a_sign_off_pays_the_held_payout(client, agent_calls):
     held(client)
@@ -47,7 +49,7 @@ def test_a_sign_off_pays_the_held_payout(client, agent_calls):
         "signed_off_by": "Dana Whitfield",
         "signed_off_at": decision["signed_off_at"],
     }
-    assert agent_calls == [("POST", "/claims/CLM-1010/resume")]
+    assert agent_calls == [RESUME]
 
 
 def test_a_sign_off_asks_the_agent_once_it_is_paid(client, monkeypatch):
@@ -55,16 +57,15 @@ def test_a_sign_off_asks_the_agent_once_it_is_paid(client, monkeypatch):
 
     def read_when_called(request):
         with engine().connect() as db:
-            heard.append(
-                (request.url.path, request.content, find_claim(db, "CLM-1010"))
-            )
-        return httpx.Response(202)
+            body = json.loads(request.content)
+            heard.append((request.url.path, body, find_claim(db, "CLM-1010")))
+        return httpx.Response(200, json={"accepted": True})
 
     monkeypatch.setattr(agent_service, "client", agent_client(read_when_called))
     held(client)
     sign_off(client, "CLM-1010")
     [(path, body, found)] = heard
-    assert (path, body) == ("/claims/CLM-1010/resume", b"")
+    assert (path, body) == ("/invocations", RESUME)
     assert found["status"] == "decided"
     assert found["payment"]["amount"] == 1350.0
 
@@ -74,11 +75,11 @@ def unreachable(request):
 
 
 def refusing(request):
-    return httpx.Response(409, json={"detail": "Claim CLM-1010 isn't paused"})
+    return httpx.Response(200, json={"refused": "Claim CLM-1010 isn't paused"})
 
 
 def failing(request):
-    return httpx.Response(500, text="Internal Server Error")
+    return httpx.Response(500, json={"error": "Internal Server Error"})
 
 
 def slow(request):
@@ -183,7 +184,7 @@ def test_a_send_back_keeps_the_decision_with_its_note(client, agent_calls):
     steps = client.get("/api/claims/CLM-1010/steps").json()
     assert steps[-1]["kind"] == "sent_back"
     assert json.loads(steps[-1]["content"]) == {"note": NOTE, "by": "Dana Whitfield"}
-    assert agent_calls == [("POST", "/claims/CLM-1010/resume")]
+    assert agent_calls == [RESUME]
 
 
 def test_a_send_back_asks_the_agent_once_it_is_committed(client, monkeypatch):
@@ -192,7 +193,7 @@ def test_a_send_back_asks_the_agent_once_it_is_committed(client, monkeypatch):
     def read_when_called(request):
         with engine().connect() as db:
             heard.append(find_claim(db, "CLM-1010"))
-        return httpx.Response(202)
+        return httpx.Response(200, json={"accepted": True})
 
     monkeypatch.setattr(agent_service, "client", agent_client(read_when_called))
     held(client)
