@@ -218,24 +218,24 @@ The pause, the sign-off's call to the agent, and the agent's `resume_claim` on i
 
 ## Phase 4: The app keeps one run at a time, then the live checks
 
-- [ ] Backend tests: `start_dispatch` creates a running dispatch on the current version, commits it, and sends `{"operation": "work_run", "run_id": ...}`, which the stand-in finds running through a fresh connection; `start_evaluation` does the same with the evaluation and its copies; `start_round` sends `work_round`; `decide_proposal` records the review, then sends `carry_round_on` with the round and the proposal
-- [ ] Backend tests: a second start refused with a 409 naming what's going while a dispatch, an evaluation or a working round is going, and a dispatch allowed while a round waits for a handler; `start_round` with a round open still gets its refusal
-- [ ] Backend test: two dispatches started at the same moment (two threads released together from a `threading.Barrier`, with the agent's stand-in slow to answer): one gets a 202, the other a 409, and one run is recorded
-- [ ] Backend test: a start after a run, and after a working round with its evaluation, went quiet for six minutes stops them with "The agent stopped answering" and goes ahead; a round's evaluation whose own `heard_at` is old, in a round heard from lately, stays running
-- [ ] Backend tests: a start the agent didn't take (not reached, refused, an error answer) leaves its run stopped with the reason, or its round stopped; a review the agent didn't take is cleared, its version deleted and the proposal waiting again, and it can be approved again; the handler gets the 503, 409 or 502
-- [ ] Backend test: a timeout leaves the dispatch running and gives the 504; the next start gets a 409 until the dispatch has been quiet for five minutes
-- [ ] Backend test: `start_dispatch`, `decide_proposal`, `sign_off_claim` and `send_back_claim` never hold more than one database connection at once, counted with SQLAlchemy's pool `checkout` and `checkin` events
-- [ ] Backend test: a handler stopping a round stops its running evaluation, "Stopped by Dana Whitfield"; `finish_run` on that evaluation then answers with it, still stopped; finishing a finished run is still a 409
-- [ ] Backend test: `open_dispatch`, `open_round`, `record_proposal_decision` and `stop_runs` are gone from `/openapi.json`, and `test_openapi.py` passes
-- [ ] Agent tests: `work_run` refuses a run that isn't running, `work_round` a round that isn't open, `carry_round_on` a proposal with no review, each with the reason; `carry_round_on` resumes the improver with the review and reason it reads from the app, and works the version's evaluations to a verdict
-- [ ] Agent test: a run whose work fails stops only itself, with its error, while a resume beside it carries on and a round waiting for a handler stays open
-- [ ] Agent test: the agent keeps no one-at-a-time of its own: two `work_run` requests for two running runs are both accepted, and a resume runs beside a dispatch; the heartbeats reach the app while each works, and not after (with a short interval in the test)
-- [ ] Agent test: getting ready stops nothing: a run running before the agent's first request is still running after it
-- [ ] `grep -rn "OneRun\|stop_runs\|open_dispatch\|open_round\|record_proposal_decision" agent backend --exclude-dir=tests` finds nothing
-- [ ] vitest: a stopped run's reason on the queue and an evaluation's page, and a round's on the Improvement page
-- [ ] e2e: the tests pass with the app creating runs, rounds and reviews: each start sends one payload, `work_run`, `work_round` or `carry_round_on`, naming the run or the round the app made; the stand-in's `POST /stop` runs after each test that starts work; a second Start on the queue page while a dispatch is running shows "A dispatch is running"
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is, with the known gaps: a sign-off whose resume fails isn't remembered, and the gap about the app's calls carrying no key is closed
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Backend tests: `start_dispatch` creates a running dispatch on the current version, commits it, and sends `{"operation": "work_run", "run_id": ...}`, which the stand-in finds running through a fresh connection; `start_evaluation` does the same with the evaluation and its copies; `start_round` sends `work_round`; `decide_proposal` records the review, then sends `carry_round_on` with the round and the proposal
+- [x] Backend tests: a second start refused with a 409 naming what's going while a dispatch, an evaluation or a working round is going, and a dispatch allowed while a round waits for a handler; `start_round` with a round open still gets its refusal
+- [x] Backend test: two dispatches started at the same moment (two threads released together from a `threading.Barrier`, with the agent's stand-in slow to answer): one gets a 202, the other a 409, and one run is recorded
+- [x] Backend test: a start after a run, and after a working round with its evaluation, went quiet for six minutes stops them with "The agent stopped answering" and goes ahead; a round's evaluation whose own `heard_at` is old, in a round heard from lately, stays running
+- [x] Backend tests: a start the agent didn't take (not reached, refused, an error answer) leaves its run stopped with the reason, or its round stopped; a review the agent didn't take is cleared, its version deleted and the proposal waiting again, and it can be approved again; the handler gets the 503, 409 or 502
+- [x] Backend test: a timeout leaves the dispatch running and gives the 504; the next start gets a 409 until the dispatch has been quiet for five minutes
+- [x] Backend test: `start_dispatch`, `decide_proposal`, `sign_off_claim` and `send_back_claim` never hold more than one database connection at once, counted with SQLAlchemy's pool `checkout` and `checkin` events
+- [x] Backend test: a handler stopping a round stops its running evaluation, "Stopped by Dana Whitfield"; `finish_run` on that evaluation then answers with it, still stopped; finishing a finished run is still a 409
+- [x] Backend test: `open_dispatch`, `open_round`, `record_proposal_decision` and `stop_runs` are gone from `/openapi.json`, and `test_openapi.py` passes
+- [x] Agent tests: `work_run` refuses a run that isn't running, `work_round` a round that isn't open, `carry_round_on` a proposal with no review, each with the reason; `carry_round_on` resumes the improver with the review and reason it reads from the app, and works the version's evaluations to a verdict
+- [x] Agent test: a run whose work fails stops only itself, with its error, while a resume beside it carries on and a round waiting for a handler stays open
+- [x] Agent test: the agent keeps no one-at-a-time of its own: two `work_run` requests for two running runs are both accepted, and a resume runs beside a dispatch; the heartbeats reach the app while each works, and not after (with a short interval in the test)
+- [x] Agent test: getting ready stops nothing: a run running before the agent's first request is still running after it
+- [x] `grep -rn "OneRun\|stop_runs\|open_dispatch\|open_round\|record_proposal_decision" agent backend --exclude-dir=tests` finds nothing
+- [x] vitest: a stopped run's reason on the queue and an evaluation's page, and a round's on the Improvement page
+- [x] e2e: the tests pass with the app creating runs, rounds and reviews: each start sends one payload, `work_run`, `work_round` or `carry_round_on`, naming the run or the round the app made; the stand-in's `POST /stop` runs after each test that starts work; a second Start on the queue page while a dispatch is running shows "A dispatch is running"
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is, with the known gaps: a sign-off whose resume fails isn't remembered, and the gap about the app's calls carrying no key is closed
+- [x] `npm run check` passes with `.env` moved out of the way
 
 Then reseed Supabase once, and run the live checks in this order, on the default model, on the direct route with memory off, with Lab 1's `agentcore dev` stopped:
 

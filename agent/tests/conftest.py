@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 
-from agent import api, dispatcher, entrypoint, gateway, harness, mcp_client, work
+from agent import api, dispatcher, entrypoint, gateway, harness, mcp_client
 from agent.tests.stand_in_gateway import StandInGateway
 from agent.tests.stand_in_memory import StandInMemory
-from agent.tests.test_claim import check_stub, open_dispatch
+from agent.tests.test_claim import check_stub
 from backend import agent_service
 from backend.db import engine
 from backend.main import app
@@ -25,6 +25,7 @@ from backend.tests.conftest import (  # noqa: F401
     signed_in_as,
     test_keys,
 )
+from backend.tests.test_runs import running_dispatch
 from context.server import build_server
 
 
@@ -271,12 +272,6 @@ def route(request, client, stand_in_gateway, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_run_going(monkeypatch):
-    """Give each test an agent with no run going."""
-    monkeypatch.setattr(work, "running", work.OneRun())
-
-
-@pytest.fixture(autouse=True)
 def not_ready():
     """Give each test an agent that gets ready on its first request."""
     entrypoint.ready.cache_clear()
@@ -286,7 +281,7 @@ def not_ready():
 
 @pytest.fixture
 def run_id(client):
-    open_dispatch(client)
+    running_dispatch(client)
     return "run-1"
 
 

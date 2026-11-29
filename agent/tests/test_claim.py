@@ -30,7 +30,6 @@ from agent.gateway import Gateway
 from agent.tools import CLAIM_TOOLS
 from backend.db import engine
 from backend.tables import model_calls, settings, work_times
-from backend.tests.test_runs import DISPATCH
 from context import server
 from context.server import build_server
 
@@ -182,11 +181,6 @@ def approve(claim_id, payout):
 
 def names(steps, kind="tool_call"):
     return [json.loads(s["content"])["name"] for s in steps if s["kind"] == kind]
-
-
-def open_dispatch(client, run_id="run-1", n=3):
-    body = {"run_id": run_id, **DISPATCH, "n": n}
-    assert client.post("/api/runs/dispatches", json=body).is_success
 
 
 def saved(client, claim_id):
@@ -859,9 +853,9 @@ def test_the_agent_cant_read_the_scoreboard():
         "calculate_payout",
         "get_current_version",
         "get_version",
-        "open_dispatch",
         "open_evaluation",
-        "stop_runs",
+        "run_heartbeat",
+        "stop_run",
         "get_run",
         "list_claims_to_work",
         "record_run_claims",

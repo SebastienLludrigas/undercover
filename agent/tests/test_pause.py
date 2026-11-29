@@ -1,10 +1,11 @@
 import threading
+import time
 
 import pytest
 
-from agent import api, claim, harness, work
+from agent import api, claim, harness
 from agent.__main__ import main as cli
-from agent.tests.conftest import ACCEPTED, ask, invoke, settle
+from agent.tests.conftest import ACCEPTED, invoke, settle
 from agent.tests.test_claim import (
     approve,
     backend_claim,
@@ -13,9 +14,11 @@ from agent.tests.test_claim import (
     saved,
     stub,
 )
-from agent.tests.test_entrypoint import ApprovingStub
+from agent.tests.test_dispatcher import only_waiting
+from agent.tests.test_entrypoint import ApprovingStub, HeldStub
 from agent.tests.test_memory import steps
 from backend.tables import model_calls, work_times
+from backend.tests.test_runs import running_dispatch
 
 
 @pytest.fixture
@@ -168,7 +171,7 @@ def test_resume_claim_refuses_an_evaluations_copy(client, monkeypatch):
     model = ApprovingStub(approve={"CLM-1021-E1": 2000.0})
     monkeypatch.setattr(harness, "model", lambda _: model)
     body = {"n": 1, "eval_set": "evaluation", "tiny": True}
-    ask({"operation": "start_evaluation"} | body)
+    assert client.post("/api/evaluations", json=body).status_code == 202
     found = backend_claim(client, "CLM-1021-E1")
     assert found["status"] == "waiting_for_sign_off"
     state = saved(client, "CLM-1021-E1")
@@ -195,13 +198,20 @@ def test_resume_claim_passes_on_an_unknown_claim(client):
     assert refused("CLM-9999") == "Claim CLM-9999 not found"
 
 
-def test_resume_claim_runs_while_a_dispatch_holds_the_lock(
-    client, run_id, current_model, unheard
-):
+def test_a_resume_runs_beside_a_dispatch(client, run_id, unheard, monkeypatch):
+    only_waiting(["CLM-1001", "CLM-1010"])
     held(run_id)
+    running_dispatch(client, "run-2", 1)
+    model = HeldStub()
+    monkeypatch.setattr(harness, "model", lambda _: model)
+    assert invoke({"operation": "work_run", "run_id": "run-2"}).json() == ACCEPTED
+    assert model.entered.wait(5)
     client.post("/api/claims/CLM-1010/sign-off")
-    work.running.take("A dispatch")
-    with pytest.raises(work.Refused):
-        work.running.take("A dispatch")
-    assert ask(resume_payload("CLM-1010")).json() == ACCEPTED
+    assert invoke(resume_payload("CLM-1010")).json() == ACCEPTED
+    deadline = time.monotonic() + 10
+    while saved(client, "CLM-1010").interrupts and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert saved(client, "CLM-1010").interrupts == ()
+    assert api.get_run("run-2")["status"] == "running"
+    model.release.set()
+    settle()

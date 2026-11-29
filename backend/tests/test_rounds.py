@@ -1,8 +1,11 @@
 import pytest
-from sqlalchemy import func, select
+from fastapi import HTTPException
+from sqlalchemy import func, select, update
 
+from backend import rounds
 from backend.db import engine
 from backend.tables import configuration_versions, proposals, recipe_versions
+from backend.tables import rounds as rounds_table
 from backend.tests.conftest import MARCUS, signed_in_as
 from backend.tests.conftest import decide as decide_claim
 from backend.tests.test_evaluations import evals, statements
@@ -20,8 +23,11 @@ HANDLERS = {
 
 
 def open_round(client, round_id=ROUND):
-    body = {"round_id": round_id, "thread_id": f"t-{round_id}", "started_by": "Dana"}
-    return client.post("/api/improver/rounds", json=body)
+    """Create an open round with its id, as a start does, and return what the
+    improver reads of it."""
+    with engine().begin() as db:
+        rounds.create_round(db, round_id, "Dana Whitfield")
+    return improver(client, "GET", "", round_id)
 
 
 def improver(client, method, path, round_id=ROUND, **kwargs):
@@ -118,9 +124,9 @@ def propose(client, proposal=CHANGE):
 
 
 def decide(client, proposal_id, decision="approve", reason=""):
-    body = {"decision": decision, "reason": reason, "handler": "Dana Whitfield"}
-    path = f"/proposals/{proposal_id}/decision"
-    return improver(client, "POST", path, json=body)
+    """Review a proposal as Dana Whitfield, the agent taking the round back."""
+    path = f"/api/rounds/{ROUND}/proposals/{proposal_id}/decision"
+    return client.post(path, json={"decision": decision, "reason": reason})
 
 
 def get_round(client):
@@ -188,9 +194,9 @@ def test_the_first_evaluations_show_how_many_have_started(client):
 
 def test_a_second_round_cant_open_while_one_is_open(client):
     open_round(client)
-    refused = open_round(client, "round-2")
-    assert refused.status_code == 409
-    assert refused.json() == {"detail": "Round 1 is open"}
+    with pytest.raises(HTTPException) as refused:
+        open_round(client, "round-2")
+    assert (refused.value.status_code, refused.value.detail) == (409, "Round 1 is open")
 
 
 def test_a_round_keeps_the_settings_it_started_with(client):
@@ -259,7 +265,8 @@ def test_an_approved_recipe_becomes_the_newest(client):
 def test_a_rejection_records_the_reason_and_makes_nothing(client):
     open_round(client)
     proposal = propose(client, RECIPE)
-    decided = decide(client, proposal["proposal_id"], "reject", "Too vague.").json()
+    decide(client, proposal["proposal_id"], "reject", "Too vague.")
+    [decided] = get_round(client)["proposals"]
     assert (decided["status"], decided["rejection"], decided["decided_by"]) == (
         "rejected",
         "Too vague.",
@@ -267,7 +274,9 @@ def test_a_rejection_records_the_reason_and_makes_nothing(client):
     )
     assert count(recipe_versions) == 1
     assert get_round(client)["stage"] == "improving"
-    assert decide(client, proposal["proposal_id"]).status_code == 409
+    propose(client, RECIPE)
+    again = decide(client, proposal["proposal_id"])
+    assert again.json() == {"detail": f"Proposal {proposal['proposal_id']} is rejected"}
 
 
 def test_a_better_version_is_kept_and_becomes_current(client):
@@ -344,38 +353,51 @@ def test_a_round_finishes(client):
     assert open_round(client, "round-2").status_code == 200
 
 
-def test_stop_runs_stops_a_working_round(client):
-    open_round(client)
-    client.post("/api/runs/stop")
-    found = get_round(client)
-    assert (found["status"], found["stopped_by"]) == ("stopped", "a restart")
+TIMED_OUT = {"reason": "timed out"}
 
 
-def test_stop_runs_leaves_a_round_waiting_for_a_handler(client):
-    open_round(client)
-    propose(client)
-    client.post("/api/runs/stop")
-    assert get_round(client)["status"] == "open"
-
-
-def test_a_round_its_work_left_working_is_stopped_by_an_error_with_its_run(client):
+def test_a_round_its_work_left_working_is_stopped_with_its_run_and_why(client):
     open_round(client)
     run_evaluation(client, "eval-1", "evaluation", finish=False)
-    found = improver(client, "POST", "/stop").json()
-    assert (found["status"], found["stopped_by"]) == ("stopped", "an error")
-    assert client.get("/api/evaluations/eval-1").json()["status"] == "stopped"
+    found = improver(client, "POST", "/stop", json=TIMED_OUT).json()
+    assert (found["status"], found["stop_reason"], found["stopped_by"]) == (
+        "stopped",
+        "timed out",
+        None,
+    )
+    evaluation = client.get("/api/evaluations/eval-1").json()
+    assert (evaluation["status"], evaluation["stop_reason"]) == ("stopped", "timed out")
 
 
 def test_a_round_waiting_for_a_handler_is_left_open_after_its_work(client):
     open_round(client)
     propose(client)
-    assert improver(client, "POST", "/stop").json()["status"] == "open"
+    stopped = improver(client, "POST", "/stop", json=TIMED_OUT).json()
+    assert stopped["status"] == "open"
 
 
 def test_a_finished_round_stays_finished_after_its_work(client):
     open_round(client)
     improver(client, "POST", "/finish")
-    assert improver(client, "POST", "/stop").json()["status"] == "finished"
+    stopped = improver(client, "POST", "/stop", json=TIMED_OUT).json()
+    assert stopped["status"] == "finished"
+
+
+def test_a_round_heartbeat_is_heard_while_the_round_is_open(client):
+    open_round(client)
+    with engine().begin() as db:
+        db.execute(update(rounds_table).values(heard_at="2026-11-08T10:00:00+00:00"))
+    heard = improver(client, "POST", "/heartbeat")
+    assert heard.status_code == 200
+    assert heard.json()["heard_at"] > "2026-11-08T10:00:00+00:00"
+    improver(client, "POST", "/finish")
+    refused = improver(client, "POST", "/heartbeat")
+    assert (refused.status_code, refused.json()) == (
+        409,
+        {"detail": "Round 1 is finished"},
+    )
+    unknown = improver(client, "POST", "/heartbeat", round_id="round-9")
+    assert unknown.status_code == 404
 
 
 def test_the_rounds_take_as_many_queries_however_many_rounds(client):
@@ -388,28 +410,23 @@ def test_the_rounds_take_as_many_queries_however_many_rounds(client):
     assert statements(client, "/api/rounds") == one
 
 
-def test_start_round_asks_the_agent(client, agent_calls):
+def test_start_round_asks_the_agent_to_work_the_round(client, agent_calls):
     started = client.post("/api/rounds")
-    assert (started.status_code, started.json()) == (202, {"accepted": True})
-    assert agent_calls == [{"operation": "start_round", "started_by": "Dana Whitfield"}]
+    round_id = started.json()["round_id"]
+    assert (started.status_code, started.json()) == (202, {"round_id": round_id})
+    assert agent_calls == [{"operation": "work_round", "round_id": round_id}]
 
 
-def test_decide_proposal_passes_the_decision_to_the_agent(client, agent_calls):
+def test_decide_proposal_asks_the_agent_to_carry_the_round_on(client, agent_calls):
     open_round(client)
     proposal_id = propose(client)["proposal_id"]
-    path = f"/api/rounds/{ROUND}/proposals/{proposal_id}/decision"
-    body = {"decision": "reject", "reason": "Not that."}
-    assert client.post(path, json=body).status_code == 202
+    decided = decide(client, proposal_id, "reject", "Not that.")
+    assert (decided.status_code, decided.json()) == (202, {"round_id": ROUND})
     assert agent_calls == [
-        {
-            "operation": "decide_proposal",
-            "round_id": ROUND,
-            "proposal_id": proposal_id,
-            "decision": "reject",
-            "reason": "Not that.",
-            "handler": "Dana Whitfield",
-        }
+        {"operation": "carry_round_on", "round_id": ROUND, "proposal_id": proposal_id}
     ]
+    [rejected] = get_round(client)["proposals"]
+    assert (rejected["status"], rejected["rejection"]) == ("rejected", "Not that.")
 
 
 @pytest.mark.parametrize("who", ["no one", "Marcus Oyelaran"])

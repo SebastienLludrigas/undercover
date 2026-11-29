@@ -1,15 +1,20 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import { decide, test } from "./fixtures";
+import { decide, sentAfter, started, stopAgentWork, test } from "./fixtures";
+
+test.afterEach(async ({ request }) => {
+  await stopAgentWork(request);
+});
 
 /** Work one of an evaluation's copies through the API, as the agent does. */
 async function work(
   agent: APIRequestContext,
+  runId: string,
   claimId: string,
   decision: string,
   payout: number,
 ) {
   await agent.post(`/api/claims/${claimId}/start`, {
-    data: { thread_id: `e2e-${claimId}`, run_id: "e2e-eval" },
+    data: { thread_id: `e2e-${claimId}`, run_id: runId },
   });
   await decide(agent, claimId, {
     decision,
@@ -22,31 +27,30 @@ async function work(
 test("the scoreboard shows an evaluation and opens to its claims", async ({
   page,
   agent,
+  request,
 }) => {
-  const opened = await agent.post("/api/runs/evaluations", {
-    data: {
-      run_id: "e2e-eval",
-      n: 5,
-      eval_set: "evaluation",
-      tiny: true,
-      version: 1,
-      round_id: null,
-      model: "openai/gpt-6-luna",
-      reasoning_effort: "low",
-    },
-  });
+  await page.goto("/scoreboard");
+  await page.getByLabel("Set").selectOption({ label: "Evaluation set" });
+  await page.getByLabel("Only its five tiny claims").check();
+  await page.getByLabel("Claim agents at once").fill("5");
+  const heard = (await started(request)).length;
+  await page.getByRole("button", { name: "Start" }).click();
+  const [payload] = await sentAfter(request, heard);
+  const runId = String(payload.run_id);
+  expect(payload).toEqual({ operation: "work_run", run_id: runId });
+  const opened = await agent.get(`/api/runs/${runId}`);
   const { claims } = (await opened.json()) as {
     claims: { claim_id: string }[];
   };
   const copy = (claimId: string) =>
     claims.map((c) => c.claim_id).find((id) => id.startsWith(`${claimId}-E`)) ??
     "";
-  await work(agent, copy("CLM-1007"), "approve", 50);
-  await work(agent, copy("CLM-1015"), "decline", 0);
-  await work(agent, copy("CLM-1017"), "refer", 0);
-  await work(agent, copy("CLM-1020"), "approve", 240);
-  await work(agent, copy("CLM-1021"), "decline", 0);
-  await agent.post("/api/runs/e2e-eval/finish");
+  await work(agent, runId, copy("CLM-1007"), "approve", 50);
+  await work(agent, runId, copy("CLM-1015"), "decline", 0);
+  await work(agent, runId, copy("CLM-1017"), "refer", 0);
+  await work(agent, runId, copy("CLM-1020"), "approve", 240);
+  await work(agent, runId, copy("CLM-1021"), "decline", 0);
+  await agent.post(`/api/runs/${runId}/finish`);
 
   await page.goto("/scoreboard");
   const row = page

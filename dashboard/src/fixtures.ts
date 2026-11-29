@@ -357,6 +357,7 @@ export const ROUND: Round = {
   started_at: "2026-11-16T10:00:00+00:00",
   finished_at: null,
   stopped_by: null,
+  stop_reason: null,
   progress: { started: 2, of: 3 },
   proposals: [],
   cost: 0.1234,
@@ -425,6 +426,7 @@ export const ROUNDS: Record<string, Round> = {
     stage: "stopped",
     progress: null,
     stopped_by: "Dana Whitfield",
+    stop_reason: "Stopped by Dana Whitfield",
     finished_at: "2026-11-16T10:05:00+00:00",
   },
 };

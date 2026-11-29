@@ -76,6 +76,8 @@ rounds = Table(
     Column("started_at", String, nullable=False),
     Column("finished_at", String),
     Column("stopped_by", String),
+    Column("stop_reason", String),
+    Column("heard_at", String),
 )
 
 proposals = Table(
@@ -171,7 +173,18 @@ runs = Table(
     Column("finished_at", String),
     Column("summary", JSON),
     Column("round_id", ForeignKey("rounds.round_id")),
+    Column("stop_reason", String),
+    Column("heard_at", String),
 )
+
+agent_work = Table(
+    "agent_work",
+    metadata,
+    Column("turn", Integer, primary_key=True, autoincrement=False),
+    Column("taken_at", String),
+)
+"""One row, whose update holds the agent's one turn at work until its
+transaction commits."""
 
 claims = Table(
     "claims",

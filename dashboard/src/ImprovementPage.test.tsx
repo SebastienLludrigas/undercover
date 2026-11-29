@@ -202,14 +202,25 @@ it("shows a finished round with its verdict, and offers a new round", async () =
 it("shows a stopped round", async () => {
   renderImprovement([ROUNDS.stopped]);
   const panel = await roundPanel();
-  expect(panel.getByText("Stopped by Dana Whitfield.")).toBeDefined();
+  expect(panel.getByText("Stopped by Dana Whitfield")).toBeDefined();
   expect(screen.getByRole("button", { name: "Start a round" })).toBeDefined();
+});
+
+it("shows why a round the agent's work left stopped", async () => {
+  const stopped = {
+    ...ROUNDS.stopped,
+    stopped_by: null,
+    stop_reason: "The agent stopped answering",
+  };
+  renderImprovement([stopped]);
+  const panel = await roundPanel();
+  expect(panel.getByText("The agent stopped answering")).toBeDefined();
 });
 
 it("offers no decision on a proposal its stopped round left waiting", async () => {
   renderImprovement([{ ...ROUNDS.stopped, proposals: [CHANGE_PROPOSAL] }]);
   const panel = await roundPanel();
-  expect(panel.getByText("Stopped by Dana Whitfield.")).toBeDefined();
+  expect(panel.getByText("Stopped by Dana Whitfield")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 });
 

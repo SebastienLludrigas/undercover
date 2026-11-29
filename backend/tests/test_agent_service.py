@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from backend import agent_service
 from backend.tests.conftest import API_KEY, agent_client
-from backend.tests.test_runs import open_dispatch
+from backend.tests.test_runs import running_dispatch
 from backend.tests.test_workflow import held, sign_off
 
 REAL_CLIENT = agent_service.client
@@ -124,14 +124,15 @@ def test_the_laptop_routes_outcomes(monkeypatch, answer, expected):
 
 
 @pytest.mark.parametrize(("answer", "expected"), LAPTOP.values(), ids=LAPTOP.keys())
-def test_a_start_passes_the_outcome_on_and_changes_nothing(
+def test_a_start_passes_the_outcome_on_and_stops_the_run_not_taken(
     client, monkeypatch, answer, expected
 ):
     answers(monkeypatch, answer)
     response = client.post("/api/dispatches", json={"n": 3})
-    status, detail, _ = expected
+    status, detail, not_taken = expected
     assert (response.status_code, response.json()) == (status, {"detail": detail})
-    assert client.get("/api/dispatches/latest").json() is None
+    latest = client.get("/api/dispatches/latest").json()
+    assert latest["status"] == ("stopped" if not_taken else "running")
 
 
 NEITHER = {
@@ -268,7 +269,7 @@ def test_on_runtime_an_answer_neither_accepted_nor_refused_isnt_taken(runtime, b
 
 def test_a_sign_off_on_runtime_asks_the_agent_to_resume_the_claim(client, runtime):
     stand_in, _ = runtime
-    open_dispatch(client)
+    running_dispatch(client)
     held(client)
     assert sign_off(client, "CLM-1010").status_code == 200
     [call] = stand_in.calls

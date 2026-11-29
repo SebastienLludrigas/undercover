@@ -21,6 +21,7 @@ const DISPATCH: Run = {
   reasoning_effort: "low",
   version: 1,
   status: "running",
+  stop_reason: null,
   started_at: "2026-11-10T09:00:00+00:00",
   finished_at: null,
   summary: null,
@@ -224,12 +225,17 @@ it("shows a finished dispatch's time", async () => {
   expect(items.map((item) => item.textContent)).toContain("Took 5m 0s");
 });
 
-it("shows a stopped dispatch", async () => {
-  const stopped = { ...DISPATCH, status: "stopped" as const };
+it("shows a stopped dispatch with why it stopped", async () => {
+  const stopped = {
+    ...DISPATCH,
+    status: "stopped" as const,
+    stop_reason: "The agent stopped answering",
+  };
   stubApi({ ...ROUTES, "/dispatches/latest": stopped });
   renderQueue();
   const panel = await runPanel();
   expect(await panel.findByText("Stopped")).toBeDefined();
+  expect(panel.getByText("The agent stopped answering")).toBeDefined();
 });
 
 it("starts a dispatch with the claim agents the handler sets", async () => {

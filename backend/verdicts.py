@@ -9,7 +9,8 @@ from sqlalchemy import Connection, update
 from backend.auth import agent_key
 from backend.db import DB
 from backend.evaluations import version_scores
-from backend.rounds import find_round, move, needs, require_open, round_view
+from backend.round_state import find_round, move, require_open
+from backend.rounds import needs, round_view
 from backend.scores import keep_or_roll_back
 from backend.tables import configuration_versions
 from backend.versions import current_version

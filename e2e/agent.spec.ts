@@ -1,5 +1,17 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import { decide, started, test } from "./fixtures";
+import { decide, sentAfter, started, stopAgentWork, test } from "./fixtures";
+
+test.afterEach(async ({ request }) => {
+  await stopAgentWork(request);
+});
+
+interface StartedRun {
+  kind: string;
+  n: number;
+  status: string;
+  eval_set: string | null;
+  tiny: boolean | null;
+}
 
 /** Start a claim in no run, as the agent does when it works one claim. */
 async function start(
@@ -141,21 +153,17 @@ test("a handler sends a held payout back to the agent with a note", async ({
   expect(below).toBe(true);
 });
 
-test("the queue page follows a dispatch", async ({ page, agent }) => {
+test("the queue page follows a dispatch", async ({ page, agent, request }) => {
   await page.goto("/");
   const panel = page.getByRole("region", { name: "Latest dispatch" });
   await expect(panel).toBeVisible();
 
-  const runId = "e2e-dispatch";
+  const heard = (await started(request)).length;
+  await panel.getByRole("button", { name: "Start" }).click();
+  const [payload] = await sentAfter(request, heard);
+  const runId = String(payload.run_id);
+  expect(payload).toEqual({ operation: "work_run", run_id: runId });
   const claimIds = ["CLM-1006", "CLM-1007", "CLM-1008"];
-  await agent.post("/api/runs/dispatches", {
-    data: {
-      run_id: runId,
-      n: 3,
-      model: "openai/gpt-6-luna",
-      reasoning_effort: "low",
-    },
-  });
   await agent.put(`/api/runs/${runId}/claims`, {
     data: { claim_ids: claimIds },
   });
@@ -186,32 +194,49 @@ test("the queue page follows a dispatch", async ({ page, agent }) => {
   ).toBeVisible();
 });
 
-test("a handler starts a dispatch", async ({ page, request }) => {
+test("a handler starts a dispatch, and a second while it runs is refused", async ({
+  page,
+  agent,
+  request,
+}) => {
   await page.goto("/");
   const panel = page.getByRole("region", { name: "Latest dispatch" });
   await panel.getByLabel("Claim agents at once").fill("5");
+  const heard = (await started(request)).length;
   await panel.getByRole("button", { name: "Start" }).click();
-  await expect
-    .poll(() => started(request))
-    .toContainEqual({ operation: "start_dispatch", n: 5 });
+  const [payload] = await sentAfter(request, heard);
+  expect(payload).toEqual({ operation: "work_run", run_id: payload.run_id });
+  const run = (await (
+    await agent.get(`/api/runs/${String(payload.run_id)}`)
+  ).json()) as StartedRun;
+  expect([run.kind, run.n, run.status]).toEqual(["dispatch", 5, "running"]);
   await expect(panel.getByRole("button", { name: "Start" })).toBeEnabled();
   await expect(panel.getByRole("alert")).toHaveCount(0);
+
+  await panel.getByRole("button", { name: "Start" }).click();
+  await expect(panel.getByRole("alert")).toHaveText("A dispatch is running");
+  expect(await started(request)).toHaveLength(heard + 1);
 });
 
-test("a handler starts an evaluation", async ({ page, request }) => {
+test("a handler starts an evaluation", async ({ page, agent, request }) => {
   await page.goto("/scoreboard");
   await page.getByLabel("Set").selectOption({ label: "Held-out set" });
   await page.getByLabel("Only its five tiny claims").check();
   await page.getByLabel("Claim agents at once").fill("5");
+  const heard = (await started(request)).length;
   await page.getByRole("button", { name: "Start" }).click();
-  await expect
-    .poll(() => started(request))
-    .toContainEqual({
-      operation: "start_evaluation",
-      n: 5,
-      eval_set: "held_out",
-      tiny: true,
-    });
+  const [payload] = await sentAfter(request, heard);
+  expect(payload).toEqual({ operation: "work_run", run_id: payload.run_id });
+  const run = (await (
+    await agent.get(`/api/runs/${String(payload.run_id)}`)
+  ).json()) as StartedRun;
+  expect(run).toMatchObject({
+    kind: "evaluation",
+    n: 5,
+    eval_set: "held_out",
+    tiny: true,
+    status: "running",
+  });
 });
 
 const PLANS = {
@@ -330,24 +355,31 @@ test("a handler approves the improver's change", async ({
   const current = (await (
     await agent.get("/api/versions/current")
   ).json()) as Version;
-  await agent.post("/api/improver/rounds", {
-    data: {
-      round_id: "e2e-round",
-      thread_id: "e2e-round-thread",
-      started_by: "Dana Whitfield",
-    },
-  });
-  await agent.post("/api/improver/rounds/e2e-round/proposals", {
-    data: {
-      kind: "change",
-      content: {
-        instructions: `${current.instructions}\nCheck the dates first.`,
-        model: current.model,
-        reasoning_effort: current.reasoning_effort,
+  await page.goto("/improvement");
+  const heard = (await started(request)).length;
+  await page.getByRole("button", { name: "Start a round" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Start the round" })
+    .click();
+  const [work] = await sentAfter(request, heard);
+  const roundId = String(work.round_id);
+  expect(work).toEqual({ operation: "work_round", round_id: roundId });
+  const proposed = await agent.post(
+    `/api/improver/rounds/${roundId}/proposals`,
+    {
+      data: {
+        kind: "change",
+        content: {
+          instructions: `${current.instructions}\nCheck the dates first.`,
+          model: current.model,
+          reasoning_effort: current.reasoning_effort,
+        },
+        reason: "Most misses were claims filed too late.",
       },
-      reason: "Most misses were claims filed too late.",
     },
-  });
+  );
+  const { proposal_id } = (await proposed.json()) as { proposal_id: number };
 
   await page.goto("/improvement");
   const proposal = page.getByRole("region", { name: "Proposed change" });
@@ -360,15 +392,9 @@ test("a handler approves the improver's change", async ({
   await proposal.getByRole("button", { name: "Approve" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Approve this change?")).toBeVisible();
+  const reviewed = (await started(request)).length;
   await dialog.getByRole("button", { name: "Approve" }).click();
-  await expect
-    .poll(() => started(request))
-    .toContainEqual({
-      operation: "decide_proposal",
-      round_id: "e2e-round",
-      proposal_id: 1,
-      decision: "approve",
-      reason: "",
-      handler: "Dana Whitfield",
-    });
+  expect(await sentAfter(request, reviewed)).toEqual([
+    { operation: "carry_round_on", round_id: roundId, proposal_id },
+  ]);
 });

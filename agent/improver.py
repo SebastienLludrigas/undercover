@@ -1,7 +1,7 @@
-"""The improver, the sixth part: a round's workflow. It opens the round, runs the
-first evaluations the current version still needs, then runs the improver until
-it pauses on a proposal for a handler or finishes. A handler's decision resumes
-it."""
+"""The improver, the sixth part: a round's workflow. On a round the app has
+opened, it runs the first evaluations the current version still needs, then runs
+the improver until it pauses on a proposal for a handler or finishes. A handler's
+review, which the app records, resumes it."""
 
 import logging
 import uuid
@@ -105,16 +105,9 @@ def improve(round_id: str, work: InputAgentState | Command[Any]) -> None:
         improver_api.finish_round(round_id)
 
 
-def open_round(started_by: str) -> dict[str, Any]:
-    """Open a round on its own thread, and return it with the first evaluations
-    the current version still needs."""
-    body = {"round_id": str(uuid.uuid4()), "thread_id": str(uuid.uuid4())}
-    return improver_api.open_round(body | {"started_by": started_by})
-
-
 def first_stretch(opened: dict[str, Any]) -> None:
-    """Run the first evaluations, stopping at the first refusal, then the
-    improver."""
+    """Run an open round's first evaluations, stopping at the first refusal, then
+    the improver."""
     version = api.get_current_version()["version"]
     for eval_set in opened["first_evaluations"]:
         refusal = evaluate(opened, version, eval_set)
@@ -125,7 +118,8 @@ def first_stretch(opened: dict[str, Any]) -> None:
 
 
 def go_on(round_id: str, decision: dict[str, Any]) -> None:
-    """Resume the improver with a handler's decision on its proposal."""
+    """Resume the improver with a handler's review of its proposal: the decision,
+    and the reason for a rejection."""
     if decision["decision"] == "approve":
         resume = {"type": "approve"}
     else:

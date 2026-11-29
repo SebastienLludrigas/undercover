@@ -4,6 +4,7 @@ from sqlalchemy import select
 from backend.db import engine
 from backend.tables import decisions
 from backend.tests.conftest import MAKER, decide, file_calculation
+from backend.tests.test_runs import running_dispatch
 
 SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 
@@ -11,10 +12,7 @@ SIGN_OFF_MESSAGE = "A payout over $1,000.00 needs a handler's sign-off"
 @pytest.fixture(autouse=True)
 def run(client):
     """Open a dispatch."""
-    client.post(
-        "/api/runs/dispatches",
-        json={"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"},
-    )
+    running_dispatch(client)
 
 
 def start(client, claim_id):

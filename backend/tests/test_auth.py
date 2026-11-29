@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.tests.conftest import DANA, MARCUS, PRIYA, decide, signed_in_as
+from backend.tests.test_runs import running_dispatch
 
 ACTIONS = {
     "start_dispatch": ("/api/dispatches", {"n": 3}),
@@ -25,8 +26,7 @@ NOT_SIGNED_IN = {
 @pytest.fixture
 def held(client):
     """Hold CLM-1010's payout of $1,350.00 for a sign-off."""
-    run = {"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"}
-    client.post("/api/runs/dispatches", json=run)
+    running_dispatch(client)
     client.post(
         "/api/claims/CLM-1010/start", json={"thread_id": "t-1", "run_id": "run-1"}
     )

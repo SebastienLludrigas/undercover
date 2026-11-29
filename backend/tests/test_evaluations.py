@@ -6,6 +6,7 @@ from sqlalchemy import event
 from backend import evaluations, runs
 from backend.db import ROOT, engine
 from backend.tests.conftest import decide
+from backend.tests.test_runs import running_dispatch
 
 EVALUATION = {
     "n": 5,
@@ -152,8 +153,7 @@ def test_copies_stay_out_of_the_queue_and_its_dispatches(client):
     queue = client.get("/api/claims").json()
     open_evaluation(client, tiny=True)
     assert client.get("/api/claims").json() == queue
-    dispatch = {"run_id": "run-1", **EVALUATION}
-    client.post("/api/runs/dispatches", json=dispatch)
+    running_dispatch(client)
     assert client.get("/api/runs/run-1/claims-to-work").json() == by_age(queue)
 
 
@@ -200,11 +200,15 @@ def test_invalid_evaluations(client, change):
     assert client.post("/api/runs/evaluations", json=body).status_code == 422
 
 
-def test_start_evaluation_asks_the_agent(client, agent_calls):
+def test_start_evaluation_asks_the_agent_to_work_the_run(client, agent_calls):
     body = {"n": 5, "eval_set": "held_out", "tiny": True}
     response = client.post("/api/evaluations", json=body)
-    assert (response.status_code, response.json()) == (202, {"accepted": True})
-    assert agent_calls == [{"operation": "start_evaluation"} | body]
+    run_id = response.json()["run_id"]
+    assert (response.status_code, response.json()) == (202, {"run_id": run_id})
+    assert agent_calls == [{"operation": "work_run", "run_id": run_id}]
+    run = client.get(f"/api/evaluations/{run_id}").json()
+    assert (run["n"], run["eval_set"], run["tiny"]) == (5, "held_out", True)
+    assert sorted(copied(run)) == [f"{claim_id}-E1" for claim_id in HELD_OUT_TINY]
 
 
 @pytest.mark.parametrize("change", [{"eval_set": "other"}, {"n": 0}, {"n": 26}])
@@ -307,9 +311,9 @@ def test_an_evaluation_shows_each_copy_beside_the_handlers_decision(
 def test_evaluations_are_listed_newest_first_with_their_scores(client):
     open_evaluation(client, "eval-1", tiny=True)
     client.post("/api/runs/eval-1/finish")
-    client.post("/api/runs/dispatches", json={"run_id": "run-1", **EVALUATION})
+    running_dispatch(client)
     open_evaluation(client, "eval-2", "held_out", tiny=True)
-    client.post("/api/runs/stop")
+    client.post("/api/runs/eval-2/stop", json={"reason": "timed out"})
     listed = client.get("/api/evaluations").json()
     assert [(e["run_id"], e["status"]) for e in listed] == [
         ("eval-2", "stopped"),

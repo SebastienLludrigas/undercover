@@ -64,8 +64,8 @@ function ClaimLine({ claim }: Readonly<{ claim: RunClaim }>) {
   );
 }
 
-/** Start a dispatch with the claim agents the handler sets; the latest dispatch
- * shows it once the agent's service opens it. */
+/** Start a dispatch with the claim agents the handler sets; the app creates it
+ * and hands it over to the agent, and the latest dispatch shows it. */
 function StartForm() {
   const [n, setN] = useState("3");
   const [error, send, sending] = useActionState(failure, "");
@@ -116,6 +116,7 @@ function RunView({ run }: Readonly<{ run: Run }>) {
         Started {moment(run.started_at)}
         {run.finished_at && `, finished ${moment(run.finished_at)}`}
       </p>
+      {run.stop_reason && <p className="muted">{run.stop_reason}</p>}
       {run.claims.length === 0 && <p className="muted">No claims to work.</p>}
       <ol className="run-claims" aria-label="Dispatched claims">
         {run.claims.map((claim) => (

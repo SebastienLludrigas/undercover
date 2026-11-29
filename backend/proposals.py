@@ -2,17 +2,19 @@
 its recipe. Nothing a proposal holds takes effect until a handler approves it, and
 the approval makes the new version."""
 
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import Connection, func, insert, select, update
+from sqlalchemy import Connection, delete, func, insert, select, update
 
 from backend import agent_service
+from backend.agent_work import hand_over, take_turn
 from backend.auth import Approver, agent_key
 from backend.db import DB, first_row, now
-from backend.models import Proposal, ProposalDecision, RecordedDecision
+from backend.models import Proposal, ProposalDecision
 from backend.recipes import newest_recipe
-from backend.rounds import find_round, move, require_open
+from backend.round_state import find_round, move, require_open
 from backend.tables import configuration_versions, proposals, recipe_versions
 from backend.versions import current_version
 
@@ -39,9 +41,9 @@ def next_number(db: Connection, column: Any) -> int:
     return db.execute(select(func.max(column))).scalar_one() + 1
 
 
-def make(db: Connection, proposal: dict[str, Any], approved: dict[str, Any]) -> None:
-    """Make the version an approved proposal holds: a configuration version to try
-    in its round, or the newest recipe."""
+def make(db: Connection, proposal: dict[str, Any], approved: dict[str, Any]) -> int:
+    """Make the version an approved proposal holds, a configuration version to try
+    in its round or the newest recipe, and return its number."""
     made = {
         "reason": proposal["reason"],
         "proposed_by": IMPROVER,
@@ -55,7 +57,7 @@ def make(db: Connection, proposal: dict[str, Any], approved: dict[str, Any]) -> 
                 version=number, recipe=proposal["content"]["recipe"], **made
             )
         )
-        return
+        return number
     number = next_number(db, configuration_versions.c.version)
     db.execute(
         insert(configuration_versions).values(
@@ -67,6 +69,58 @@ def make(db: Connection, proposal: dict[str, Any], approved: dict[str, Any]) -> 
         )
     )
     move(db, proposal["round_id"], version=number, reason=proposal["reason"])
+    return number
+
+
+def record_review(
+    db: Connection,
+    round_id: str,
+    proposal_id: int,
+    body: ProposalDecision,
+    handler: str,
+) -> int | None:
+    """Record a handler's review of a waiting proposal and move its round on, as
+    heard from now. An approval makes its version, whose number it returns."""
+    require_open(find_round(db, round_id))
+    proposal = find_proposal(db, round_id, proposal_id)
+    if proposal["status"] != "waiting":
+        raise HTTPException(409, f"Proposal {proposal_id} is {proposal['status']}")
+    approve = body.decision == "approve"
+    decided = {"decided_by": handler, "decided_at": now()}
+    db.execute(
+        update(proposals)
+        .where(proposals.c.proposal_id == proposal_id)
+        .values(
+            status="approved" if approve else "rejected",
+            rejection=None if approve else body.reason,
+            **decided,
+        )
+    )
+    made = None
+    if approve:
+        approved = {"approved_by": handler, "approved_at": decided["decided_at"]}
+        made = make(db, proposal, approved)
+    move(db, round_id, stage="improving", heard_at=decided["decided_at"])
+    return made
+
+
+def clear_review(
+    db: Connection, round_id: str, proposal_id: int, made: int | None
+) -> None:
+    """Undo a review: delete the version it made, which nothing has used yet, and
+    put the proposal and its round back to waiting for a handler."""
+    proposal = find_proposal(db, round_id, proposal_id)
+    kind = proposal["kind"]
+    if made is not None:
+        table = recipe_versions if kind == "recipe" else configuration_versions
+        db.execute(delete(table).where(table.c.version == made))
+    db.execute(
+        update(proposals)
+        .where(proposals.c.proposal_id == proposal_id)
+        .values(status="waiting", rejection=None, decided_by=None, decided_at=None)
+    )
+    tried = {"version": None, "reason": None} if kind == "change" else {}
+    move(db, round_id, stage=f"waiting_for_{kind}", **tried)
 
 
 @router.post(
@@ -75,13 +129,22 @@ def make(db: Connection, proposal: dict[str, Any], approved: dict[str, Any]) -> 
     status_code=202,
 )
 def decide_proposal(
-    round_id: str, proposal_id: int, body: ProposalDecision, handler: Approver
-) -> dict[str, Any]:
-    """Pass a handler's decision on a proposal to the agent's service."""
-    decision = {"proposal_id": proposal_id, **body.model_dump()}
-    return agent_service.decide_proposal(
-        round_id, decision | {"handler": handler["name"]}
-    )
+    round_id: str,
+    proposal_id: int,
+    body: ProposalDecision,
+    handler: Approver,
+    db: DB,
+) -> dict[str, str]:
+    """Record a handler's review of a proposal, and hand the round to the agent."""
+    with db.begin():
+        take_turn(db)
+        made = record_review(db, round_id, proposal_id, body, handler["name"])
+
+    def undo(_: str) -> None:
+        clear_review(db, round_id, proposal_id, made)
+
+    hand_over(db, partial(agent_service.carry_round_on, round_id, proposal_id), undo)
+    return {"round_id": round_id}
 
 
 @router.post(
@@ -113,38 +176,3 @@ def record_proposal(round_id: str, body: Proposal, db: DB) -> dict[str, Any]:
         made = dict(db.execute(query.returning(*proposals.c)).mappings().one())
         move(db, round_id, stage=f"waiting_for_{body.kind}")
     return made
-
-
-@router.post(
-    "/improver/rounds/{round_id}/proposals/{proposal_id}/decision",
-    operation_id="record_proposal_decision",
-    dependencies=[Depends(agent_key)],
-)
-def record_proposal_decision(
-    round_id: str, proposal_id: int, body: RecordedDecision, db: DB
-) -> dict[str, Any]:
-    """Record a handler's decision on a proposal: an approval makes its version."""
-    with db.begin():
-        require_open(find_round(db, round_id))
-        proposal = find_proposal(db, round_id, proposal_id)
-        if proposal["status"] != "waiting":
-            raise HTTPException(409, f"Proposal {proposal_id} is {proposal['status']}")
-        approve = body.decision == "approve"
-        decided = {"decided_by": body.handler, "decided_at": now()}
-        db.execute(
-            update(proposals)
-            .where(proposals.c.proposal_id == proposal_id)
-            .values(
-                status="approved" if approve else "rejected",
-                rejection=None if approve else body.reason,
-                **decided,
-            )
-        )
-        if approve:
-            make(
-                db,
-                proposal,
-                {"approved_by": body.handler, "approved_at": decided["decided_at"]},
-            )
-        move(db, round_id, stage="improving")
-    return find_proposal(db, round_id, proposal_id)

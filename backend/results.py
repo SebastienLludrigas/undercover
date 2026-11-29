@@ -10,7 +10,8 @@ from sqlalchemy import Connection, Select, select
 from backend.auth import agent_key
 from backend.db import DB, all_rows, first_row
 from backend.evaluations import EVALUATIONS, version_scores
-from backend.rounds import COUNTED, find_round
+from backend.round_state import find_round
+from backend.rounds import COUNTED
 from backend.scores import RULE, Answer, agents_answer, is_right
 from backend.spending import left
 from backend.tables import (

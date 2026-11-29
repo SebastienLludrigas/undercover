@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from backend.db import engine
 from backend.tables import model_calls, work_times
+from backend.tests.test_runs import running_dispatch
 
 MODEL_CALL = {
     "model": "openai/gpt-6-luna",
@@ -16,10 +17,7 @@ WORK_TIME = {"started_at": "2026-11-10T09:00:00+00:00", "seconds": 12.5}
 
 @pytest.fixture(autouse=True)
 def run(client):
-    client.post(
-        "/api/runs/dispatches",
-        json={"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"},
-    )
+    running_dispatch(client)
 
 
 def rows(table):

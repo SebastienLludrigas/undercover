@@ -3,17 +3,21 @@ apart from the queue, and scored against the handlers' decisions. The answer key
 stays here: no claim operation reads it."""
 
 import os
+import uuid
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, Select, insert, select
 
 from backend import agent_service
+from backend.agent_work import hand_over, take_turn
 from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, now
 from backend.models import OpenEvaluation, StartEvaluation
-from backend.rounds import COUNTED, NEEDED, find_round, move, require_open
-from backend.runs import RUN, full_run, with_claims
+from backend.round_state import find_round, move, require_open
+from backend.rounds import COUNTED, NEEDED
+from backend.runs import RUN, full_run, stop_running, with_claims
 from backend.scores import (
     Answer,
     agents_answer,
@@ -31,7 +35,7 @@ from backend.tables import (
     run_claims,
     runs,
 )
-from backend.versions import current_version, find_version
+from backend.versions import current_version, find_version, model_settings
 
 router = APIRouter(prefix="/api")
 
@@ -67,9 +71,28 @@ def originals(db: Connection, eval_set: str, tiny: bool) -> list[dict[str, Any]]
     status_code=202,
     dependencies=[Depends(signed_in)],
 )
-def start_evaluation(body: StartEvaluation) -> dict[str, Any]:
-    """Ask the agent's service to start an evaluation of a set with N claim agents."""
-    return agent_service.start_evaluation(body.n, body.eval_set, body.tiny)
+def start_evaluation(body: StartEvaluation, db: DB) -> dict[str, str]:
+    """Start an evaluation of a set, and hand it over to the agent."""
+    run_id = str(uuid.uuid4())
+    with db.begin():
+        take_turn(db)
+        version = current_version(db)
+        model, reasoning_effort = model_settings(version)
+        evaluation = OpenEvaluation(
+            run_id=run_id,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            version=version["version"],
+            round_id=None,
+            **body.model_dump(),
+        )
+        create_evaluation(db, evaluation)
+    hand_over(
+        db,
+        partial(agent_service.work_run, run_id),
+        partial(stop_running, db, run_id),
+    )
+    return {"run_id": run_id}
 
 
 def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
@@ -100,36 +123,47 @@ def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
     dependencies=[Depends(agent_key)],
 )
 def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
-    """Open a running evaluation of a version, in a round or none, with its copies."""
+    """Open a running evaluation of a version in its round, with its copies."""
     with db.begin():
-        find_version(db, body.version)
-        records = originals(db, body.eval_set, body.tiny)
-        in_round(db, body, len(records))
-        opened = insert(runs).values(
-            **body.model_dump(), kind="evaluation", status="running", started_at=now()
-        )
-        run_no = db.execute(opened.returning(runs.c.run_no)).scalar_one()
-        copies = [
-            {
-                **record,
-                "claim_id": f"{record['claim_id']}-E{run_no}",
-                "copy_of": record["claim_id"],
-                "status": "waiting",
-                "thread_id": None,
-                "run_id": None,
-                "attempts": 0,
-            }
-            for record in records
-        ]
-        db.execute(insert(claims), copies)
-        db.execute(
-            insert(run_claims),
-            [
-                {"run_id": body.run_id, "claim_id": copy["claim_id"], "position": n}
-                for n, copy in enumerate(copies)
-            ],
-        )
+        create_evaluation(db, body)
     return full_run(db, body.run_id)
+
+
+def create_evaluation(db: Connection, body: OpenEvaluation) -> None:
+    """Create a running evaluation of a version, in a round or none, with a copy
+    of each of its claims, as heard from now."""
+    find_version(db, body.version)
+    records = originals(db, body.eval_set, body.tiny)
+    in_round(db, body, len(records))
+    started = now()
+    opened = insert(runs).values(
+        **body.model_dump(),
+        kind="evaluation",
+        status="running",
+        started_at=started,
+        heard_at=started,
+    )
+    run_no = db.execute(opened.returning(runs.c.run_no)).scalar_one()
+    copies = [
+        {
+            **record,
+            "claim_id": f"{record['claim_id']}-E{run_no}",
+            "copy_of": record["claim_id"],
+            "status": "waiting",
+            "thread_id": None,
+            "run_id": None,
+            "attempts": 0,
+        }
+        for record in records
+    ]
+    db.execute(insert(claims), copies)
+    db.execute(
+        insert(run_claims),
+        [
+            {"run_id": body.run_id, "claim_id": copy["claim_id"], "position": n}
+            for n, copy in enumerate(copies)
+        ],
+    )
 
 
 def answer_key(run_ids: list[str]) -> Select[*tuple[Any, ...]]:

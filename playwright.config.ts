@@ -2,12 +2,14 @@ import { defineConfig } from "@playwright/test";
 import { AGENT, AGENT_KEY } from "./e2e/fixtures";
 
 const AUTH = "http://127.0.0.1:8004";
+const BACKEND = "http://127.0.0.1:8001";
 const JUDGE = "http://127.0.0.1:8005";
 
 export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e/test-results",
   reporter: "list",
+  workers: 1,
   use: { baseURL: "http://localhost:5174" },
   projects: [
     { name: "sign-in", testMatch: /auth\.setup\.ts/ },
@@ -31,12 +33,13 @@ export default defineConfig({
     {
       command: "node e2e/stand-ins/agent.mjs",
       url: `${AGENT}/ping`,
+      env: { UNDERCOVER_API: BACKEND, UNDERCOVER_API_KEY: AGENT_KEY },
       reuseExistingServer: false,
     },
     {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
-      url: "http://127.0.0.1:8001/api/health",
+      url: `${BACKEND}/api/health`,
       env: {
         UNDERCOVER_DB: "e2e/undercover.db",
         UNDERCOVER_AGENT: AGENT,
@@ -54,7 +57,7 @@ export default defineConfig({
       command: "npx vite dashboard --port 5174 --strictPort --mode e2e",
       url: "http://localhost:5174",
       env: {
-        UNDERCOVER_API: "http://127.0.0.1:8001",
+        UNDERCOVER_API: BACKEND,
         VITE_SUPABASE_URL: AUTH,
         VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_stand_in",
       },

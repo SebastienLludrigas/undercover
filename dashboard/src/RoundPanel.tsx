@@ -95,7 +95,7 @@ function now(round: Round): string {
         ? "Finished with no version tried."
         : "Finished.";
     case "stopped":
-      return `Stopped by ${round.stopped_by ?? "a handler"}.`;
+      return round.stop_reason ?? "Stopped.";
   }
 }
 

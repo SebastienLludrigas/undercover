@@ -14,7 +14,6 @@ from agent.tests.test_claim import (
     backend_claim,
     call,
     check_stub,
-    open_dispatch,
     saved,
     stub,
 )
@@ -22,6 +21,7 @@ from agent.tests.test_dispatcher import only_waiting
 from agent.tests.test_pause import held, resume_payload, watch_payments
 from backend.db import engine
 from backend.tables import claims
+from backend.tests.test_runs import running_dispatch
 from backend.tests.test_versions import add_version
 
 NOTE = "The Meridian Air refund was already paid. Take it off the payout."
@@ -171,7 +171,7 @@ def test_a_send_back_the_agent_never_heard_is_worked_by_the_next_dispatch(
     held(run_id)
     send_back(client)
     assert unheard[-1] == resume_payload("CLM-1010")
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-2")
     model = stub(*approve("CLM-1010", 900.0))
     assert claim.work("CLM-1010", "run-2", model) == "CLM-1010  approve  $900.00"
     assert f'"{NOTE}"' in model.prompts[0][-1].text
@@ -190,7 +190,7 @@ def test_a_claim_stopped_before_its_pause_is_resumed_with_the_note(
             held(run_id)
     assert saved(client, "CLM-1010").interrupts == ()
     send_back(client)
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-2")
     model = stub(*approve("CLM-1010", 900.0))
     assert claim.work("CLM-1010", "run-2", model) == "CLM-1010  approve  $900.00"
     assert f'"{NOTE}"' in model.prompts[0][-1].text
@@ -213,11 +213,11 @@ def test_a_dispatch_leaves_a_resumes_claim_alone_until_it_goes_quiet(
     send_back(client)
     api.take_sent_back_claim("CLM-1010", None)
     only_waiting(["CLM-1010"])
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-2")
     model = stub(*approve("CLM-1010", 900.0))
     assert dispatcher.dispatch("run-2", 3, partial(claim.work, llm=model)) == []
     quiet_for("CLM-1010", 6)
-    open_dispatch(client, "run-3")
+    running_dispatch(client, "run-3")
     lines = dispatcher.dispatch("run-3", 3, partial(claim.work, llm=model))
     assert lines == ["CLM-1010  approve  $900.00"]
 
@@ -236,7 +236,7 @@ def test_a_resume_and_a_dispatch_take_a_sent_back_claim_once(
         return take(claim_id, run_id)
 
     monkeypatch.setattr(api, "take_sent_back_claim", resume_first)
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-2")
     lost = claim.work("CLM-1010", "run-2", stub())
     assert lost == "CLM-1010  taken by a resume"
     settle()

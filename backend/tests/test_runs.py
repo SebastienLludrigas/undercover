@@ -5,13 +5,17 @@ from sqlalchemy import update
 from backend import agent_service, runs
 from backend.db import engine
 from backend.tables import claims
+from backend.tables import runs as runs_table
 from backend.tests.conftest import agent_client, decide
 
 DISPATCH = {"n": 3, "model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
 
-def open_dispatch(client, run_id="run-1"):
-    return client.post("/api/runs/dispatches", json={"run_id": run_id, **DISPATCH})
+def running_dispatch(client, run_id="run-1", n=3):
+    """Create a running dispatch with its id, as a start does, and return it."""
+    with engine().begin() as db:
+        runs.create_dispatch(db, run_id, n)
+    return client.get(f"/api/runs/{run_id}")
 
 
 def start(client, claim_id, run_id: str | None = "run-1"):
@@ -45,8 +49,8 @@ def test_no_dispatches_yet(client):
     assert response.json() is None
 
 
-def test_open_dispatch(client):
-    opened = open_dispatch(client).json()
+def test_a_dispatch_as_a_start_creates_it(client):
+    opened = running_dispatch(client).json()
     assert opened == client.get("/api/dispatches/latest").json()
     assert {k: opened[k] for k in ["run_id", "kind", *DISPATCH, "status"]} == {
         "run_id": "run-1",
@@ -64,19 +68,13 @@ def test_open_dispatch(client):
 
 def test_latest_dispatch_is_the_last_opened_in_the_same_second(client, monkeypatch):
     monkeypatch.setattr(runs, "now", lambda: "2026-11-08T10:00:00+00:00")
-    open_dispatch(client, "run-1")
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-1")
+    running_dispatch(client, "run-2")
     assert client.get("/api/dispatches/latest").json()["run_id"] == "run-2"
 
 
-@pytest.mark.parametrize("change", [{"n": 0}, {"n": 26}, {"run_id": ""}, {"model": ""}])
-def test_invalid_dispatches(client, change):
-    body = {"run_id": "run-1", **DISPATCH, **change}
-    assert client.post("/api/runs/dispatches", json=body).status_code == 422
-
-
 def test_claims_to_work_are_in_progress_and_waiting_oldest_first(client):
-    open_dispatch(client)
+    running_dispatch(client)
     start(client, "CLM-1008")
     for claim_id, status in [
         ("CLM-1001", "decided"),
@@ -97,7 +95,7 @@ def test_claims_to_work_are_in_progress_and_waiting_oldest_first(client):
 
 
 def test_record_run_claims_keeps_their_order(client):
-    open_dispatch(client)
+    running_dispatch(client)
     response = record_claims(client, ["CLM-1003", "CLM-1001", "CLM-1002"])
     assert response.status_code == 200
     found = get_run(client)["claims"]
@@ -116,7 +114,7 @@ def test_record_run_claims_keeps_their_order(client):
 def test_record_run_claims_needs_a_running_dispatch_and_known_claims(client):
     response = record_claims(client, ["CLM-1001"], "run-9")
     assert response.status_code == 404
-    open_dispatch(client)
+    running_dispatch(client)
     response = record_claims(client, ["CLM-1001", "CLM-9999"])
     assert response.status_code == 404
     assert response.json() == {"detail": "Claim CLM-9999 not found"}
@@ -128,8 +126,8 @@ def test_record_run_claims_needs_a_running_dispatch_and_known_claims(client):
 
 
 def test_a_runs_claims_carry_their_cost_and_time_in_the_run(client):
-    open_dispatch(client)
-    open_dispatch(client, "run-2")
+    running_dispatch(client)
+    running_dispatch(client, "run-2")
     record_claims(client, ["CLM-1001", "CLM-1002"])
     for run_id, cost, started_at, seconds in [
         ("run-1", 0.002, "2026-11-10T09:00:05+00:00", 10.0),
@@ -152,7 +150,7 @@ def test_a_runs_claims_carry_their_cost_and_time_in_the_run(client):
 
 
 def test_finish_a_dispatch_with_its_summary(client, monkeypatch):
-    open_dispatch(client)
+    running_dispatch(client)
     ids = ["CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004", "CLM-1005", "CLM-1006"]
     record_claims(client, [*ids, "CLM-1007"])
     for claim_id in ids:
@@ -190,20 +188,22 @@ def test_finish_a_dispatch_with_its_summary(client, monkeypatch):
 
 def test_a_finished_run_has_its_seconds(client, monkeypatch):
     monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:00:00+00:00")
-    open_dispatch(client)
+    running_dispatch(client)
     monkeypatch.setattr(runs, "now", lambda: "2026-11-10T09:02:30+00:00")
     assert client.post("/api/runs/run-1/finish").json()["seconds"] == 150
 
 
-def test_start_dispatch_asks_the_agent(client, agent_calls):
+def test_start_dispatch_asks_the_agent_to_work_the_run(client, agent_calls):
     response = client.post("/api/dispatches", json={"n": 5})
-    assert (response.status_code, response.json()) == (202, {"accepted": True})
-    assert agent_calls == [{"operation": "start_dispatch", "n": 5}]
-    assert client.get("/api/dispatches/latest").json() is None
+    run_id = response.json()["run_id"]
+    assert (response.status_code, response.json()) == (202, {"run_id": run_id})
+    assert agent_calls == [{"operation": "work_run", "run_id": run_id}]
+    latest = client.get("/api/dispatches/latest").json()
+    assert (latest["run_id"], latest["n"], latest["status"]) == (run_id, 5, "running")
 
 
 def test_start_dispatch_relays_the_agents_refusal(client, monkeypatch):
-    detail = "A dispatch is running"
+    detail = "Run abc isn't running"
 
     def refuse(request):
         return httpx.Response(200, json={"refused": detail})
@@ -212,7 +212,8 @@ def test_start_dispatch_relays_the_agents_refusal(client, monkeypatch):
     response = client.post("/api/dispatches", json={"n": 3})
     assert response.status_code == 409
     assert response.json() == {"detail": detail}
-    assert client.get("/api/dispatches/latest").json() is None
+    latest = client.get("/api/dispatches/latest").json()
+    assert (latest["status"], latest["stop_reason"]) == ("stopped", detail)
 
 
 def test_start_dispatch_when_the_agent_isnt_running(client, monkeypatch):
@@ -221,9 +222,11 @@ def test_start_dispatch_when_the_agent_isnt_running(client, monkeypatch):
 
     monkeypatch.setattr(agent_service, "client", agent_client(unreachable))
     response = client.post("/api/dispatches", json={"n": 3})
+    detail = "The agent's service isn't running."
     assert response.status_code == 503
-    assert response.json() == {"detail": "The agent's service isn't running."}
-    assert client.get("/api/dispatches/latest").json() is None
+    assert response.json() == {"detail": detail}
+    latest = client.get("/api/dispatches/latest").json()
+    assert (latest["status"], latest["stop_reason"]) == ("stopped", detail)
 
 
 @pytest.mark.parametrize("n", [0, 26])
@@ -232,17 +235,48 @@ def test_start_dispatch_takes_1_to_25_claim_agents(client, agent_calls, n):
     assert agent_calls == []
 
 
-def test_stop_runs_stops_every_running_run(client):
-    open_dispatch(client, "run-1")
+def test_stop_run_stops_one_running_run_with_why(client):
+    running_dispatch(client, "run-1")
     client.post("/api/runs/run-1/finish")
-    open_dispatch(client, "run-2")
+    running_dispatch(client, "run-2")
     finished = get_run(client, "run-1")
-    response = client.post("/api/runs/stop")
+    response = client.post("/api/runs/run-2/stop", json={"reason": "timed out"})
     assert response.status_code == 200
-    assert response.json() == ["run-2"]
-    assert get_run(client, "run-2")["status"] == "stopped"
+    assert (response.json()["status"], response.json()["stop_reason"]) == (
+        "stopped",
+        "timed out",
+    )
+    refused = client.post("/api/runs/run-1/stop", json={"reason": "timed out"})
+    assert refused.json() == {"detail": "Run run-1 is finished, not running"}
     assert get_run(client, "run-1") == finished
-    assert client.post("/api/runs/stop").json() == []
+
+
+def test_stop_run_needs_a_reason(client):
+    running_dispatch(client)
+    assert client.post("/api/runs/run-1/stop", json={"reason": ""}).status_code == 422
+
+
+def test_a_run_heartbeat_is_heard_while_the_run_is_running(client):
+    running_dispatch(client)
+    with engine().begin() as db:
+        db.execute(update(runs_table).values(heard_at="2026-11-08T10:00:00+00:00"))
+    heard = client.post("/api/runs/run-1/heartbeat")
+    assert heard.status_code == 200
+    assert heard.json()["heard_at"] > "2026-11-08T10:00:00+00:00"
+    client.post("/api/runs/run-1/stop", json={"reason": "timed out"})
+    refused = client.post("/api/runs/run-1/heartbeat")
+    assert (refused.status_code, refused.json()) == (
+        409,
+        {"detail": "Run run-1 is stopped, not running"},
+    )
+
+
+def test_finishing_a_stopped_run_answers_with_it_still_stopped(client):
+    running_dispatch(client)
+    client.post("/api/runs/run-1/stop", json={"reason": "timed out"})
+    finished = client.post("/api/runs/run-1/finish")
+    assert finished.status_code == 200
+    assert (finished.json()["status"], finished.json()["summary"]) == ("stopped", None)
 
 
 @pytest.mark.parametrize(
@@ -251,6 +285,8 @@ def test_stop_runs_stops_every_running_run(client):
         ("get", "/api/runs/run-9", None),
         ("get", "/api/runs/run-9/claims-to-work", None),
         ("post", "/api/runs/run-9/finish", None),
+        ("post", "/api/runs/run-9/heartbeat", None),
+        ("post", "/api/runs/run-9/stop", {"reason": "timed out"}),
     ],
 )
 def test_unknown_run(client, method, path, body):
@@ -266,7 +302,7 @@ def test_start_claim_needs_a_known_run(client):
 
 
 def test_start_claim_records_the_run(client):
-    open_dispatch(client)
+    running_dispatch(client)
     claim = start(client, "CLM-1001").json()
     assert claim["run_id"] == "run-1"
     assert claim["thread_id"] == "t-CLM-1001"
@@ -280,13 +316,13 @@ def test_start_claim_without_a_run(client):
 
 
 def test_a_run_has_no_cap(client):
-    open_dispatch(client)
+    running_dispatch(client)
     for claim_id in ["CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004"]:
         assert start(client, claim_id).status_code == 200
 
 
 def test_a_failed_claim_goes_back_in_the_queue(client):
-    open_dispatch(client)
+    running_dispatch(client)
     start(client, "CLM-1001")
     claim = fail(client, "CLM-1001").json()
     assert claim["status"] == "waiting"
@@ -296,7 +332,7 @@ def test_a_failed_claim_goes_back_in_the_queue(client):
 
 
 def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
-    open_dispatch(client)
+    running_dispatch(client)
     start(client, "CLM-1001")
     fail(client, "CLM-1001")
     assert start(client, "CLM-1001").status_code == 200
@@ -307,7 +343,7 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
 
 
 def test_fail_needs_a_claim_in_progress(client):
-    open_dispatch(client)
+    running_dispatch(client)
     response = fail(client, "CLM-1001")
     assert response.status_code == 409
     assert response.json() == {"detail": "Claim CLM-1001 is waiting, not in_progress"}

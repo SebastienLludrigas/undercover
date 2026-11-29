@@ -21,6 +21,7 @@ const EVALUATION: Evaluation = {
   eval_set: "evaluation",
   tiny: true,
   status: "finished",
+  stop_reason: null,
   started_at: "2026-11-10T09:00:00+00:00",
   finished_at: "2026-11-10T09:02:00+00:00",
   cost: 0.1,
@@ -233,6 +234,17 @@ it("shows an evaluation's measures and marks its misses", async () => {
       .getByRole("link", { name: "CLM-1017-E1" })
       .getAttribute("href"),
   ).toBe("/claims/CLM-1017-E1");
+});
+
+it("shows why an evaluation stopped", async () => {
+  const stopped = {
+    ...DETAIL,
+    status: "stopped" as const,
+    stop_reason: "Stopped by Dana Whitfield",
+  };
+  stubApi({ ...ROUTES, "/evaluations/eval-1": stopped });
+  renderAt("/scoreboard/eval-1");
+  expect(await screen.findByText("Stopped by Dana Whitfield")).toBeDefined();
 });
 
 it("says when an evaluation does not exist", async () => {

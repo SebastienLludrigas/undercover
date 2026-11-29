@@ -24,13 +24,13 @@ from agent.tests.test_claim import (
     call,
     decide,
     names,
-    open_dispatch,
     records,
     saved,
     stop,
 )
 from backend.db import engine
 from backend.tables import claims, work_times
+from backend.tests.test_runs import running_dispatch
 
 SIX = ["CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004", "CLM-1005", "CLM-1006"]
 TWO = ["CLM-1001", "CLM-1002"]
@@ -89,7 +89,7 @@ def only_waiting(claim_ids):
 
 
 def run_dispatch(client, model, run_id="run-1", n=3):
-    open_dispatch(client, run_id, n)
+    running_dispatch(client, run_id, n)
     work = partial(claim.work, llm=model)
     return dispatcher.dispatch(run_id, n, work)
 
@@ -189,7 +189,7 @@ def test_a_dispatch_with_no_claims_finishes(client):
 
 def test_a_dispatch_carries_on_a_claim_left_in_progress(client):
     only_waiting(TWO)
-    open_dispatch(client, "run-1")
+    running_dispatch(client, "run-1")
     api.record_run_claims("run-1", TWO)
     stop("CLM-1001", "run-1", call("get_claim"))
     stopped = backend_claim(client, "CLM-1001")
@@ -247,7 +247,7 @@ def test_a_claim_still_rate_limited_is_left_for_the_next_dispatch(client, error)
 
 def test_any_other_error_leaves_the_claim_and_the_dispatch_goes_on(client):
     only_waiting(TWO)
-    open_dispatch(client)
+    running_dispatch(client)
 
     def work(claim_id, run_id):
         if claim_id == "CLM-1001":
@@ -307,7 +307,7 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
 
 def test_a_claim_no_longer_waiting_is_reported_and_the_rest_worked(client):
     only_waiting(TWO)
-    open_dispatch(client)
+    running_dispatch(client)
     model = ClaimStub()
 
     def work(claim_id, run_id):

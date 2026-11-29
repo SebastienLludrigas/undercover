@@ -1,7 +1,7 @@
 """The backend's one way to the agent, its AgentCore app: one payload for each
 operation, posted to its /invocations at UNDERCOVER_AGENT with the agent's key,
 or, when UNDERCOVER_AGENT_RUNTIME holds its runtime's ARN, sent to AgentCore
-Runtime with boto3. The starts of runs and rounds pass the agent's answer on, and
+Runtime with boto3. The work the app hands over passes the agent's answer on, and
 the handlers' word on a round or a held claim is a warning when it fails."""
 
 import json
@@ -117,27 +117,20 @@ def ask(payload: dict[str, Any]) -> dict[str, Any]:
     raise couldnt_take(body)
 
 
-def start_dispatch(n: int) -> dict[str, Any]:
-    """Ask the agent to start a dispatch with n claim agents at once."""
-    return ask({"operation": "start_dispatch", "n": n})
+def work_run(run_id: str) -> None:
+    """Ask the agent to work a running run, a dispatch or an evaluation."""
+    ask({"operation": "work_run", "run_id": run_id})
 
 
-def start_evaluation(n: int, eval_set: str, tiny: bool) -> dict[str, Any]:
-    """Ask the agent to start an evaluation of a set, all of it or its tiny
-    claims, with n claim agents at once."""
-    evaluation = {"n": n, "eval_set": eval_set, "tiny": tiny}
-    return ask({"operation": "start_evaluation"} | evaluation)
+def work_round(round_id: str) -> None:
+    """Ask the agent to start an open round's work."""
+    ask({"operation": "work_round", "round_id": round_id})
 
 
-def start_round(started_by: str) -> dict[str, Any]:
-    """Ask the agent to start a round of improvement."""
-    return ask({"operation": "start_round", "started_by": started_by})
-
-
-def decide_proposal(round_id: str, decision: dict[str, Any]) -> dict[str, Any]:
-    """Pass a handler's decision on a proposal to the agent, which records it and
-    resumes the improver."""
-    return ask({"operation": "decide_proposal", "round_id": round_id} | decision)
+def carry_round_on(round_id: str, proposal_id: int) -> None:
+    """Ask the agent to carry a round on from a handler's review of its proposal."""
+    payload = {"round_id": round_id, "proposal_id": proposal_id}
+    ask({"operation": "carry_round_on"} | payload)
 
 
 def stop_round(round_id: str) -> None:

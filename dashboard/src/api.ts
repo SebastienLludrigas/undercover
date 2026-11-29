@@ -187,6 +187,8 @@ export interface Run {
   reasoning_effort: string;
   version: number;
   status: RunStatus;
+  /** Why the run stopped, a sentence to show as it is. */
+  stop_reason: string | null;
   started_at: string;
   finished_at: string | null;
   summary: Summary | null;
@@ -219,6 +221,8 @@ export interface Evaluation {
   eval_set: EvalSet;
   tiny: boolean;
   status: RunStatus;
+  /** Why the evaluation stopped, a sentence to show as it is. */
+  stop_reason: string | null;
   started_at: string;
   finished_at: string | null;
   cost: number;
@@ -367,6 +371,8 @@ export interface Round {
   started_at: string;
   finished_at: string | null;
   stopped_by: string | null;
+  /** Why the round stopped, a sentence to show as it is. */
+  stop_reason: string | null;
   /** How many of the evaluations it is running have started. */
   progress: { started: number; of: number } | null;
   proposals: Proposal[];

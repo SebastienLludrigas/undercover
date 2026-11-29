@@ -1,4 +1,4 @@
-import { test as base, type APIRequestContext } from "@playwright/test";
+import { test as base, expect, type APIRequestContext } from "@playwright/test";
 
 /** The agent's API key the end-to-end backend is given. */
 export const AGENT_KEY = "the-end-to-end-agent-key-of-at-least-32-characters";
@@ -13,6 +13,28 @@ export type Payload = Record<string, unknown> & { operation: string };
 export async function started(request: APIRequestContext): Promise<Payload[]> {
   const response = await request.get(`${AGENT}/started`);
   return (await response.json()) as Payload[];
+}
+
+/** The payloads the stand-in was given after the first `heard`, once there is
+ * at least one. */
+export async function sentAfter(
+  request: APIRequestContext,
+  heard: number,
+): Promise<Payload[]> {
+  let sent: Payload[] = [];
+  await expect
+    .poll(async () => {
+      sent = (await started(request)).slice(heard);
+      return sent.length;
+    })
+    .toBeGreaterThan(0);
+  return sent;
+}
+
+/** Stop the work the stand-in for the agent was given that's still going, as
+ * the agent would, so no test leaves a run or a round behind. */
+export async function stopAgentWork(request: APIRequestContext) {
+  await request.post(`${AGENT}/stop`);
 }
 
 /** Who made the decisions the end-to-end tests record. */

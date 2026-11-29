@@ -9,7 +9,6 @@ import os
 import random
 import secrets
 import threading
-import uuid
 from collections.abc import Callable
 from functools import cache, partial
 from typing import Annotated, Any, Literal
@@ -50,30 +49,20 @@ class Health(Operation):
     operation: Literal["health"]
 
 
-class StartDispatch(Operation):
-    operation: Literal["start_dispatch"]
-    n: int = Field(ge=1, le=25)
+class WorkRun(Operation):
+    operation: Literal["work_run"]
+    run_id: str = Field(min_length=1)
 
 
-class StartEvaluation(Operation):
-    operation: Literal["start_evaluation"]
-    n: int = Field(ge=1, le=25)
-    eval_set: Literal["evaluation", "held_out"]
-    tiny: bool
+class WorkRound(Operation):
+    operation: Literal["work_round"]
+    round_id: str = Field(min_length=1)
 
 
-class StartRound(Operation):
-    operation: Literal["start_round"]
-    started_by: str = Field(min_length=1)
-
-
-class DecideProposal(Operation):
-    operation: Literal["decide_proposal"]
-    round_id: str
+class CarryRoundOn(Operation):
+    operation: Literal["carry_round_on"]
+    round_id: str = Field(min_length=1)
     proposal_id: int
-    decision: Literal["approve", "reject"]
-    reason: str
-    handler: str = Field(min_length=1)
 
 
 class StopRound(Operation):
@@ -87,13 +76,7 @@ class ResumeClaim(Operation):
 
 
 Payload = Annotated[
-    Health
-    | StartDispatch
-    | StartEvaluation
-    | StartRound
-    | DecideProposal
-    | StopRound
-    | ResumeClaim,
+    Health | WorkRun | WorkRound | CarryRoundOn | StopRound | ResumeClaim,
     Field(discriminator="operation"),
 ]
 PAYLOAD = TypeAdapter[Payload](Payload)
@@ -111,17 +94,14 @@ def has_the_key(headers: dict[str, str] | None) -> bool:
 @cache
 def ready() -> None:
     """Get the agent ready, once in the process: on Runtime, a random state of
-    its own and the settings from Identity; then the agent's key, the pool when
-    there is a DATABASE_URL, and the runs a stop left running marked stopped."""
+    its own and the settings from Identity; then the agent's key, and the pool
+    when there is a DATABASE_URL."""
     if credentials.on_runtime():
         random.seed()
         credentials.fetch()
     api.api_key()
     if os.getenv("DATABASE_URL"):
         harness.pool()
-    stopped = api.stop_runs()
-    if stopped:
-        logger.warning("Marked stopped: %s", ", ".join(stopped))
 
 
 READY = threading.Lock()
@@ -175,60 +155,52 @@ def start_work(name: str, job: Callable[[], None]) -> None:
     threading.Thread(target=go, name=name).start()
 
 
-def start_run(holder: str, n: int, open_run: work.OpenRun) -> None:
-    """Start a run, unless a run or a round's stretch is going."""
-    work.running.take(holder)
-    start_work(holder, partial(work.run, str(uuid.uuid4()), n, open_run))
+def work_run(payload: WorkRun) -> None:
+    """Work a running run, a dispatch or an evaluation, beside any other work."""
+    found = api.get_run(payload.run_id)
+    if found["status"] != "running":
+        raise work.Refused(f"Run {payload.run_id} isn't running")
+    start_work(f"Run {payload.run_id}", partial(work.run, found))
 
 
-def start_dispatch(payload: StartDispatch) -> None:
-    """Start a dispatch with N claim agents at once."""
-
-    def open_dispatch(run_id: str, version: dict[str, Any]) -> Any:
-        return api.open_dispatch(run_id, payload.n, harness.model_settings(version))
-
-    start_run("A dispatch", payload.n, open_dispatch)
-
-
-def start_evaluation(payload: StartEvaluation) -> None:
-    """Start an evaluation of a set with N claim agents."""
-
-    def open_evaluation(run_id: str, version: dict[str, Any]) -> Any:
-        settings = harness.model_settings(version)
-        evaluation = payload.model_dump(exclude={"operation"}) | {"round_id": None}
-        return api.open_evaluation(run_id, version["version"], settings, evaluation)
-
-    start_run("An evaluation", payload.n, open_evaluation)
-
-
-def start_round(payload: StartRound) -> None:
-    """Open a round and start its first stretch of work, unless a run is going."""
-    work.running.take("A round")
-    try:
-        opened = improver.open_round(payload.started_by)
-    except httpx.HTTPError:
-        work.running.release()
-        raise
-    work.running.holder = f"Round {opened['round_no']}"
-    stretch = partial(improver.first_stretch, opened)
-    start_work(
-        work.running.holder, partial(work.work_round, opened["round_id"], stretch)
-    )
-
-
-def decide_proposal(payload: DecideProposal) -> None:
-    """Record a handler's decision on a proposal and resume the improver with it."""
-    round_id = payload.round_id
+def round_to_work(round_id: str) -> dict[str, Any]:
+    """Read an open round, or refuse one that isn't open."""
     found = improver_api.get_round(round_id)
-    work.running.take(f"Round {found['round_no']}")
-    decision = payload.model_dump(include={"decision", "reason", "handler"})
-    try:
-        improver_api.record_proposal_decision(round_id, payload.proposal_id, decision)
-    except httpx.HTTPError:
-        work.running.release()
-        raise
-    stretch = partial(improver.go_on, round_id, decision)
-    start_work(work.running.holder, partial(work.work_round, round_id, stretch))
+    if found["status"] != "open":
+        raise work.Refused(f"Round {found['round_no']} isn't open")
+    return found
+
+
+def work_round(payload: WorkRound) -> None:
+    """Start an open round's first stretch of work."""
+    found = round_to_work(payload.round_id)
+    stretch = partial(improver.first_stretch, found)
+    job = partial(work.work_round, payload.round_id, stretch)
+    start_work(f"Round {found['round_no']}", job)
+
+
+def review_of(found: dict[str, Any], proposal_id: int) -> dict[str, str]:
+    """A handler's review of a round's proposal, as the improver takes it: the
+    decision, and the reason for a rejection. Refuse a proposal with none."""
+    proposal = next(
+        (p for p in found["proposals"] if p["proposal_id"] == proposal_id), None
+    )
+    if proposal is None:
+        raise work.Refused(f"Proposal {proposal_id} not found")
+    if proposal["status"] == "waiting":
+        raise work.Refused(f"Proposal {proposal_id} has no review")
+    if proposal["status"] == "approved":
+        return {"decision": "approve", "reason": ""}
+    return {"decision": "reject", "reason": proposal["rejection"]}
+
+
+def carry_round_on(payload: CarryRoundOn) -> None:
+    """Carry an open round on from a handler's review of its proposal."""
+    found = round_to_work(payload.round_id)
+    review = review_of(found, payload.proposal_id)
+    stretch = partial(improver.go_on, payload.round_id, review)
+    job = partial(work.work_round, payload.round_id, stretch)
+    start_work(f"Round {found['round_no']}", job)
 
 
 def resume_claim(payload: ResumeClaim) -> None:
@@ -250,14 +222,12 @@ def operate(operation: Payload) -> dict[str, bool]:
     match operation:
         case Health():
             return {"healthy": True}
-        case StartDispatch():
-            start_dispatch(operation)
-        case StartEvaluation():
-            start_evaluation(operation)
-        case StartRound():
-            start_round(operation)
-        case DecideProposal():
-            decide_proposal(operation)
+        case WorkRun():
+            work_run(operation)
+        case WorkRound():
+            work_round(operation)
+        case CarryRoundOn():
+            carry_round_on(operation)
         case StopRound():
             logger.info("Round %s stopped", operation.round_id)
         case ResumeClaim():

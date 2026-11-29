@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 from backend.tests.conftest import AGENT, API_KEY, DANA, decide, signed_in_as
 from backend.tests.test_rounds import CHANGE, ROUND, open_round, propose
+from backend.tests.test_runs import running_dispatch
 from backend.tests.test_settings import VALUES
 
 ANYONE = ["health"]
@@ -29,20 +30,19 @@ AGENT_KEY = [
     "hold_for_sign_off",
     "take_sent_back_claim",
     "resume_heartbeat",
-    "open_dispatch",
+    "run_heartbeat",
     "get_run",
     "list_claims_to_work",
     "record_run_claims",
-    "stop_runs",
+    "stop_run",
     "finish_run",
     "open_evaluation",
-    "open_round",
+    "round_heartbeat",
     "get_round",
     "record_improver_call",
     "finish_round",
     "stop_working_round",
     "record_proposal",
-    "record_proposal_decision",
     "get_current_recipe",
 ]
 
@@ -175,8 +175,7 @@ def test_a_shared_read_refuses_neither(path, headers):
 def waiting(client):
     """Hold CLM-1010's payout of $1,350.00 for a sign-off, and open a round with a
     proposal waiting for a handler."""
-    run = {"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"}
-    client.post("/api/runs/dispatches", json=run)
+    running_dispatch(client)
     start = {"thread_id": "t-1", "run_id": "run-1"}
     client.post("/api/claims/CLM-1010/start", json=start)
     decide(client, "CLM-1010", payout=1350.0)
@@ -248,15 +247,12 @@ def test_a_key_outside_ascii_is_refused():
     assert response.status_code == 401
 
 
-def test_the_agents_key_records_a_round_and_a_review_for_a_handler(client):
+def test_the_agents_key_alone_starts_no_round_and_records_no_review(client):
     agent = TestClient(app, headers=AGENT)
-    body = {"round_id": ROUND, "thread_id": "t-1", "started_by": "Dana Whitfield"}
-    assert agent.post("/api/improver/rounds", json=body).status_code == 200
-    path = f"/api/improver/rounds/{ROUND}/proposals"
-    proposal = agent.post(path, json=CHANGE).json()
-    review = {"decision": "reject", "reason": "Not that.", "handler": "Dana Whitfield"}
-    decided = agent.post(f"{path}/{proposal['proposal_id']}/decision", json=review)
-    assert decided.status_code == 200
-    found = client.get("/api/rounds").json()[0]
-    assert found["started_by"] == "Dana Whitfield"
-    assert found["proposals"][0]["decided_by"] == "Dana Whitfield"
+    assert agent.post("/api/rounds").status_code == 401
+    open_round(client)
+    proposal = agent.post(f"/api/improver/rounds/{ROUND}/proposals", json=CHANGE)
+    path = f"/api/rounds/{ROUND}/proposals/{proposal.json()['proposal_id']}/decision"
+    review = {"decision": "reject", "reason": "Not that."}
+    assert agent.post(path, json=review).status_code == 401
+    assert client.get("/api/rounds").json()[0]["proposals"][0]["status"] == "waiting"

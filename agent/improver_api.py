@@ -7,14 +7,15 @@ from typing import Any
 from agent.api import request
 
 
-def open_round(body: dict[str, Any]) -> dict[str, Any]:
-    """Open a round with its id, thread id and who started it."""
-    return request("POST", "/improver/rounds", body)
-
-
 def get_round(round_id: str) -> dict[str, Any]:
-    """Get a round with its stage, settings, recipe and proposals."""
+    """Get a round with its stage, settings, recipe and proposals, and the first
+    evaluations the current version still needs."""
     return request("GET", f"/improver/rounds/{round_id}")
+
+
+def round_heartbeat(round_id: str) -> dict[str, Any]:
+    """Tell the app the agent is still at work on an open round."""
+    return request("POST", f"/improver/rounds/{round_id}/heartbeat")
 
 
 def get_results(round_id: str) -> dict[str, Any]:
@@ -32,14 +33,6 @@ def record_proposal(round_id: str, proposal: dict[str, Any]) -> dict[str, Any]:
     return request("POST", f"/improver/rounds/{round_id}/proposals", proposal)
 
 
-def record_proposal_decision(
-    round_id: str, proposal_id: int, decision: dict[str, Any]
-) -> dict[str, Any]:
-    """Record a handler's decision on a proposal."""
-    path = f"/improver/rounds/{round_id}/proposals/{proposal_id}/decision"
-    return request("POST", path, decision)
-
-
 def record_improver_call(round_id: str, call: dict[str, Any]) -> dict[str, Any]:
     """Record one of the improver's model calls: its model, tokens and cost."""
     return request("POST", f"/improver/rounds/{round_id}/model-calls", call)
@@ -55,6 +48,7 @@ def finish_round(round_id: str) -> dict[str, Any]:
     return request("POST", f"/improver/rounds/{round_id}/finish")
 
 
-def stop_working_round(round_id: str) -> dict[str, Any]:
-    """Stop the round if its stretch of work left it working, with its run."""
-    return request("POST", f"/improver/rounds/{round_id}/stop")
+def stop_working_round(round_id: str, reason: str) -> dict[str, Any]:
+    """Stop the round if its stretch of work left it working, with its run, and
+    why."""
+    return request("POST", f"/improver/rounds/{round_id}/stop", {"reason": reason})

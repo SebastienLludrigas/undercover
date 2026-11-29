@@ -1,7 +1,9 @@
 """Runs of the claim agents: dispatches, with their claims, model cost and time, and
 a dispatch's summary of where its claims stand once it finishes."""
 
-from datetime import UTC, datetime, timedelta
+import uuid
+from datetime import datetime
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,28 +22,21 @@ from sqlalchemy import (
 )
 
 from backend import agent_service
+from backend.agent_work import hand_over, quiet_since, take_turn
 from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, first_row, now
 from backend.grades import grade_evaluation
-from backend.models import OpenDispatch, RunClaims, StartDispatch
-from backend.rounds import can_spend, find_round, stop_working_rounds
+from backend.models import RunClaims, StartDispatch, StopReason
+from backend.round_state import find_round
+from backend.rounds import can_spend
 from backend.tables import claims, decisions, model_calls, run_claims, runs, work_times
-from backend.versions import current_version
+from backend.versions import current_version, model_settings
 
 router = APIRouter(prefix="/api")
 
 RUN = [column for column in runs.c if column is not runs.c.run_no]
 
 WORKED = ("in_progress", "waiting", "sent_back")
-
-QUIET = timedelta(minutes=5)
-"""How long the app waits to hear from the agent's work before it counts as
-stopped."""
-
-
-def quiet_since() -> str:
-    """The time before which work the app last heard about counts as stopped."""
-    return (datetime.now(UTC) - QUIET).isoformat(timespec="seconds")
 
 
 def find_run(db: Connection, run_id: str) -> dict[str, Any]:
@@ -185,33 +180,61 @@ def require_claims(db: Connection, claim_ids: list[str]) -> None:
             raise HTTPException(404, f"Claim {claim_id} not found")
 
 
+def create_dispatch(db: Connection, run_id: str, n: int) -> None:
+    """Create a running dispatch with N claim agents on the current version, with
+    the model it runs on, as heard from now."""
+    version = current_version(db)
+    model, reasoning_effort = model_settings(version)
+    started = now()
+    db.execute(
+        insert(runs).values(
+            run_id=run_id,
+            kind="dispatch",
+            n=n,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            version=version["version"],
+            status="running",
+            started_at=started,
+            heard_at=started,
+        )
+    )
+
+
+def change_running(db: Connection, run_id: str, **values: Any) -> None:
+    """Change a run while it's running, or raise a 404 or a 409."""
+    changed = db.execute(
+        update(runs)
+        .where(runs.c.run_id == run_id, runs.c.status == "running")
+        .values(**values)
+    )
+    if changed.rowcount == 0:
+        require_running(find_run(db, run_id))
+
+
+def stop_running(db: Connection, run_id: str, reason: str) -> None:
+    """Stop a running run with why."""
+    change_running(db, run_id, status="stopped", stop_reason=reason)
+
+
 @router.post(
     "/dispatches",
     operation_id="start_dispatch",
     status_code=202,
     dependencies=[Depends(signed_in)],
 )
-def start_dispatch(body: StartDispatch) -> dict[str, Any]:
-    """Ask the agent's service to start a dispatch with N claim agents at once."""
-    return agent_service.start_dispatch(body.n)
-
-
-@router.post(
-    "/runs/dispatches", operation_id="open_dispatch", dependencies=[Depends(agent_key)]
-)
-def open_dispatch(body: OpenDispatch, db: DB) -> dict[str, Any]:
-    """Open a running dispatch of the current version, with its N and model."""
+def start_dispatch(body: StartDispatch, db: DB) -> dict[str, str]:
+    """Start a dispatch with N claim agents, and hand it over to the agent."""
+    run_id = str(uuid.uuid4())
     with db.begin():
-        db.execute(
-            insert(runs).values(
-                **body.model_dump(),
-                version=current_version(db)["version"],
-                kind="dispatch",
-                status="running",
-                started_at=now(),
-            )
-        )
-    return full_run(db, body.run_id)
+        take_turn(db)
+        create_dispatch(db, run_id, body.n)
+    hand_over(
+        db,
+        partial(agent_service.work_run, run_id),
+        partial(stop_running, db, run_id),
+    )
+    return {"run_id": run_id}
 
 
 @router.get(
@@ -281,18 +304,26 @@ def record_run_claims(run_id: str, body: RunClaims, db: DB) -> dict[str, Any]:
     return full_run(db, run_id)
 
 
-@router.post("/runs/stop", operation_id="stop_runs", dependencies=[Depends(agent_key)])
-def stop_runs(db: DB) -> list[str]:
-    """Mark every running run and working round stopped, and list the runs' ids."""
+@router.post(
+    "/runs/{run_id}/heartbeat",
+    operation_id="run_heartbeat",
+    dependencies=[Depends(agent_key)],
+)
+def run_heartbeat(run_id: str, db: DB) -> dict[str, Any]:
+    """Hear that the agent is still at work on a running run."""
     with db.begin():
-        running = list(
-            db.scalars(select(runs.c.run_id).where(runs.c.status == "running"))
-        )
-        db.execute(
-            update(runs).where(runs.c.run_id.in_(running)).values(status="stopped")
-        )
-        stop_working_rounds(db)
-    return running
+        change_running(db, run_id, heard_at=now())
+    return find_run(db, run_id)
+
+
+@router.post(
+    "/runs/{run_id}/stop", operation_id="stop_run", dependencies=[Depends(agent_key)]
+)
+def stop_run(run_id: str, body: StopReason, db: DB) -> dict[str, Any]:
+    """Stop a running run whose work failed, with why."""
+    with db.begin():
+        stop_running(db, run_id, body.reason)
+    return full_run(db, run_id)
 
 
 def cut_short(db: Connection, run: dict[str, Any]) -> bool:
@@ -315,9 +346,11 @@ def cut_short(db: Connection, run: dict[str, Any]) -> bool:
     dependencies=[Depends(agent_key)],
 )
 def finish_run(run_id: str, db: DB) -> dict[str, Any]:
-    """Finish a running run, grading an evaluation or summing up a dispatch."""
+    """Finish a running run, grading or summing it up; a stopped one stays so."""
     with db.begin():
         run = find_run(db, run_id)
+        if run["status"] == "stopped":
+            return full_run(db, run_id)
         require_running(run)
         status = "stopped" if cut_short(db, run) else "finished"
     if run["kind"] == "evaluation" and status == "finished":

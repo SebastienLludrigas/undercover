@@ -1,6 +1,7 @@
 """The claim agent's configuration, in versions: its instructions, model and
 reasoning effort. The current version is the newest one kept."""
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,6 +32,15 @@ def current_version(db: Connection) -> dict[str, Any]:
         .limit(1)
     )
     return dict(db.execute(query).mappings().one())
+
+
+def model_settings(version: dict[str, Any]) -> tuple[str, str]:
+    """Return a run's model and reasoning effort: the model in MODEL_NAME at
+    `default`, which sets none, or the version's, as the agent's harness does."""
+    name = os.getenv("MODEL_NAME")
+    if name:
+        return name, "default"
+    return version["model"], version["reasoning_effort"]
 
 
 def find_version(db: Connection, version: int) -> dict[str, Any]:

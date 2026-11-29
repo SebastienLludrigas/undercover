@@ -149,14 +149,6 @@ def get_version(version: int) -> dict[str, Any]:
     return request("GET", f"/versions/{version}")
 
 
-def open_dispatch(run_id: str, n: int, settings: tuple[str, str]) -> dict[str, Any]:
-    """Open a running dispatch of the current version with its N, and the model
-    and reasoning effort in settings."""
-    model, effort = settings
-    body = {"run_id": run_id, "n": n, "model": model, "reasoning_effort": effort}
-    return request("POST", "/runs/dispatches", body)
-
-
 def open_evaluation(
     run_id: str, version: int, settings: tuple[str, str], evaluation: dict[str, Any]
 ) -> dict[str, Any]:
@@ -169,9 +161,14 @@ def open_evaluation(
     return request("POST", "/runs/evaluations", body | evaluation)
 
 
-def stop_runs() -> list[str]:
-    """Mark every running run stopped, and list their ids."""
-    return request("POST", "/runs/stop")
+def run_heartbeat(run_id: str) -> dict[str, Any]:
+    """Tell the app the agent is still at work on a running run."""
+    return request("POST", f"/runs/{run_id}/heartbeat")
+
+
+def stop_run(run_id: str, reason: str) -> dict[str, Any]:
+    """Stop a running run whose work failed, with why."""
+    return request("POST", f"/runs/{run_id}/stop", {"reason": reason})
 
 
 def get_run(run_id: str) -> dict[str, Any]:

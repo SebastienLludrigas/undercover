@@ -11,6 +11,7 @@ from sqlalchemy.schema import CreateSchema
 
 from backend.db import ROOT, SCHEMA, db_path, engine, is_postgres, now
 from backend.tables import (
+    agent_work,
     configuration_versions,
     documents,
     metadata,
@@ -158,6 +159,7 @@ def seed(on: Engine) -> dict[str, int]:
         db.execute(insert(documents), [document(name) for name in DOCUMENTS])
         db.execute(insert(configuration_versions).values(first_version()))
         db.execute(insert(recipe_versions).values(first_recipe()))
+        db.execute(insert(agent_work).values(turn=1))
         for table, rows in tables.items():
             db.execute(insert(metadata.tables[table]), rows)
     return {table: len(rows) for table, rows in tables.items()}

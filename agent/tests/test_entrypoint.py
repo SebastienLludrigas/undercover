@@ -3,6 +3,7 @@ import os
 import random
 import sys
 import threading
+import time
 
 import httpx
 import pytest
@@ -13,18 +14,13 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 import agent
-from agent import api, credentials, entrypoint, harness
-from agent.tests.conftest import ACCEPTED, API_KEY, ask, invoke, ping, settle
-from agent.tests.test_claim import (
-    CHECK_USAGE,
-    STUB_MODEL,
-    USAGE,
-    approve,
-    open_dispatch,
-    saved,
-)
+from agent import api, credentials, entrypoint, harness, heartbeat, improver_api
+from agent.tests.conftest import ACCEPTED, API_KEY, invoke, ping, settle
+from agent.tests.test_claim import CHECK_USAGE, STUB_MODEL, USAGE, approve, saved
 from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
 from backend.db import db_path
+from backend.tests.test_rounds import open_round, propose
+from backend.tests.test_runs import running_dispatch
 from backend.tests.test_versions import add_version
 
 
@@ -68,31 +64,40 @@ class ApprovingStub(ClaimStub):
 
 
 HEALTH = {"operation": "health"}
-DISPATCH = {"operation": "start_dispatch", "n": 3}
-TINY_EVALUATION = {
-    "operation": "start_evaluation",
-    "n": 5,
-    "eval_set": "evaluation",
-    "tiny": True,
+WORK_RUN = {"operation": "work_run", "run_id": "run-1"}
+CARRY_ROUND_ON = {
+    "operation": "carry_round_on",
+    "round_id": "round-1",
+    "proposal_id": 1,
 }
 TINY = ["CLM-1007", "CLM-1015", "CLM-1017", "CLM-1020", "CLM-1021"]
 PAYLOADS = [
     HEALTH,
-    DISPATCH,
-    TINY_EVALUATION,
-    {"operation": "start_round", "started_by": "Dana Whitfield"},
-    {
-        "operation": "decide_proposal",
-        "round_id": "round-1",
-        "proposal_id": 1,
-        "decision": "approve",
-        "reason": "",
-        "handler": "Dana Whitfield",
-    },
+    WORK_RUN,
+    {"operation": "work_round", "round_id": "round-1"},
+    CARRY_ROUND_ON,
     {"operation": "stop_round", "round_id": "round-1"},
     {"operation": "resume_claim", "claim_id": "CLM-1010"},
 ]
 """A payload of each operation, with every input."""
+
+
+def dispatch(client, n=3):
+    """Start a dispatch on the queue page; the app hands it over to the agent,
+    and the answer comes once its work has ended."""
+    return client.post("/api/dispatches", json={"n": n})
+
+
+def evaluate(client, n=5):
+    """Start an evaluation of the evaluation set's tiny claims on the
+    Scoreboard, which the agent works before the answer comes."""
+    body = {"n": n, "eval_set": "evaluation", "tiny": True}
+    return client.post("/api/evaluations", json=body)
+
+
+def work_run(run_id):
+    return {"operation": "work_run", "run_id": run_id}
+
 
 PROVIDERS = {
     "OPENROUTER_API_KEY": "openrouter",
@@ -190,7 +195,6 @@ def test_on_runtime_a_request_needs_no_key():
 
 
 def test_when_getting_ready_fails_the_next_request_tries_again(client, monkeypatch):
-    open_dispatch(client, "run-1")
     monkeypatch.delenv("UNDERCOVER_API_KEY")
     failed = invoke(HEALTH)
     assert failed.status_code == 503
@@ -198,22 +202,15 @@ def test_when_getting_ready_fails_the_next_request_tries_again(client, monkeypat
         "error": "The agent couldn't get ready: "
         "UNDERCOVER_API_KEY is missing. Add it to .env"
     }
-    assert latest(client)["status"] == "running"
     monkeypatch.setenv("UNDERCOVER_API_KEY", API_KEY)
     assert invoke(HEALTH).json() == {"healthy": True}
-    assert latest(client)["status"] == "stopped"
 
 
-def test_getting_ready_stops_the_runs_a_stop_left_running(client):
-    open_dispatch(client, "run-1")
-    api.finish_run("run-1")
-    open_dispatch(client, "run-2")
-    finished = api.get_run("run-1")
+def test_getting_ready_stops_nothing(client):
+    running_dispatch(client)
     with TestClient(entrypoint.app):
-        assert api.get_run("run-2")["status"] == "running"
-    assert invoke(HEALTH).json() == {"healthy": True}
-    assert api.get_run("run-2")["status"] == "stopped"
-    assert api.get_run("run-1") == finished
+        assert invoke(HEALTH).json() == {"healthy": True}
+    assert api.get_run("run-1")["status"] == "running"
 
 
 @pytest.mark.usefixtures("client")
@@ -223,7 +220,7 @@ def test_getting_ready_stops_the_runs_a_stop_left_running(client):
     ids=["no key", "a wrong key", "no bearer"],
 )
 def test_off_runtime_a_request_needs_the_key(headers):
-    refused = invoke(DISPATCH, headers=headers)
+    refused = invoke(WORK_RUN, headers=headers)
     assert refused.status_code == 401
     assert refused.json() == {"error": "This needs the agent's API key"}
     assert invoke(HEALTH, headers=headers).json() == {"healthy": True}
@@ -233,32 +230,29 @@ TAGS = ", ".join(f"'{p['operation']}'" for p in PAYLOADS)
 NOT_AN_OBJECT = "Input should be a valid dictionary or object to extract fields from"
 WRONG = {
     "unknown": (
-        {"operation": "start_dispatches", "n": 3},
-        "Input tag 'start_dispatches' found using 'operation' does not match any "
+        {"operation": "start_dispatch", "n": 3},
+        "Input tag 'start_dispatch' found using 'operation' does not match any "
         f"of the expected tags: {TAGS}",
     ),
     "no operation": (
-        {"n": 3},
+        {"run_id": "run-1"},
         "Unable to extract tag using discriminator 'operation'",
     ),
-    "missing": ({"operation": "start_dispatch"}, "n: Field required"),
-    "wrong type": (DISPATCH | {"n": "3"}, "n: Input should be a valid integer"),
-    "unknown set": (
-        TINY_EVALUATION | {"eval_set": "other"},
-        "eval_set: Input should be 'evaluation' or 'held_out'",
+    "missing": ({"operation": "work_run"}, "run_id: Field required"),
+    "wrong type": (
+        CARRY_ROUND_ON | {"proposal_id": "1"},
+        "proposal_id: Input should be a valid integer",
     ),
-    "not a boolean": (
-        TINY_EVALUATION | {"tiny": "yes"},
-        "tiny: Input should be a valid boolean",
+    "not a string": (
+        WORK_RUN | {"run_id": 1},
+        "run_id: Input should be a valid string",
     ),
-    "too few": (DISPATCH | {"n": 0}, "n: Input should be greater than or equal to 1"),
-    "too many": (DISPATCH | {"n": 26}, "n: Input should be less than or equal to 25"),
-    "extra": (DISPATCH | {"model": "gpt"}, "model: Extra inputs are not permitted"),
+    "extra": (WORK_RUN | {"n": 3}, "n: Extra inputs are not permitted"),
     "empty": (
-        {"operation": "start_round", "started_by": ""},
-        "started_by: String should have at least 1 character",
+        {"operation": "work_round", "round_id": ""},
+        "round_id: String should have at least 1 character",
     ),
-    "not an object": ([DISPATCH], NOT_AN_OBJECT),
+    "not an object": ([WORK_RUN], NOT_AN_OBJECT),
 }
 
 
@@ -266,10 +260,9 @@ WRONG = {
 def test_the_agent_apps_operations():
     assert [payload["operation"] for payload in PAYLOADS] == [
         "health",
-        "start_dispatch",
-        "start_evaluation",
-        "start_round",
-        "decide_proposal",
+        "work_run",
+        "work_round",
+        "carry_round_on",
         "stop_round",
         "resume_claim",
     ]
@@ -314,17 +307,29 @@ def test_ping_is_busy_while_work_goes_and_healthy_once_it_ends(monkeypatch):
     assert [type(error.exc_value) for error in errors] == [KeyError]
 
 
-def test_a_dispatch_is_accepted_at_once_and_worked_on_a_thread(client, monkeypatch):
+def test_a_run_is_accepted_at_once_and_worked_on_a_thread(client, monkeypatch):
     only_waiting(SIX)
+    running_dispatch(client)
     model = HeldStub()
     monkeypatch.setattr(harness, "model", lambda _: model)
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert invoke(DISPATCH).json() == ACCEPTED
+    assert invoke(WORK_RUN).json() == ACCEPTED
     assert model.entered.wait(5)
     assert ping() == "HealthyBusy"
     model.release.set()
     settle()
-    run = api.get_run(latest(client)["run_id"])
+    run = api.get_run("run-1")
+    assert run["status"] == "finished"
+    assert sorted(c["claim_id"] for c in run["claims"]) == SIX
+    assert all(c["status"] == "decided" for c in run["claims"])
+    assert run["cost"] == pytest.approx(6 * (USAGE["cost"] + CHECK_USAGE["cost"]))
+    assert run["seconds"] is not None
+
+
+def test_a_dispatch_from_the_queue_page_is_worked_by_the_agent(client, referring):
+    started = dispatch(client)
+    assert started.status_code == 202
+    run = api.get_run(started.json()["run_id"])
     assert (run["kind"], run["n"], run["model"], run["reasoning_effort"]) == (
         "dispatch",
         3,
@@ -333,39 +338,76 @@ def test_a_dispatch_is_accepted_at_once_and_worked_on_a_thread(client, monkeypat
     )
     assert run["status"] == "finished"
     assert sorted(c["claim_id"] for c in run["claims"]) == SIX
-    assert all(c["status"] == "decided" for c in run["claims"])
-    assert run["cost"] == pytest.approx(6 * (USAGE["cost"] + CHECK_USAGE["cost"]))
-    assert run["seconds"] is not None
 
 
-def test_one_dispatch_at_a_time(client, monkeypatch):
-    only_waiting(SIX)
+def test_work_run_refuses_a_run_that_isnt_running(client):
+    running_dispatch(client)
+    api.finish_run("run-1")
+    assert invoke(WORK_RUN).json() == {"refused": "Run run-1 isn't running"}
+    assert invoke(work_run("run-9")).json() == {"refused": "Run run-9 not found"}
+
+
+def test_the_agent_keeps_no_one_at_a_time_of_its_own(client, monkeypatch):
+    only_waiting(SIX[:2])
+    running_dispatch(client, "run-1", 1)
+    running_dispatch(client, "run-2", 1)
     model = HeldStub()
     monkeypatch.setattr(harness, "model", lambda _: model)
-    assert invoke(DISPATCH).json() == ACCEPTED
+    assert invoke(work_run("run-1")).json() == ACCEPTED
     assert model.entered.wait(5)
-    assert invoke(DISPATCH).json() == {"refused": "A dispatch is running"}
+    assert invoke(work_run("run-2")).json() == ACCEPTED
     model.release.set()
     settle()
-    first = latest(client)
-    assert first["status"] == "finished"
-    assert ask(DISPATCH).json() == ACCEPTED
-    assert latest(client)["run_id"] != first["run_id"]
+    assert {api.get_run(r)["status"] for r in ["run-1", "run-2"]} == {"finished"}
 
 
-def test_a_dispatch_whose_dispatcher_fails_is_stopped(
+def test_a_runs_heartbeats_reach_the_app_while_it_works_and_not_after(
+    client, monkeypatch
+):
+    only_waiting(SIX[:1])
+    running_dispatch(client)
+    monkeypatch.setattr(heartbeat, "INTERVAL", 0.01)
+    heard, run_heartbeat = [], api.run_heartbeat
+    monkeypatch.setattr(
+        api, "run_heartbeat", lambda run_id: heard.append(run_heartbeat(run_id))
+    )
+    model = HeldStub()
+    monkeypatch.setattr(harness, "model", lambda _: model)
+    invoke(WORK_RUN)
+    assert model.entered.wait(5)
+    time.sleep(0.1)
+    model.release.set()
+    settle()
+    count = len(heard)
+    assert count >= 3
+    assert {found["run_id"] for found in heard} == {"run-1"}
+    time.sleep(0.05)
+    assert len(heard) == count
+
+
+def test_a_run_whose_work_fails_stops_only_itself_with_its_error(
     client, referring, monkeypatch, caplog
 ):
+    open_round(client)
+    propose(client)
+    running_dispatch(client)
+
     def unreachable(run_id):
         raise httpx.ConnectError("Connection refused")
 
     listed = api.list_claims_to_work
     monkeypatch.setattr(api, "list_claims_to_work", unreachable)
-    assert ask(DISPATCH).json() == ACCEPTED
-    assert latest(client)["status"] == "stopped"
+    assert invoke(WORK_RUN).json() == ACCEPTED
+    settle()
+    stopped = api.get_run("run-1")
+    assert (stopped["status"], stopped["stop_reason"]) == (
+        "stopped",
+        "Connection refused",
+    )
     assert "Connection refused" in caplog.text
+    assert improver_api.get_round("round-1")["status"] == "open"
     monkeypatch.setattr(api, "list_claims_to_work", listed)
-    assert ask(DISPATCH).json() == ACCEPTED
+    assert dispatch(client).status_code == 202
     assert latest(client)["status"] == "finished"
 
 
@@ -383,7 +425,7 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
     monkeypatch.setattr(harness, "model", lambda _: model)
     monkeypatch.delenv("MODEL_NAME", raising=False)
     queue = client.get("/api/claims").json()
-    assert ask(TINY_EVALUATION).json() == ACCEPTED
+    assert evaluate(client).status_code == 202
     assert client.get("/api/claims").json() == queue
     run = latest_evaluation(client)
     assert {k: run[k] for k in ["kind", "eval_set", "tiny", "n", "status"]} == {
@@ -407,7 +449,7 @@ def test_an_evaluation_works_its_copies_and_leaves_the_queue_as_it_was(
 
 
 def test_a_dispatch_remembers_each_claim_it_decides(client, referring, memory):
-    ask(DISPATCH)
+    dispatch(client)
     run = api.get_run(latest(client)["run_id"])
     assert {c["status"] for c in run["claims"]} == {"decided"}
     assert sorted({session for _, session, _ in memory.events}) == SIX
@@ -416,30 +458,11 @@ def test_a_dispatch_remembers_each_claim_it_decides(client, referring, memory):
 
 
 def test_an_evaluation_has_no_memory(client, referring, memory):
-    ask(TINY_EVALUATION)
+    evaluate(client)
     run = latest_evaluation(client)
     assert {c["status"] for c in run["claims"]} == {"decided"}
     assert memory.built == memory.events == []
     assert "search_memory" not in [t.name for t in referring.bound]
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "holder"),
-    [
-        (DISPATCH, TINY_EVALUATION, "A dispatch"),
-        (TINY_EVALUATION, DISPATCH, "An evaluation"),
-    ],
-    ids=["dispatch first", "evaluation first"],
-)
-def test_no_run_starts_while_another_runs(client, monkeypatch, first, second, holder):
-    only_waiting(SIX[:2])
-    model = HeldStub()
-    monkeypatch.setattr(harness, "model", lambda _: model)
-    assert invoke(first).json() == ACCEPTED
-    assert model.entered.wait(5)
-    assert invoke(second).json() == {"refused": f"{holder} is running"}
-    model.release.set()
-    settle()
 
 
 class PromptStub(ClaimStub):
@@ -461,7 +484,7 @@ def test_the_claim_agents_are_built_from_the_runs_version(client, monkeypatch):
         harness, "model", lambda version: built.append(version) or model
     )
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    ask(DISPATCH)
+    dispatch(client)
     run = api.get_run(latest(client)["run_id"])
     assert (run["version"], run["model"], run["reasoning_effort"]) == (
         2,
@@ -475,7 +498,7 @@ def test_the_claim_agents_are_built_from_the_runs_version(client, monkeypatch):
 def test_a_scoreboard_evaluation_records_the_current_version(client, monkeypatch):
     add_version(2)
     monkeypatch.setattr(harness, "model", lambda _: ClaimStub())
-    ask(TINY_EVALUATION)
+    evaluate(client)
     assert latest_evaluation(client)["version"] == 2
 
 
@@ -483,6 +506,6 @@ def test_with_model_name_a_run_records_its_model_at_default(client, monkeypatch)
     only_waiting(SIX[:1])
     monkeypatch.setattr(harness, "model", lambda _: ClaimStub())
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    ask(DISPATCH)
+    dispatch(client)
     run = api.get_run(latest(client)["run_id"])
     assert (run["model"], run["reasoning_effort"]) == ("openrouter/free", "default")

@@ -71,8 +71,8 @@ def test_the_configuration_lists_the_versions_newest_first(client):
 
 def test_a_dispatch_records_the_current_version(client):
     add_version(2)
-    body = {"run_id": "run-1", "n": 3, "model": "m", "reasoning_effort": "low"}
-    assert client.post("/api/runs/dispatches", json=body).json()["version"] == 2
+    run_id = client.post("/api/dispatches", json={"n": 3}).json()["run_id"]
+    assert client.get(f"/api/runs/{run_id}").json()["version"] == 2
 
 
 def test_an_evaluation_records_its_version(client):

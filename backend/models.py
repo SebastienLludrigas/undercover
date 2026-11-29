@@ -17,24 +17,18 @@ class StartEvaluation(StartDispatch):
     tiny: bool
 
 
-class OpenDispatch(BaseModel):
+class OpenRun(BaseModel):
     run_id: str = Field(min_length=1)
     n: int = Field(ge=1, le=25)
     model: str = Field(min_length=1)
     reasoning_effort: str = Field(min_length=1)
 
 
-class OpenEvaluation(OpenDispatch):
+class OpenEvaluation(OpenRun):
     eval_set: EvalSet
     tiny: bool
     version: int = Field(ge=1)
     round_id: str | None
-
-
-class OpenRound(BaseModel):
-    round_id: str = Field(min_length=1)
-    thread_id: str = Field(min_length=1)
-    started_by: str = Field(min_length=1)
 
 
 class Configuration(BaseModel):
@@ -71,10 +65,6 @@ class ProposalDecision(BaseModel):
     reason: str
 
 
-class RecordedDecision(ProposalDecision):
-    handler: str = Field(min_length=1)
-
-
 class ImproverCall(BaseModel):
     model: str = Field(min_length=1)
     prompt_tokens: int = Field(ge=0)
@@ -84,6 +74,10 @@ class ImproverCall(BaseModel):
 
 class RunClaims(BaseModel):
     claim_ids: list[str]
+
+
+class StopReason(BaseModel):
+    reason: str = Field(min_length=1)
 
 
 class StartClaim(BaseModel):

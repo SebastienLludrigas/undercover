@@ -130,6 +130,9 @@ function EvaluationView({
         once on <span className="mono">{evaluation.model}</span> (
         {evaluation.reasoning_effort})
       </PageHeader>
+      {evaluation.stop_reason && (
+        <p className="muted">{evaluation.stop_reason}</p>
+      )}
       <Measures scores={evaluation.scores} />
       <div className="panel table-panel">
         <table aria-label="Claims">
