@@ -411,6 +411,28 @@ def test_a_run_whose_work_fails_stops_only_itself_with_its_error(
     assert latest(client)["status"] == "finished"
 
 
+def test_a_run_whose_work_fails_on_an_unexpected_error_is_stopped_with_why(
+    client, monkeypatch
+):
+    errors = []
+    monkeypatch.setattr(threading, "excepthook", errors.append)
+    running_dispatch(client)
+
+    def no_key(version):
+        raise KeyError("OPENROUTER_API_KEY")
+
+    monkeypatch.setattr(harness, "model", no_key)
+    assert invoke(WORK_RUN).json() == ACCEPTED
+    settle()
+    stopped = api.get_run("run-1")
+    assert (stopped["status"], stopped["stop_reason"]) == (
+        "stopped",
+        "The run's work stopped on an unexpected error",
+    )
+    assert [type(error.exc_value) for error in errors] == [KeyError]
+    assert dispatch(client).status_code == 202
+
+
 def test_the_backends_client_retries_a_refused_connection():
     with api.client() as http:
         transport = http._transport

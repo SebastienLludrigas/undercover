@@ -2,6 +2,7 @@ from sqlalchemy import insert
 
 from backend.db import ROOT, engine
 from backend.tables import configuration_versions
+from backend.tests.test_rounds import ROUND, open_round
 
 INSTRUCTIONS = (ROOT / "backend" / "instructions" / "claim.md").read_text()
 
@@ -75,17 +76,18 @@ def test_a_dispatch_records_the_current_version(client):
     assert client.get(f"/api/runs/{run_id}").json()["version"] == 2
 
 
-def test_an_evaluation_records_its_version(client):
+def test_a_rounds_evaluation_records_its_version(client):
     add_version(2)
+    open_round(client)
     body = {
         "run_id": "eval-1",
         "n": 3,
-        "model": "m",
+        "model": "openai/gpt-6-luna",
         "reasoning_effort": "low",
         "eval_set": "evaluation",
         "tiny": True,
         "version": 1,
-        "round_id": None,
+        "round_id": ROUND,
     }
     assert client.post("/api/runs/evaluations", json=body).json()["version"] == 1
     unknown = client.post("/api/runs/evaluations", json=body | {"version": 9})

@@ -30,7 +30,8 @@ import {
 import { useResource } from "./useResource";
 
 /** Start an evaluation of the set the handler picks, all of it or its five tiny
- * claims; the scoreboard shows it once the agent's service opens it. */
+ * claims; the app creates it and hands it over to the agent, and the scoreboard
+ * shows it. */
 function StartForm() {
   const [evalSet, setEvalSet] = useState<EvalSet>("evaluation");
   const [tiny, setTiny] = useState(false);

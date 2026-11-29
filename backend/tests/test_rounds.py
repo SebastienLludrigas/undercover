@@ -8,7 +8,7 @@ from backend.tables import configuration_versions, proposals, recipe_versions
 from backend.tables import rounds as rounds_table
 from backend.tests.conftest import MARCUS, signed_in_as
 from backend.tests.conftest import decide as decide_claim
-from backend.tests.test_evaluations import evals, statements
+from backend.tests.test_evaluations import create_evaluation, evals, statements
 
 ROUND = "round-1"
 
@@ -67,8 +67,11 @@ def run_evaluation(client, run_id, eval_set, version=1, **options):
     )
     body = {"run_id": run_id, "n": 25, "model": "openai/gpt-6-luna"}
     body |= {"reasoning_effort": "low", "eval_set": eval_set, "tiny": tiny}
-    body |= {"version": version, "round_id": round_id}
-    opened = client.post("/api/runs/evaluations", json=body)
+    if round_id is None:
+        opened = create_evaluation(client, body | {"version": version})
+    else:
+        body |= {"version": version, "round_id": round_id}
+        opened = client.post("/api/runs/evaluations", json=body)
     if opened.status_code != 200:
         return opened
     for n, copy in enumerate(opened.json()["claims"]):
@@ -218,7 +221,6 @@ def test_a_version_counts_only_the_finished_whole_set_evaluations_rounds_ran(cli
     run_evaluation(client, "tiny", "held_out", right=0, tiny=True)
     run_evaluation(client, "board", "held_out", right=0, round_id=None)
     run_evaluation(client, "cut", "held_out", right=0, finish=False)
-    client.post("/api/runs/stop")
     found = client.get("/api/configuration").json()[-1]
     assert found["scores"]["held_out"]["accuracy"] == pytest.approx(0.7)
     assert found["scores"]["evaluation"] is None

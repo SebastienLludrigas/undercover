@@ -78,7 +78,7 @@ class Step(TypedDict):
 def client() -> httpx.Client:
     """Return a client for the UnderCover backend at UNDERCOVER_API, read as it is
     built, or at BACKEND_URL. It retries a refused connection for about 7 seconds,
-    while the backend comes up beside the agent's service."""
+    while the backend comes up beside the agent's AgentCore app."""
     transport = httpx.HTTPTransport(retries=5)
     url = os.getenv("UNDERCOVER_API") or BACKEND_URL
     return httpx.Client(base_url=url, timeout=30, transport=transport)
@@ -167,7 +167,7 @@ def run_heartbeat(run_id: str) -> dict[str, Any]:
 
 
 def stop_run(run_id: str, reason: str) -> dict[str, Any]:
-    """Stop a running run whose work failed, with why."""
+    """Stop a run whose work ended, with why, if it's still running."""
     return request("POST", f"/runs/{run_id}/stop", {"reason": reason})
 
 

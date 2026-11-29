@@ -5,6 +5,7 @@ from sqlalchemy import event
 
 from backend import evaluations, runs
 from backend.db import ROOT, engine
+from backend.models import NewEvaluation
 from backend.tests.conftest import decide
 from backend.tests.test_runs import running_dispatch
 
@@ -13,15 +14,22 @@ EVALUATION = {
     "model": "openai/gpt-6-luna",
     "reasoning_effort": "low",
     "version": 1,
-    "round_id": None,
 }
 TINY = ["CLM-1007", "CLM-1015", "CLM-1017", "CLM-1020", "CLM-1021"]
 HELD_OUT_TINY = ["CLM-1104", "CLM-1106", "CLM-1110", "CLM-1112", "CLM-1114"]
 
 
 def open_evaluation(client, run_id="eval-1", eval_set="evaluation", tiny=False):
+    """Create an evaluation in no round, as a start does, and get it."""
     body = {"run_id": run_id, "eval_set": eval_set, "tiny": tiny, **EVALUATION}
-    return client.post("/api/runs/evaluations", json=body)
+    return create_evaluation(client, body)
+
+
+def create_evaluation(client, body):
+    """Create an evaluation in no round from its body, as a start does, and get it."""
+    with engine().begin() as db:
+        evaluations.create_evaluation(db, NewEvaluation(**body), None)
+    return client.get(f"/api/runs/{body['run_id']}")
 
 
 def evals(name):
@@ -196,8 +204,15 @@ def test_a_finished_evaluation_has_no_summary(client):
 )
 def test_invalid_evaluations(client, change):
     body = {"run_id": "eval-1", "eval_set": "evaluation", "tiny": False}
-    body |= EVALUATION | change
+    body |= EVALUATION | {"round_id": "round-1"} | change
     assert client.post("/api/runs/evaluations", json=body).status_code == 422
+
+
+def test_the_agent_opens_no_evaluation_outside_a_round(client):
+    body = {"run_id": "eval-1", "eval_set": "evaluation", "tiny": True}
+    body |= EVALUATION | {"round_id": None}
+    assert client.post("/api/runs/evaluations", json=body).status_code == 422
+    assert client.get("/api/runs/eval-1").status_code == 404
 
 
 def test_start_evaluation_asks_the_agent_to_work_the_run(client, agent_calls):

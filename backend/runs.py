@@ -213,8 +213,12 @@ def change_running(db: Connection, run_id: str, **values: Any) -> None:
 
 
 def stop_running(db: Connection, run_id: str, reason: str) -> None:
-    """Stop a running run with why."""
-    change_running(db, run_id, status="stopped", stop_reason=reason)
+    """Stop a run with why if it's still running, and leave it as it is otherwise."""
+    db.execute(
+        update(runs)
+        .where(runs.c.run_id == run_id, runs.c.status == "running")
+        .values(status="stopped", stop_reason=reason)
+    )
 
 
 @router.post(
@@ -320,7 +324,7 @@ def run_heartbeat(run_id: str, db: DB) -> dict[str, Any]:
     "/runs/{run_id}/stop", operation_id="stop_run", dependencies=[Depends(agent_key)]
 )
 def stop_run(run_id: str, body: StopReason, db: DB) -> dict[str, Any]:
-    """Stop a running run whose work failed, with why."""
+    """Stop a run whose work ended, with why, if it's still running."""
     with db.begin():
         stop_running(db, run_id, body.reason)
     return full_run(db, run_id)

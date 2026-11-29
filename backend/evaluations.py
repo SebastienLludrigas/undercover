@@ -14,7 +14,7 @@ from backend import agent_service
 from backend.agent_work import hand_over, take_turn
 from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, now
-from backend.models import OpenEvaluation, StartEvaluation
+from backend.models import NewEvaluation, OpenEvaluation, StartEvaluation
 from backend.round_state import find_round, move, require_open
 from backend.rounds import COUNTED, NEEDED
 from backend.runs import RUN, full_run, stop_running, with_claims
@@ -78,15 +78,14 @@ def start_evaluation(body: StartEvaluation, db: DB) -> dict[str, str]:
         take_turn(db)
         version = current_version(db)
         model, reasoning_effort = model_settings(version)
-        evaluation = OpenEvaluation(
+        evaluation = NewEvaluation(
             run_id=run_id,
             model=model,
             reasoning_effort=reasoning_effort,
             version=version["version"],
-            round_id=None,
             **body.model_dump(),
         )
-        create_evaluation(db, evaluation)
+        create_evaluation(db, evaluation, None)
     hand_over(
         db,
         partial(agent_service.work_run, run_id),
@@ -95,13 +94,11 @@ def start_evaluation(body: StartEvaluation, db: DB) -> dict[str, str]:
     return {"run_id": run_id}
 
 
-def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
+def in_round(db: Connection, body: NewEvaluation, round_id: str, count: int) -> None:
     """Check that an evaluation of `count` claims in a round may run: its round
     open, and its estimate within what's left of the round's spending limit. An
     evaluation of the version the round tries moves the round to evaluating."""
-    if body.round_id is None:
-        return
-    found = find_round(db, body.round_id)
+    found = find_round(db, round_id)
     require_open(found)
     current = os.getenv("MODEL_NAME") or current_version(db)["model"]
     models = found["settings"]["models_allowed"]
@@ -125,23 +122,29 @@ def in_round(db: Connection, body: OpenEvaluation, count: int) -> None:
 def open_evaluation(body: OpenEvaluation, db: DB) -> dict[str, Any]:
     """Open a running evaluation of a version in its round, with its copies."""
     with db.begin():
-        create_evaluation(db, body)
+        create_evaluation(db, body, body.round_id)
     return full_run(db, body.run_id)
 
 
-def create_evaluation(db: Connection, body: OpenEvaluation) -> None:
+def create_evaluation(
+    db: Connection, body: NewEvaluation, round_id: str | None
+) -> None:
     """Create a running evaluation of a version, in a round or none, with a copy
     of each of its claims, as heard from now."""
     find_version(db, body.version)
     records = originals(db, body.eval_set, body.tiny)
-    in_round(db, body, len(records))
+    if round_id is not None:
+        in_round(db, body, round_id, len(records))
     started = now()
     opened = insert(runs).values(
-        **body.model_dump(),
-        kind="evaluation",
-        status="running",
-        started_at=started,
-        heard_at=started,
+        {
+            **body.model_dump(),
+            "round_id": round_id,
+            "kind": "evaluation",
+            "status": "running",
+            "started_at": started,
+            "heard_at": started,
+        }
     )
     run_no = db.execute(opened.returning(runs.c.run_no)).scalar_one()
     copies = [

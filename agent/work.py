@@ -16,6 +16,9 @@ from agent import api, claim, dispatcher, harness, heartbeat, improver_api
 
 logger = logging.getLogger("uvicorn.error")
 
+RUN_FAILED = "The run's work stopped on an unexpected error"
+"""Why a run stops when its work ends on an error the agent doesn't expect."""
+
 ROUND_FAILED = "The round's work stopped on an unexpected error"
 """Why a round stops when its stretch ends on an error the agent doesn't
 expect."""
@@ -27,9 +30,11 @@ class Refused(Exception):
 
 def run(found: dict[str, Any]) -> None:
     """Work a running run with the dispatcher, with claim agents built from its
-    version, telling the app while it works, and log its lines. When the backend
-    fails it, stop it alone with why."""
+    version, telling the app while it works, and log its lines. However it ends,
+    stop the run alone if it's still running, with why: the backend's error, or
+    RUN_FAILED."""
     run_id = found["run_id"]
+    reason = RUN_FAILED
     with heartbeat.beating(lambda: api.run_heartbeat(run_id)):
         try:
             version = api.get_version(found["version"])
@@ -38,7 +43,9 @@ def run(found: dict[str, Any]) -> None:
                 logger.info(line)
         except httpx.HTTPError as error:
             logger.error("Run %s stopped: %s", run_id, error)
-            api.stop_run(run_id, str(error))
+            reason = str(error)
+        finally:
+            api.stop_run(run_id, reason)
 
 
 def work_round(round_id: str, stretch: Callable[[], None]) -> None:

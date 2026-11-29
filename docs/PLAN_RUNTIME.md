@@ -250,8 +250,8 @@ Then reseed Supabase once, and run the live checks in this order, on the default
 - [x] An evaluation of the evaluation set's five tiny claims on the Scoreboard finishes; its scores are reported
 - [x] In Supabase, no run is left running, every finished run has a `heard_at`, and `sent_back_decisions` holds the one decision sent back, with its note
 - [x] What the live runs spent, from the backend's records for the dispatch, the resume and the evaluation and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
-- [ ] A fresh subagent reviews the whole branch against `week3day3-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
-- [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
+- [x] A fresh subagent reviews the whole branch against `week3day3-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
+- [x] `npm run check` passes, both with `.env` in place and with it moved out of the way
 
 ## Not in this plan
 

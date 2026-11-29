@@ -24,11 +24,18 @@ class OpenRun(BaseModel):
     reasoning_effort: str = Field(min_length=1)
 
 
-class OpenEvaluation(OpenRun):
+class NewEvaluation(OpenRun):
+    """An evaluation to create: its run, its set, and the version it evaluates."""
+
     eval_set: EvalSet
     tiny: bool
     version: int = Field(ge=1)
-    round_id: str | None
+
+
+class OpenEvaluation(NewEvaluation):
+    """One of a round's evaluations, which the improver opens."""
+
+    round_id: str = Field(min_length=1)
 
 
 class Configuration(BaseModel):

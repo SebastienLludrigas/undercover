@@ -235,7 +235,9 @@ def test_start_dispatch_takes_1_to_25_claim_agents(client, agent_calls, n):
     assert agent_calls == []
 
 
-def test_stop_run_stops_one_running_run_with_why(client):
+def test_stop_run_stops_one_running_run_with_why_and_leaves_others_as_they_are(
+    client,
+):
     running_dispatch(client, "run-1")
     client.post("/api/runs/run-1/finish")
     running_dispatch(client, "run-2")
@@ -246,8 +248,9 @@ def test_stop_run_stops_one_running_run_with_why(client):
         "stopped",
         "timed out",
     )
-    refused = client.post("/api/runs/run-1/stop", json={"reason": "timed out"})
-    assert refused.json() == {"detail": "Run run-1 is finished, not running"}
+    left = client.post("/api/runs/run-1/stop", json={"reason": "timed out"})
+    assert left.status_code == 200
+    assert left.json() == finished
     assert get_run(client, "run-1") == finished
 
 
