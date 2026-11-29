@@ -239,17 +239,17 @@ The pause, the sign-off's call to the agent, and the agent's `resume_claim` on i
 
 Then reseed Supabase once, and run the live checks in this order, on the default model, on the direct route with memory off, with Lab 1's `agentcore dev` stopped:
 
-- [ ] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID` and `UNDERCOVER_AGENT_RUNTIME` in `.env`, printing no value
-- [ ] `npm run seed` prints 26 claims, 51 policies and 50 customers
-- [ ] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.main` serves the agent on 127.0.0.1:8080, and `{"operation": "health"}` posted to `/invocations` answers `{"healthy": true}`; then it's stopped
-- [ ] With `npm run dev` running and Dana Whitfield signed in (Playwright MCP server, by a script that reads `HANDLER_PASSWORD` from `.env`), the queue, a claim, the Scoreboard and the Improvement, Configuration and Settings pages load with no errors in `browser_console_messages`
-- [ ] A dispatch at N=25 from the queue page works the queue, and a second Start while it runs is refused on the dashboard, naming the dispatch; it finishes with its summary and the held payouts listed
-- [ ] Each claim held over the limit has an interrupt waiting on its thread, read with a one-off `uv run` command that prints no secret
-- [ ] One held claim sent back with a note, such as CLM-1011 with the $350 Meridian Air already paid, is taken by the agent and decided again; its page shows the new decision, the sent-back decision with its note, who sent it back and when, and the note among the steps, in light and dark mode, with no console errors
-- [ ] Another held claim signed off shows "Paid $..., signed off by Dana Whitfield" at once, and the agent's resume ends its work, with no interrupt left and nothing left to run on its thread
-- [ ] An evaluation of the evaluation set's five tiny claims on the Scoreboard finishes; its scores are reported
-- [ ] In Supabase, no run is left running, every finished run has a `heard_at`, and `sent_back_decisions` holds the one decision sent back, with its note
-- [ ] What the live runs spent, from the backend's records for the dispatch, the resume and the evaluation and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
+- [x] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID` and `UNDERCOVER_AGENT_RUNTIME` in `.env`, printing no value
+- [x] `npm run seed` prints 26 claims, 51 policies and 50 customers
+- [x] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.main` serves the agent on 127.0.0.1:8080, and `{"operation": "health"}` posted to `/invocations` answers `{"healthy": true}`; then it's stopped
+- [x] With `npm run dev` running and Dana Whitfield signed in (Playwright MCP server, by a script that reads `HANDLER_PASSWORD` from `.env`), the queue, a claim, the Scoreboard and the Improvement, Configuration and Settings pages load with no errors in `browser_console_messages`
+- [x] A dispatch at N=25 from the queue page works the queue, and a second Start while it runs is refused on the dashboard, naming the dispatch; it finishes with its summary and the held payouts listed
+- [x] Each claim held over the limit has an interrupt waiting on its thread, read with a one-off `uv run` command that prints no secret
+- [x] One held claim sent back with a note, such as CLM-1011 with the $350 Meridian Air already paid, is taken by the agent and decided again; its page shows the new decision, the sent-back decision with its note, who sent it back and when, and the note among the steps, in light and dark mode, with no console errors
+- [x] Another held claim signed off shows "Paid $..., signed off by Dana Whitfield" at once, and the agent's resume ends its work, with no interrupt left and nothing left to run on its thread
+- [x] An evaluation of the evaluation set's five tiny claims on the Scoreboard finishes; its scores are reported
+- [x] In Supabase, no run is left running, every finished run has a `heard_at`, and `sent_back_decisions` holds the one decision sent back, with its note
+- [x] What the live runs spent, from the backend's records for the dispatch, the resume and the evaluation and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
 - [ ] A fresh subagent reviews the whole branch against `week3day3-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
 - [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
 
