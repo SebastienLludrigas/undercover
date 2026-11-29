@@ -47,7 +47,7 @@ it("shows the queue with counts by status", async () => {
   expect(screen.getAllByRole("row")).toHaveLength(3);
   const counts = screen.getByRole("list", { name: "Claims by status" });
   expect(counts.textContent).toBe(
-    "Waiting1In progress0Waiting for sign-off0Decided1Left for a handler0",
+    "Waiting1In progress0Waiting for sign-off0Sent back0Decided1Left for a handler0",
   );
   expect(screen.getAllByText("$420.00")).toHaveLength(2);
   expect(screen.getByText("Approved")).toBeDefined();

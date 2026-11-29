@@ -1,7 +1,7 @@
 """Runs of the claim agents: dispatches, with their claims, model cost and time, and
 a dispatch's summary of where its claims stand once it finishes."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +14,7 @@ from sqlalchemy import (
     delete,
     func,
     insert,
+    or_,
     select,
     update,
 )
@@ -31,7 +32,16 @@ router = APIRouter(prefix="/api")
 
 RUN = [column for column in runs.c if column is not runs.c.run_no]
 
-WORKED = ("in_progress", "waiting")
+WORKED = ("in_progress", "waiting", "sent_back")
+
+QUIET = timedelta(minutes=5)
+"""How long the app waits to hear from the agent's work before it counts as
+stopped."""
+
+
+def quiet_since() -> str:
+    """The time before which work the app last heard about counts as stopped."""
+    return (datetime.now(UTC) - QUIET).isoformat(timespec="seconds")
 
 
 def find_run(db: Connection, run_id: str) -> dict[str, Any]:
@@ -159,6 +169,13 @@ def summary(found: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def not_held_by_a_resume() -> ColumnElement[bool]:
+    """A claim in progress that no resume holds: one the app has heard nothing
+    about from a resume for five minutes, or ever."""
+    heard_at = claims.c.resume_heard_at
+    return or_(heard_at.is_(None), heard_at < quiet_since())
+
+
 def require_claims(db: Connection, claim_ids: list[str]) -> None:
     """Raise a 404 for the first claim that isn't in our records."""
     query = select(claims.c.claim_id).where(claims.c.claim_id.in_(claim_ids))
@@ -229,7 +246,11 @@ def list_claims_to_work(run_id: str, db: DB) -> list[str]:
     """List the ids of the claims a run should work, oldest submitted first."""
     if find_run(db, run_id)["kind"] == "dispatch":
         query = select(claims.c.claim_id).where(
-            claims.c.status.in_(WORKED), claims.c.copy_of.is_(None)
+            claims.c.copy_of.is_(None),
+            or_(
+                claims.c.status.in_(("waiting", "sent_back")),
+                and_(claims.c.status == "in_progress", not_held_by_a_resume()),
+            ),
         )
     else:
         query = (

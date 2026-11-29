@@ -2,6 +2,7 @@ export type Status =
   | "waiting"
   | "in_progress"
   | "waiting_for_sign_off"
+  | "sent_back"
   | "decided"
   | "left_for_handler";
 
@@ -57,6 +58,16 @@ export interface Decision {
   signed_off_at: string | null;
 }
 
+/** A decision a senior handler sent back to the agent, with their note. */
+export interface SentBackDecision extends Omit<
+  Decision,
+  "signed_off_by" | "signed_off_at"
+> {
+  note: string;
+  sent_back_by: string;
+  sent_back_at: string;
+}
+
 export interface Payment {
   amount: number;
   paid_at: string;
@@ -83,6 +94,7 @@ export interface Claim {
   attempts: number;
   copy_of: string | null;
   decision: Decision | null;
+  sent_back_decisions: SentBackDecision[];
   payment: Payment | null;
 }
 
@@ -136,6 +148,7 @@ export interface Step {
     | "memory_save"
     | "refusal"
     | "message"
+    | "sent_back"
     | "error";
   content: string;
   created_at: string;
@@ -463,6 +476,11 @@ export async function failure(
 /** Sign off a held payout as the signed-in handler. */
 export function signOff(claimId: string): Promise<Claim> {
   return write("POST", `/claims/${claimId}/sign-off`);
+}
+
+/** Send a held approval back to the agent with a note, as the signed-in handler. */
+export function sendBack(claimId: string, note: string): Promise<Claim> {
+  return write("POST", `/claims/${claimId}/send-back`, { note });
 }
 
 /** Ask for a dispatch with n claim agents at once. */

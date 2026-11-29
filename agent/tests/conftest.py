@@ -6,7 +6,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from agent import api, dispatcher, gateway, harness, mcp_client, service
 from agent.tests.stand_in_gateway import StandInGateway
 from agent.tests.stand_in_memory import StandInMemory
-from agent.tests.test_claim import check_stub
+from agent.tests.test_claim import check_stub, open_dispatch
 from backend import agent_service
 from backend.db import engine
 from backend.main import app
@@ -15,6 +15,7 @@ from backend.tests.conftest import (  # noqa: F401
     AGENT,
     DANA,
     agent_api_key,
+    agent_client,
     judge_calls,
     signed_in_as,
     test_keys,
@@ -215,6 +216,32 @@ def route(request, client, stand_in_gateway, monkeypatch):
     if request.param == "gateway":
         monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", GATEWAY_URL)
     return request.param
+
+
+@pytest.fixture(autouse=True)
+def no_run_going(monkeypatch):
+    """Give each test a service with no run going."""
+    monkeypatch.setattr(service, "running", service.OneRun())
+
+
+@pytest.fixture
+def run_id(client):
+    open_dispatch(client)
+    return "run-1"
+
+
+@pytest.fixture
+def unheard(monkeypatch):
+    """Keep the backend's calls to the agent's service from reaching it, so a
+    sign-off leaves the claim paused. Returns the calls."""
+    calls = []
+
+    def record(request):
+        calls.append(request.url.path)
+        return httpx.Response(202)
+
+    monkeypatch.setattr(agent_service, "client", agent_client(record))
+    return calls
 
 
 @pytest.fixture

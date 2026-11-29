@@ -277,6 +277,18 @@ it("shows the backend's reason when a start is refused", async () => {
   );
 });
 
+it("counts the claims sent back to the agent", async () => {
+  const sentBack = { ...QUEUE[1], status: "sent_back" as const };
+  stubApi({ ...ROUTES, "/claims": [QUEUE[0], sentBack] });
+  renderQueue();
+  const counts = await screen.findByRole("list", { name: "Claims by status" });
+  expect(counts.textContent).toContain("Sent back1");
+  const row = screen.getByRole("link", { name: "CLM-1002" }).closest("tr");
+  expect(row && within(row).getByText("Sent back").className).toBe(
+    "badge status-sent_back",
+  );
+});
+
 it("counts the claims left for a handler", async () => {
   const left = { ...QUEUE[1], status: "left_for_handler" as const };
   stubApi({ ...ROUTES, "/claims": [QUEUE[0], left] });

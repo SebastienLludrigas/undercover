@@ -1,5 +1,4 @@
 import anyio
-import httpx
 import pytest
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.testclient import TestClient
@@ -10,42 +9,13 @@ from agent.tests.test_claim import (
     approve,
     backend_claim,
     decide,
-    open_dispatch,
     records,
     saved,
     stub,
 )
 from agent.tests.test_memory import steps
 from agent.tests.test_service import ApprovingStub
-from backend import agent_service
 from backend.tables import model_calls, work_times
-from backend.tests.conftest import agent_client
-
-
-@pytest.fixture(autouse=True)
-def no_run_going(monkeypatch):
-    """Give each test a service with no run going."""
-    monkeypatch.setattr(service, "running", service.OneRun())
-
-
-@pytest.fixture
-def run_id(client):
-    open_dispatch(client)
-    return "run-1"
-
-
-@pytest.fixture
-def unheard(monkeypatch):
-    """Keep the backend's calls to the agent's service from reaching it, so a
-    sign-off leaves the claim paused. Returns the calls."""
-    calls = []
-
-    def record(request):
-        calls.append(request.url.path)
-        return httpx.Response(202)
-
-    monkeypatch.setattr(agent_service, "client", agent_client(record))
-    return calls
 
 
 @pytest.fixture

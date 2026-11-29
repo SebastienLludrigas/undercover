@@ -72,6 +72,7 @@ from agent.tools import (
     ClaimContext,
     ImproverContext,
     Route,
+    claim_as_read,
     is_allowed,
     search_memory,
     text,
@@ -220,7 +221,8 @@ def screen(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     call, then the result as a step: in the graph's state, a message would reach
     the claim agent's model."""
     claim_id = runtime.context.claim_id
-    reply, found = screening.screen(check_model(), text(api.get_claim(claim_id)))
+    claim = claim_as_read(api.get_claim(claim_id))
+    reply, found = screening.screen(check_model(), text(claim))
     record_model_call(claim_id, runtime.context.run_id, reply)
     if found is None:
         raise UnreadableScreening("the security check's answer couldn't be read")
@@ -394,16 +396,25 @@ def wait_for_sign_off(
     """Pause until a handler answers the approval the app holds for a sign-off,
     with the claim's place saved on its thread. A resume runs this node again from
     the top, so the pause comes first. A sign-off has paid the claim, which is
-    decided."""
-    interrupt(
+    decided. A send back forgets the decision, so nothing can pay it, gives the
+    model the handler's note and its full allowance of model calls again."""
+    answer = interrupt(
         {"claim_id": runtime.context.claim_id, "payout": state["decision"]["payout"]}
     )
-    return {"status": "decided"}
+    if answer["answer"] == "signed_off":
+        return {"status": "decided"}
+    return {
+        "decision": {},
+        "status": "in_progress",
+        "model_calls": 0,
+        "messages": [HumanMessage(handler_answer.sent_back_message(answer))],
+    }
 
 
-def after_sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
-    """End the work once a handler has signed the approval off."""
-    return end_of_work(runtime)
+def after_answer(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
+    """End the work once a handler has signed the approval off, or decide again
+    once they have sent it back."""
+    return end_of_work(runtime) if state["decision"] else "agent"
 
 
 POOL_OPENING = threading.Lock()
@@ -481,7 +492,7 @@ def claim_graph() -> Agent:
         "pay", after_pay, ["wait_for_sign_off", "remember", END]
     )
     builder.add_conditional_edges(
-        "wait_for_sign_off", after_sign_off, ["remember", END]
+        "wait_for_sign_off", after_answer, ["agent", "remember", END]
     )
     builder.add_edge("remember", END)
     return builder.compile()

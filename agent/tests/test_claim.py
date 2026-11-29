@@ -216,12 +216,6 @@ def set_limit(amount):
         )
 
 
-@pytest.fixture
-def run_id(client):
-    open_dispatch(client)
-    return "run-1"
-
-
 CONTEXT_TOOLS = [
     "lookup_term",
     "describe_fields",
@@ -281,6 +275,7 @@ def test_the_graph_follows_the_design():
         ("pay", "wait_for_sign_off"),
         ("pay", "remember"),
         ("pay", "__end__"),
+        ("wait_for_sign_off", "agent"),
         ("wait_for_sign_off", "remember"),
         ("wait_for_sign_off", "__end__"),
         ("remember", "__end__"),
@@ -851,6 +846,8 @@ def test_the_agent_cant_read_the_scoreboard():
         "record_run_claims",
         "finish_run",
         "start_claim",
+        "take_sent_back_claim",
+        "resume_heartbeat",
         "fail_claim",
         "record_step",
         "record_decision",

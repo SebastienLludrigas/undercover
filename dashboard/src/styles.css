@@ -406,6 +406,7 @@ thead th.amount {
 }
 
 .status-in_progress,
+.status-sent_back,
 .decision-refer {
   background: var(--marigold);
 }
@@ -637,6 +638,49 @@ tbody tr.miss {
   color: var(--midnight);
   font-weight: 600;
   cursor: pointer;
+}
+
+.sign-off .send-back {
+  background: var(--marigold);
+}
+
+.sign-off label,
+.sign-off textarea {
+  flex-basis: 100%;
+}
+
+.sign-off label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.sign-off textarea {
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+}
+
+.sent-back {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.sent-back h3 {
+  margin-top: 0;
+}
+
+.note {
+  margin: 8px 0;
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-style: italic;
+  white-space: pre-wrap;
 }
 
 .sign-off button:disabled,

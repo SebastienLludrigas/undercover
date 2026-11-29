@@ -7,7 +7,15 @@ from sqlalchemy import Connection, select
 
 from backend.auth import SignedIn, agent_or_handler, signed_in
 from backend.db import DB, all_rows, first_row
-from backend.tables import claims, customers, decisions, handlers, payments, policies
+from backend.tables import (
+    claims,
+    customers,
+    decisions,
+    handlers,
+    payments,
+    policies,
+    sent_back_decisions,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -43,6 +51,12 @@ DECISION = [
     decisions.c.signed_off_at,
 ]
 
+SENT_BACK = [
+    column
+    for column in sent_back_decisions.c
+    if column.name not in ("sent_back_id", "claim_id")
+]
+
 PAYMENT = [
     payments.c.amount,
     payments.c.paid_at,
@@ -52,7 +66,8 @@ PAYMENT = [
 
 
 def find_claim(db: Connection, claim_id: str) -> dict[str, Any]:
-    """Return the claim with its decision and payment, or raise a 404."""
+    """Return the claim with its decision, the decisions sent back, oldest first,
+    and its payment, or raise a 404."""
     claim = first_row(db, select(claims).where(claims.c.claim_id == claim_id))
     if claim is None:
         raise HTTPException(404, f"Claim {claim_id} not found")
@@ -60,6 +75,12 @@ def find_claim(db: Connection, claim_id: str) -> dict[str, Any]:
         **claim,
         "decision": first_row(
             db, select(*DECISION).where(decisions.c.claim_id == claim_id)
+        ),
+        "sent_back_decisions": all_rows(
+            db,
+            select(*SENT_BACK)
+            .where(sent_back_decisions.c.claim_id == claim_id)
+            .order_by(sent_back_decisions.c.sent_back_id),
         ),
         "payment": first_row(
             db, select(*PAYMENT).where(payments.c.claim_id == claim_id)
@@ -79,7 +100,7 @@ def list_claims(db: DB) -> list[dict[str, Any]]:
     dependencies=[Depends(agent_or_handler)],
 )
 def get_claim(claim_id: str, db: DB) -> dict[str, Any]:
-    """Get one claim in full, with its status, decision and payment."""
+    """Get one claim in full, with its status, decisions and payment."""
     return find_claim(db, claim_id)
 
 

@@ -134,10 +134,13 @@ def test_a_copy_holds_nothing_from_the_handlers_decisions(
             "thread_id",
             "run_id",
             "attempts",
+            "resume_heard_at",
             "decision",
+            "sent_back_decisions",
             "payment",
         }
         assert (found["decision"], found["payment"]) == (None, None)
+        assert (found["sent_back_decisions"], found["resume_heard_at"]) == ([], None)
         text, given = json.dumps(found), json.dumps(source)
         assert handler["reason"] not in text
         steps = [c["step"] for c in handler["calculation"]]

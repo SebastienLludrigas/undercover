@@ -34,6 +34,12 @@ interface MemorySearch {
   found: string[];
 }
 
+/** A senior handler's send back: their note and who they are. */
+interface SentBack {
+  note: string;
+  by: string;
+}
+
 interface Refusal {
   tool: string;
   reason: string;
@@ -146,6 +152,17 @@ function StepBody({ step }: Readonly<{ step: Step }>) {
         <summary>Saved to memory: the claim and the decision</summary>
         <pre>{pretty(step.content)}</pre>
       </details>
+    );
+  }
+  if (step.kind === "sent_back") {
+    const said = JSON.parse(step.content) as SentBack;
+    return (
+      <>
+        <p>
+          <strong>Sent back by {said.by}</strong>
+        </p>
+        <blockquote className="note">{said.note}</blockquote>
+      </>
     );
   }
   if (step.kind === "refusal") {

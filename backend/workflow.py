@@ -69,13 +69,14 @@ def start_claim(claim_id: str, body: StartClaim, db: DB) -> dict[str, Any]:
             run = find_run(db, body.run_id)
             if run["round_id"] is not None:
                 require_funds(db, run["round_id"])
-        require_status(find_claim(db, claim_id), "waiting")
-        change_claim(
+        move_claim(
             db,
             claim_id,
+            "waiting",
             status="in_progress",
             thread_id=body.thread_id,
             run_id=body.run_id,
+            resume_heard_at=None,
         )
     return find_claim(db, claim_id)
 

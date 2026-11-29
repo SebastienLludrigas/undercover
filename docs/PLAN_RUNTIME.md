@@ -166,29 +166,29 @@ The pause, the sign-off's call to the agent, and the agent's `resume_claim` on i
 
 ## Phase 2: Sign off or send back
 
-- [ ] Backend tests: the send back refuses a handler who can't sign off over the limit with a 403, a copy and a claim not waiting for sign-off with a 409, an empty note and one of 1,001 characters with a 422, an unknown claim with a 404, and no sign-in with a 401; a note of 1,000 characters is accepted
-- [ ] Backend test: a sign-off and a send back of the same claim released together from a `threading.Barrier`: exactly one goes through, and the claim is either paid with no sent-back decision or sent back with no payment
-- [ ] Backend test: the sent-back decision is kept with its calculation, its note, who and when; the claim is `sent_back` with no decision and no calculation on file; the note is a `sent_back` step; `record_step` doesn't take that kind; the one call to the agent comes after the commit
-- [ ] Backend test: the send back answers with the claim when the call fails or times out, logging a warning
-- [ ] Backend test: `take_sent_back_claim` gives a sent-back claim to the first caller only, keeping its thread and its attempt, and refuses the second, or a claim that isn't sent back, with a 409; without the key, a 401
-- [ ] Backend test: two `start_claim` calls on one waiting claim released together: one gets it, the other a 409
-- [ ] Backend test: a dispatch lists sent-back claims, and leaves out a claim in progress whose resume the app heard from in the last five minutes, but not one whose `resume_heard_at` is six minutes old; a dispatch's summary counts a sent-back claim as unfinished
-- [ ] Test: `claim_as_read` leaves out `sent_back_decisions`, so neither the screen's input nor the `get_claim` tool's answer holds the note
-- [ ] Stub test: a claim sent back with a note is decided again, with the note message, naming who sent it back, at the end of the model's input, and a new approval within the limit with its own calculation that's paid once; the first decision is among the claim's sent-back decisions
-- [ ] Stub test: a thread that made 29 model calls before its send back can make 30 more before the limit stops it
-- [ ] Stub test: on a version whose instructions say only "Decide the claim.", the model still gets the note message, with its words on a senior handler's review, the policy wording, the claims manual and a referral when the wording doesn't support the note
-- [ ] Stub test: a new approval over the limit waits for sign-off again and pauses, and a second send back is taken and resumed the same way, leaving two sent-back decisions
-- [ ] Stub test: a send back the agent never received is worked by the next dispatch, which takes the claim and resumes its paused thread with the note
-- [ ] Stub test: a claim whose process stopped after its decision was saved and before the pause ran, then sent back, is taken by the next dispatch and resumed with the note (LangGraph 1.2.12 returns the resume from `interrupt()` at once)
-- [ ] Stub test: a dispatch started during a resume leaves its claim alone, and once the resume has been quiet for six minutes the next dispatch carries it on
-- [ ] Service test: `resume_claim` and a dispatch asking for the same sent-back claim at once: one takes it, the dispatch's line says "taken by a resume" when it lost, and the claim gets one new decision
-- [ ] Test: `heartbeat.beating` calls its function each interval while its block runs and never after, and a failing call is logged without stopping the block
-- [ ] `grep -n "^from agent\|^import agent" agent/heartbeat.py` finds nothing
-- [ ] `backend/instructions/claim.md` changes only its sentence on recording the decision
-- [ ] vitest: Sign off and Send back for a handler who can sign off over the limit, the note required and capped at 1,000 characters, and why the others can do neither; the sent-back decisions beside the current one with their notes, who and when; "Sent back to the agent, which hasn't taken it up yet. The next dispatch works on it." on a sent-back claim; the `sent_back` step; the queue's sent-back count
-- [ ] e2e: on a held claim's page, a send back with a note shows the claim sent back, the kept decision with its note and "Sent back by Dana Whitfield", the note among the steps, and the stand-in gets the resume request; then the test, as the agent, takes the claim and records and pays an approval, and the page shows the new decision above the sent-back one
-- [ ] `docs/SPEC.md` describes the sign-off or the send back, and the claim's states; `docs/STATUS.md` describes what this phase built
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Backend tests: the send back refuses a handler who can't sign off over the limit with a 403, a copy and a claim not waiting for sign-off with a 409, an empty note and one of 1,001 characters with a 422, an unknown claim with a 404, and no sign-in with a 401; a note of 1,000 characters is accepted
+- [x] Backend test: a sign-off and a send back of the same claim released together from a `threading.Barrier`: exactly one goes through, and the claim is either paid with no sent-back decision or sent back with no payment
+- [x] Backend test: the sent-back decision is kept with its calculation, its note, who and when; the claim is `sent_back` with no decision and no calculation on file; the note is a `sent_back` step; `record_step` doesn't take that kind; the one call to the agent comes after the commit
+- [x] Backend test: the send back answers with the claim when the call fails or times out, logging a warning
+- [x] Backend test: `take_sent_back_claim` gives a sent-back claim to the first caller only, keeping its thread and its attempt, and refuses the second, or a claim that isn't sent back, with a 409; without the key, a 401
+- [x] Backend test: two `start_claim` calls on one waiting claim released together: one gets it, the other a 409
+- [x] Backend test: a dispatch lists sent-back claims, and leaves out a claim in progress whose resume the app heard from in the last five minutes, but not one whose `resume_heard_at` is six minutes old; a dispatch's summary counts a sent-back claim as unfinished
+- [x] Test: `claim_as_read` leaves out `sent_back_decisions`, so neither the screen's input nor the `get_claim` tool's answer holds the note
+- [x] Stub test: a claim sent back with a note is decided again, with the note message, naming who sent it back, at the end of the model's input, and a new approval within the limit with its own calculation that's paid once; the first decision is among the claim's sent-back decisions
+- [x] Stub test: a thread that made 29 model calls before its send back can make 30 more before the limit stops it
+- [x] Stub test: on a version whose instructions say only "Decide the claim.", the model still gets the note message, with its words on a senior handler's review, the policy wording, the claims manual and a referral when the wording doesn't support the note
+- [x] Stub test: a new approval over the limit waits for sign-off again and pauses, and a second send back is taken and resumed the same way, leaving two sent-back decisions
+- [x] Stub test: a send back the agent never received is worked by the next dispatch, which takes the claim and resumes its paused thread with the note
+- [x] Stub test: a claim whose process stopped after its decision was saved and before the pause ran, then sent back, is taken by the next dispatch and resumed with the note (LangGraph 1.2.12 returns the resume from `interrupt()` at once)
+- [x] Stub test: a dispatch started during a resume leaves its claim alone, and once the resume has been quiet for six minutes the next dispatch carries it on
+- [x] Service test: `resume_claim` and a dispatch asking for the same sent-back claim at once: one takes it, the dispatch's line says "taken by a resume" when it lost, and the claim gets one new decision
+- [x] Test: `heartbeat.beating` calls its function each interval while its block runs and never after, and a failing call is logged without stopping the block
+- [x] `grep -n "^from agent\|^import agent" agent/heartbeat.py` finds nothing
+- [x] `backend/instructions/claim.md` changes only its sentence on recording the decision
+- [x] vitest: Sign off and Send back for a handler who can sign off over the limit, the note required and capped at 1,000 characters, and why the others can do neither; the sent-back decisions beside the current one with their notes, who and when; "Sent back to the agent, which hasn't taken it up yet. The next dispatch works on it." on a sent-back claim; the `sent_back` step; the queue's sent-back count
+- [x] e2e: on a held claim's page, a send back with a note shows the claim sent back, the kept decision with its note and "Sent back by Dana Whitfield", the note among the steps, and the stand-in gets the resume request; then the test, as the agent, takes the claim and records and pays an approval, and the page shows the new decision above the sent-back one
+- [x] `docs/SPEC.md` describes the sign-off or the send back, and the claim's states; `docs/STATUS.md` describes what this phase built
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 3: The agent as an AgentCore app
 

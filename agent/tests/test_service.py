@@ -22,12 +22,6 @@ from agent.tests.test_dispatcher import SIX, ClaimStub, only_waiting
 from backend.tests.test_versions import add_version
 
 
-@pytest.fixture(autouse=True)
-def no_run_going(monkeypatch):
-    """Give each test a service with no run going."""
-    monkeypatch.setattr(service, "running", service.OneRun())
-
-
 @pytest.fixture
 def referring(client, monkeypatch):
     """Leave six claims waiting, and give the service a stub that refers each."""

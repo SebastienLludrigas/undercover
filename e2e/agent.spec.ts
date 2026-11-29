@@ -109,7 +109,9 @@ test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
   await expect(
     page.locator("h1").getByText("Waiting for sign-off"),
   ).toBeVisible();
-  await expect(page.getByText("You sign off as Dana Whitfield.")).toBeVisible();
+  await expect(
+    page.getByText("You sign off or send back as Dana Whitfield."),
+  ).toBeVisible();
   await expect(page.getByRole("combobox")).toHaveCount(0);
   const heard = agentRequests.length;
   await page.getByRole("button", { name: "Sign off" }).click();
@@ -120,6 +122,56 @@ test("a handler's sign-off pays a held payout", async ({ page, agent }) => {
   expect(agentRequests.slice(heard)).toEqual([
     { request: "POST /claims/CLM-1020/resume", body: null },
   ]);
+});
+
+test("a handler sends a held payout back to the agent with a note", async ({
+  page,
+  agent,
+}) => {
+  const api = "/api/claims/CLM-1010";
+  const note = "The airline already refunded $350. Take it off the payout.";
+  await start(agent, "CLM-1010", "e2e-3-thread");
+  await decide(agent, "CLM-1010", decision(1350));
+  await agent.post(`${api}/payment`, { data: { amount: 1350 } });
+
+  await page.goto("/claims/CLM-1010");
+  await page.getByRole("textbox", { name: "Note for the agent" }).fill(note);
+  const heard = agentRequests.length;
+  await page.getByRole("button", { name: "Send back" }).click();
+  await expect(page.locator("h1").getByText("Sent back")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Sent back to the agent, which hasn't taken it up yet. The next dispatch works on it.",
+    ),
+  ).toBeVisible();
+  const sentBack = page.getByRole("article", { name: "Sent back" });
+  await expect(sentBack).toContainText("$1,350.00");
+  await expect(sentBack).toContainText(note);
+  await expect(sentBack).toContainText(/Sent back by Dana Whitfield on .+/);
+  const step = page.locator(".steps > li").last();
+  await expect(step).toContainText("Sent back by Dana Whitfield");
+  await expect(step).toContainText(note);
+  expect(agentRequests.slice(heard)).toEqual([
+    { request: "POST /claims/CLM-1010/resume", body: null },
+  ]);
+
+  const taken = await agent.post(`${api}/take`, { data: { run_id: null } });
+  expect(taken.status()).toBe(200);
+  await decide(agent, "CLM-1010", decision(1000));
+  await agent.post(`${api}/payment`, { data: { amount: 1000 } });
+  await expect(page.locator("h1").getByText("Decided")).toBeVisible();
+  await expect(page.getByText("Paid $1,000.00")).toBeVisible();
+  const current = page.locator(".panel .decision").first();
+  await expect(current).toContainText("$1,000.00");
+  await expect(sentBack).toContainText("$1,350.00");
+  const below = await sentBack.evaluate((article) => {
+    const first = document.querySelector(".panel .decision");
+    return Boolean(
+      first &&
+      first.compareDocumentPosition(article) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+  expect(below).toBe(true);
 });
 
 test("the queue page follows a dispatch", async ({ page, agent }) => {

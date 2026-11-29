@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
 from agent import api, harness
 from agent.tools import Route
@@ -39,7 +39,10 @@ def tool_steps(message: ToolMessage, route: Route) -> list[api.Step]:
 
 def steps(message: AnyMessage, route: Route) -> list[api.Step]:
     """Turn one message of the run into the steps the dashboard shows, each tool
-    by the name it shows by on the route."""
+    by the name it shows by on the route. A handler's message is the app's step,
+    recorded with the send back."""
+    if isinstance(message, HumanMessage):
+        return []
     if isinstance(message, ToolMessage):
         return tool_steps(message, route)
     found: list[api.Step] = []
@@ -147,13 +150,19 @@ def work(
 ) -> str:
     """Work one claim, in a run or in none and in a run's round if any, with a
     version of the configuration and its model, and report back in a line: carry a
-    claim in progress on, on its thread and as the same attempt, or start a waiting
-    claim on a new thread. The backend refuses to start any other claim, and the
+    claim in progress on, on its thread and as the same attempt, take a claim a
+    handler sent back and carry it on with the note, or start a waiting claim on a
+    new thread. The backend refuses to start any other claim, and the
     line says why. A rate limit or a timeout leaves the claim in progress and is
     raised for the caller to wait out."""
     claim = api.get_claim(claim_id)
     agent = context(claim, run_id, llm, version, round_id)
-    if claim["status"] == "in_progress":
+    if claim["status"] == "sent_back":
+        try:
+            api.take_sent_back_claim(claim_id, run_id)
+        except httpx.HTTPStatusError:
+            return f"{claim_id}  taken by a resume"
+    if claim["status"] in ("in_progress", "sent_back"):
         return carry_on(agent, claim)
     thread_id = str(uuid.uuid4())
     try:

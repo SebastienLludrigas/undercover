@@ -23,6 +23,7 @@ from agent import (
     dispatcher,
     handler_answer,
     harness,
+    heartbeat,
     improver,
     improver_api,
 )
@@ -212,8 +213,10 @@ def stop_round(round_id: str) -> None:
 
 
 def resume(claim_id: str) -> None:
-    """Resume a paused claim with its handler's answer, and log its line."""
-    logger.info(claim.resume(claim_id))
+    """Resume a paused claim with its handler's answer, telling the app while it
+    works, and log its line."""
+    with heartbeat.beating(lambda: api.resume_heartbeat(claim_id)):
+        logger.info(claim.resume(claim_id))
 
 
 @app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
@@ -221,10 +224,13 @@ def resume_claim(claim_id: str, background: BackgroundTasks) -> None:
     """Resume a paused claim with its handler's answer, beside any run."""
     try:
         found = api.get_claim(claim_id)
+        if not harness.paused(found):
+            raise HTTPException(409, f"Claim {claim_id} isn't paused")
+        answer = handler_answer.answer_of(found)
+        if answer is None:
+            raise HTTPException(409, f"Claim {claim_id} is waiting for sign-off")
+        if answer["answer"] == "sent_back":
+            api.take_sent_back_claim(claim_id, None)
     except httpx.HTTPStatusError as refusal:
         raise refused(refusal) from refusal
-    if not harness.paused(found):
-        raise HTTPException(409, f"Claim {claim_id} isn't paused")
-    if handler_answer.answer_of(found) is None:
-        raise HTTPException(409, f"Claim {claim_id} is waiting for sign-off")
     background.add_task(resume, claim_id)

@@ -105,6 +105,14 @@ class Step(BaseModel):
     content: str
 
 
+class SendBack(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class TakeClaim(BaseModel):
+    run_id: str | None
+
+
 class Failure(BaseModel):
     error: str
 

@@ -62,12 +62,6 @@ class ImproverStub(GenericFakeChatModel):
         return ChatResult(generations=result.generations, llm_output=usage)
 
 
-@pytest.fixture(autouse=True)
-def no_run_going(monkeypatch):
-    """Give each test a service with no run going."""
-    monkeypatch.setattr(service, "running", service.OneRun())
-
-
 @pytest.fixture
 def improver(client, monkeypatch):
     """Claim agents that refer each claim, and an improver that gives the replies

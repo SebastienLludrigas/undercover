@@ -4,7 +4,6 @@ the stand-in Gateway in the test process."""
 import asyncio
 import json
 
-import pytest
 from langchain_core.messages import ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -18,7 +17,6 @@ from agent.tests.test_claim import (
     backend_claim,
     call,
     decide,
-    open_dispatch,
     results,
     set_limit,
     stub,
@@ -33,12 +31,6 @@ VERSION = {
 }
 
 NO_ID = ["get_claim", "get_policy", "get_claim_history", "calculate_payout"]
-
-
-@pytest.fixture
-def run_id(client):
-    open_dispatch(client)
-    return "run-1"
 
 
 def offered(model):

@@ -122,6 +122,7 @@ export const CLAIM: Claim = {
   attempts: 0,
   copy_of: null,
   decision: null,
+  sent_back_decisions: [],
   payment: null,
 };
 

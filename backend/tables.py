@@ -193,6 +193,7 @@ claims = Table(
     Column("run_id", ForeignKey("runs.run_id")),
     Column("attempts", Integer, nullable=False),
     Column("copy_of", String),
+    Column("resume_heard_at", String),
 )
 
 held_out_claims = Table(
@@ -259,6 +260,25 @@ decisions = Table(
     Column("manual_version", String, nullable=False),
     Column("signed_off_by", String),
     Column("signed_off_at", String),
+)
+
+sent_back_decisions = Table(
+    "sent_back_decisions",
+    metadata,
+    Column("sent_back_id", Integer, primary_key=True),
+    Column("claim_id", ForeignKey("claims.claim_id"), nullable=False),
+    Column("decision", String, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("section", String, nullable=False),
+    Column("reason", String, nullable=False),
+    Column("approval_limit", Float, nullable=False),
+    Column("calculation", JSON(none_as_null=True)),
+    Column("decided_by", String, nullable=False),
+    Column("decided_at", String, nullable=False),
+    Column("manual_version", String, nullable=False),
+    Column("note", String, nullable=False),
+    Column("sent_back_by", String, nullable=False),
+    Column("sent_back_at", String, nullable=False),
 )
 
 payout_calculations = Table(

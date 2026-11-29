@@ -211,6 +211,18 @@ it("shows a memory search with what it found, and a save with what it saved", as
   expect(third.textContent).toContain('"reason": "Lost."');
 });
 
+it("shows a handler's send back with their note", async () => {
+  const note = "The Meridian Air refund was already paid.";
+  stubApi(routes([step(1, "sent_back", { note, by: "Dana Whitfield" })]));
+  renderClaim();
+  await panel("The agent's work");
+  const [sentBack] = stepItems();
+  expect(
+    within(sentBack).getByText("Sent back by Dana Whitfield"),
+  ).toBeDefined();
+  expect(within(sentBack).getByText(note)).toBeDefined();
+});
+
 const ON_FILE =
   "Claims manual section 14: an approval needs its calculation on file.";
 const NO_REASON = "Claims manual section 14: a decision record needs a reason";

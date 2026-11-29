@@ -16,7 +16,6 @@ from agent.tests.test_claim import (
     call,
     check_stub,
     decide,
-    open_dispatch,
     records,
     saved,
     screened,
@@ -36,12 +35,6 @@ CHECK_MODEL = harness.check_model
 
 UNREADABLE = AIMessage(content="I can't tell.")
 """A check's answer with no Screening in it."""
-
-
-@pytest.fixture
-def run_id(client):
-    open_dispatch(client)
-    return "run-1"
 
 
 @pytest.fixture

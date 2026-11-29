@@ -200,6 +200,17 @@ def start_claim(claim_id: str, thread_id: str, run_id: str | None) -> dict[str, 
     return request("POST", f"/claims/{claim_id}/start", body)
 
 
+def take_sent_back_claim(claim_id: str, run_id: str | None) -> dict[str, Any]:
+    """Take a claim a handler sent back, for a run or, with none, for a resume;
+    only the first caller gets it."""
+    return request("POST", f"/claims/{claim_id}/take", {"run_id": run_id})
+
+
+def resume_heartbeat(claim_id: str) -> dict[str, Any]:
+    """Tell the app a resume of the claim is still at work."""
+    return request("POST", f"/claims/{claim_id}/heartbeat")
+
+
 def fail_claim(claim_id: str, error: str) -> dict[str, Any]:
     """Send a failed claim back to the queue, or to a handler when it fails twice."""
     return request("POST", f"/claims/{claim_id}/failure", {"error": error})

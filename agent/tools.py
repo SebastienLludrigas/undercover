@@ -61,12 +61,19 @@ def text(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+def claim_as_read(claim: dict[str, Any]) -> dict[str, Any]:
+    """The claim as the agent reads it, without the decisions handlers sent back:
+    a handler's note reaches the model only as the handler's message, never as
+    part of the customer's claim."""
+    return {key: value for key, value in claim.items() if key != "sent_back_decisions"}
+
+
 @tool
 def get_claim(runtime: ToolRuntime[ClaimContext]) -> str:
     """Get the claim you are working in full: the story, items, documents, status
     and any decision."""
     context = runtime.context
-    return text(context.route.get_claim(context.claim_id))
+    return text(claim_as_read(context.route.get_claim(context.claim_id)))
 
 
 @tool
@@ -223,7 +230,9 @@ def record_decision(
     }
     claim = runtime.context.route.record_decision(runtime.context.claim_id, body)
     reply = ToolMessage(
-        text(claim), tool_call_id=runtime.tool_call_id, name="record_decision"
+        text(claim_as_read(claim)),
+        tool_call_id=runtime.tool_call_id,
+        name="record_decision",
     )
     update = {
         "decision": claim["decision"],

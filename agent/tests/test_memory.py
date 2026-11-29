@@ -14,7 +14,6 @@ from agent.tests.test_claim import (
     call,
     check_stub,
     decide,
-    open_dispatch,
     screened,
     stub,
 )
@@ -34,12 +33,6 @@ MEMORIES = [
     ("/customers/CUS-3002/facts/", "Another customer's fact."),
 ]
 """What AgentCore keeps of CLM-1001's customer, CUS-3001, and of another."""
-
-
-@pytest.fixture
-def run_id(client):
-    open_dispatch(client)
-    return "run-1"
 
 
 def steps(client, claim_id, kind):
