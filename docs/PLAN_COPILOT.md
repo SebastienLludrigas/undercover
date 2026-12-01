@@ -255,21 +255,21 @@ Starting work and waiting for it, what needs a handler, sending back, the sign-o
 
 ## Phase 6: The documents, then the live checks
 
-- [ ] `docs/SPEC.md` describes the Copilot; `docs/TECH_STACK.md` the Copilot, its operations and its Deployment; `docs/CODE_STANDARDS.md` the Copilot as a part of its own and its API module; `docs/PROCESS.md` the Copilot in `npm run dev`, its stand-in and these live checks; `docs/STATUS.md` what's built, the live checks and what they cost, and the known gaps: a turn that runs past its sign-in's hour is refused partway and can't record its failure, so it shows as working until it reads as stopped; a turn stopped partway shows as stopped only after 20 minutes; the Copilot's records take the handler's sign-in, so a handler could write to their own conversation's records through the API, though nothing in them pays or decides; the memory's notes take about a minute and a half to appear; a Copilot that stops after saving its pause and before telling the app leaves the turn working, with no card, until it reads as stopped
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] `docs/SPEC.md` describes the Copilot; `docs/TECH_STACK.md` the Copilot, its operations and its Deployment; `docs/CODE_STANDARDS.md` the Copilot as a part of its own and its API module; `docs/PROCESS.md` the Copilot in `npm run dev`, its stand-in and these live checks; `docs/STATUS.md` what's built, the live checks and what they cost, and the known gaps: a turn that runs past its sign-in's hour is refused partway and can't record its failure, so it shows as working until it reads as stopped; a turn stopped partway shows as stopped only after 20 minutes; the Copilot's records take the handler's sign-in, so a handler could write to their own conversation's records through the API, though nothing in them pays or decides; the memory's notes take about a minute and a half to appear; a Copilot that stops after saving its pause and before telling the app leaves the turn working, with no card, until it reads as stopped
+- [x] `npm run check` passes with `.env` moved out of the way
 
 Then reseed Supabase once, and run the live checks in this order, on the default model, on the direct route with memory off, with Lab 1's `agentcore dev` stopped:
 
-- [ ] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_COPILOT_MEMORY_ID`, `UNDERCOVER_AGENT_RUNTIME` and `UNDERCOVER_COPILOT_RUNTIME` in `.env`, printing no value
-- [ ] `npm run seed` prints 26 claims, 51 policies and 50 customers
-- [ ] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.copilot` serves the Copilot on 8080, and `{"operation": "health"}` at `/invocations` answers `{"healthy": true}`; then it's stopped
-- [ ] With `npm run dev` running and Dana Whitfield signed in (Playwright MCP server, by a script that reads `HANDLER_PASSWORD` from `.env`), in one conversation, each in one turn: "Work the queue with 10 agents and tell me what needs me."; "Why does CLM-... need me?" about a held payout; "Send it back with a note", asking the agent to look again at something in that claim; "Sign off on another one", with the card, then Sign off and pay; "Are we meeting the success criteria we agreed?"
-- [ ] Every figure in the last answer matches the Scoreboard's held-out evaluation, the Settings page and the claims' pages; the claim sent back was decided again, and the one signed off shows "Paid $..., signed off by Dana Whitfield"
-- [ ] After restarting `npm run dev`, the conversation opens from the earlier ones and a follow-up question about it is answered from its earlier turns
-- [ ] Signed in as Marcus Oyelaran, "Sign off CLM-..." is declined with the reason, with no card
-- [ ] The sidebar in light and dark mode, with no errors in `browser_console_messages`
-- [ ] In Supabase, no Copilot turn reads as working, and every turn's steps are there; no run is left running
-- [ ] What the live runs spent, from the turns' recorded cost, the runs' model calls and Jev's grading, and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
+- [x] `grep -c` finds none of `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_COPILOT_MEMORY_ID`, `UNDERCOVER_AGENT_RUNTIME` and `UNDERCOVER_COPILOT_RUNTIME` in `.env`, printing no value
+- [x] `npm run seed` prints 26 claims, 51 policies and 50 customers
+- [x] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.copilot` serves the Copilot on 8080, and `{"operation": "health"}` at `/invocations` answers `{"healthy": true}`; then it's stopped
+- [x] With `npm run dev` running and Dana Whitfield signed in (Playwright MCP server, by a script that reads `HANDLER_PASSWORD` from `.env`), in one conversation, each in one turn: "Work the queue with 10 agents and tell me what needs me."; "Why does CLM-... need me?" about a held payout; "Send it back with a note", asking the agent to look again at something in that claim; "Sign off on another one", with the card, then Sign off and pay; "Are we meeting the success criteria we agreed?"
+- [x] Every figure in the last answer matches the Scoreboard's held-out evaluation, the Settings page and the claims' pages; the claim sent back was decided again, and the one signed off shows "Paid $..., signed off by Dana Whitfield"
+- [x] After restarting `npm run dev`, the conversation opens from the earlier ones and a follow-up question about it is answered from its earlier turns
+- [x] Signed in as Marcus Oyelaran, "Sign off CLM-..." is declined with the reason, with no card
+- [x] The sidebar in light and dark mode, with no errors in `browser_console_messages`
+- [x] In Supabase, no Copilot turn reads as working, and every turn's steps are there; no run is left running
+- [x] What the live runs spent, from the turns' recorded cost, the runs' model calls and Jev's grading, and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
 - [ ] A fresh subagent reviews the whole branch against `week3day4-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
 - [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
 

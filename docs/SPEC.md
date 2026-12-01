@@ -59,6 +59,17 @@ The agent reaches the app's operations and the context layer by one of two route
 - Once approved, the new version is evaluated the same three times, and our rule keeps it or rolls it back on the held-out scores: it must meet the objectives, improve at least one measure by more than its noise and make none worse by more than its tolerance. The improver may then propose a better recipe, which also needs a handler's approval.
 - A round stops spending at its spending limit, counting the improver's model calls, its evaluations' and the judge's. A round tries one version. A round stopped or finished before its verdict leaves the current version as it was.
 
+## The Copilot
+
+- The UnderCover Copilot is an agent for our handlers, in a sidebar on every signed-in page of the dashboard. A handler asks in plain English, and it looks things up in our records and the context layer, starts dispatches and evaluations, sends held decisions back with a note and signs off held payouts, showing each step as it takes it.
+- It works as the handler who asked, with their sign-in on every call to our app, so it can see and do exactly what they can on the dashboard, and our records name them. Each turn starts by asking our app who is signed in, and ends there when our app doesn't accept the sign-in. The sign-in is never saved, and the Copilot never sends the agent's key.
+- It looks up the queue, a claim in full with the agent's steps, policies, customers by name or id with their policies and claims, the latest dispatch, the evaluations' measures, the settings and the context layer's seven lookups, on the claim agent's route. Like the claim agent, it never sees our handlers' decisions on the labeled sets. For anything else the dashboard does, it says where to do it.
+- Before it signs off a claim, the conversation pauses on a confirmation card with the claim, the customer, the payout and the agent's reason, read from our records, and nothing is paid until the handler presses Sign off and pay. The card never shows for a handler who can't sign off that claim. The pause is saved, so the handler can answer it after a reload or on another day. Cancel leaves the claim waiting, and a claim that changed since the card was shown isn't paid.
+- When a handler asks how a dispatch or an evaluation it started went, it waits for the work in code, for up to 15 minutes, before it answers.
+- It checks the success criteria we agreed when asked, from the whole held-out set's evaluation, the settings and the payments over the limit, with the figures and the answer worked out in code.
+- A conversation belongs to the handler who started it and is kept with its steps in our records, so it can be picked up later. One turn at a time in a conversation; a turn still working after 20 minutes shows as stopped.
+- With its memory set up, it remembers each handler's preferences and what they tell it, from each turn's message and answer only, apart for each handler in AgentCore Memory.
+
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, sent back, decided or left for a handler.
@@ -70,6 +81,7 @@ The agent reaches the app's operations and the context layer by one of two route
 - The improvement: where a round has got to as it happens, a proposal waiting with its diff and the model and reasoning effort before and after, the verdict, the rounds so far with their scores before and after, verdict and cost, a chart of each version's held-out accuracy and grade, and the recipe's versions.
 - The settings: the approval limit, the objectives, noise and tolerance, the round's spending limit and claim agents, the models allowed, and every change with who made it and when.
 - Who is signed in. A handler who can't do something on a page is told what and why.
+- The Copilot beside every page: each conversation, each tool it calls as a card while it works, a sign-off's confirmation card, and the answer formatted, with its model calls, cost and time; and the earlier conversations, to pick one up.
 
 ## Rules
 
