@@ -153,22 +153,23 @@ BEARER = {"Authorization": f"Bearer {API_KEY}"}
 ACCEPTED = {"accepted": True}
 
 
-def invoke(payload, headers=BEARER):
-    """Post one payload to the AgentCore app, and return its answer at once."""
-    return TestClient(entrypoint.app).post(
-        "/invocations", json=payload, headers=headers
-    )
+def invoke(payload, headers=BEARER, target=entrypoint.app):
+    """Post one payload to an AgentCore app, the agent's unless another is given,
+    and return its answer at once."""
+    return TestClient(target).post("/invocations", json=payload, headers=headers)
 
 
-def ping() -> str:
-    """The AgentCore app's status: Healthy, or HealthyBusy while work goes on."""
-    return TestClient(entrypoint.app).get("/ping").json()["status"]
+def ping(target=entrypoint.app) -> str:
+    """An AgentCore app's status, the agent's unless another is given: Healthy,
+    or HealthyBusy while work goes on."""
+    return TestClient(target).get("/ping").json()["status"]
 
 
-def settle():
-    """Wait on the AgentCore app's /ping for the work its requests started to end."""
+def settle(target=entrypoint.app):
+    """Wait on an AgentCore app's /ping, the agent's unless another is given, for
+    the work its requests started to end."""
     deadline = time.monotonic() + 30
-    while ping() != "Healthy":
+    while ping(target) != "Healthy":
         assert time.monotonic() < deadline, "The agent's work never ended"
         time.sleep(0.01)
 
@@ -182,15 +183,16 @@ def ask(payload):
 
 
 class SettlingTransport(AppTransport):
-    """The AgentCore app in the test process, which answers the backend once the
-    work it accepted has ended, as /ping tells. A stop starts no work, so its
-    answer comes at once, while the work it stops goes on."""
+    """An AgentCore app in the test process, the agent's or the Copilot's, which
+    answers the backend once the work it accepted has ended, as its /ping tells.
+    A stop starts no work, so its answer comes at once, while the work it stops
+    goes on."""
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         response = super().handle_request(request)
         stop = json.loads(request.content)["operation"] == "stop_round"
         if response.json() == ACCEPTED and not stop:
-            settle()
+            settle(self.target)
         return response
 
 

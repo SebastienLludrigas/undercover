@@ -22,6 +22,11 @@ def get_signed_in_handler(sign_in: str) -> dict[str, Any]:
     return call(sign_in, "GET", "/handlers/me")
 
 
+def get_conversation(sign_in: str, conversation_id: str) -> dict[str, Any]:
+    """Get one of the handler's conversations with its turns, each as read."""
+    return call(sign_in, "GET", f"/copilot/conversations/{conversation_id}")
+
+
 def list_claims(sign_in: str) -> list[dict[str, Any]]:
     """List the claims queue with each claim's status and decision."""
     return call(sign_in, "GET", "/claims")

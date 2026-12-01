@@ -9,27 +9,32 @@ import pytest
 from pydantic import Field
 
 from agent import api
+from agent.copilot import entrypoint as copilot_entrypoint
 from agent.copilot import harness as copilot_harness
 from agent.copilot import turn
 from agent.tests.conftest import (  # noqa: F401
     AppTransport,
     client,
+    invoke,
     judge_calls,
     no_agent_settings,
     no_aws_settings,
     no_database_url,
     no_retry_delay,
     not_ready,
+    ping,
     real_dispatch_retry,
     route,
     security_check,
     servers,
+    settle,
     stand_in_aws,
     stand_in_gateway,
     test_keys,
     unheard,
 )
 from agent.tests.test_claim import StubModel
+from agent.tests.test_entrypoint import on_runtime  # noqa: F401
 from backend.main import app
 from backend.tests.conftest import (  # noqa: F401
     DANA,
@@ -62,6 +67,37 @@ def fresh_graph():
     copilot_harness.copilot_graph.cache_clear()
     yield
     copilot_harness.copilot_graph.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def copilot_not_ready():
+    """Give each test a Copilot that gets ready on its first request, with no
+    conversation working in it."""
+    copilot_entrypoint.ready.cache_clear()
+    copilot_entrypoint.WORKING.clear()
+    yield
+    copilot_entrypoint.ready.cache_clear()
+
+
+def invoke_copilot(payload):
+    """Post one payload to the Copilot's AgentCore app, which asks for no key, and
+    return its answer at once."""
+    return invoke(payload, headers={}, target=copilot_entrypoint.app)
+
+
+def ping_copilot():
+    """The Copilot's AgentCore app's status."""
+    return ping(copilot_entrypoint.app)
+
+
+def settle_copilot():
+    """Wait for the work the Copilot's app started to end."""
+    settle(copilot_entrypoint.app)
+
+
+def payload_of(calls):
+    """The latest payload the app handed the Copilot, of the calls recorded."""
+    return calls[-1]
 
 
 @pytest.fixture

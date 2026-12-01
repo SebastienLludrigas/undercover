@@ -24,11 +24,14 @@ def on_runtime() -> bool:
     return bool(providers())
 
 
-def fetch() -> None:
+def fetch(names: list[str] | None = None) -> None:
     """Put each setting's value, fetched from its provider in Identity on the
-    request's thread, into the setting. The decorator makes its client when
-    applied, so it's applied here, never at import."""
+    request's thread, into the setting: every setting the deployment names, or
+    only those given. The decorator makes its client when applied, so it's applied
+    here, never at import."""
     for name, provider in providers().items():
+        if names is not None and name not in names:
+            continue
         fetched = requires_api_key(provider_name=provider)(given)
         os.environ[name] = fetched()
 

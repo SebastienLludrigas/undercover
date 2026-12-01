@@ -1,19 +1,25 @@
 """The Copilot's harness: its model, its state, its graph, where the graph saves
 each conversation, the wrapper that runs each tool one at a time, records its
-card and gives a refusal back to the model in words, and the sign-off in four
+card and gives a refusal back to the model in words, the sign-off in four
 nodes: checked in code, confirmed by the handler on a card, then signed off or
-canceled."""
+canceled, and the memory of each handler: looked up as a turn starts, saved as it
+ends."""
 
+import logging
+import os
 import time
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, TypedDict, cast
 
+import boto3
 import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
+    HumanMessage,
     SystemMessage,
     ToolCall,
     ToolMessage,
@@ -34,6 +40,8 @@ from agent.copilot import api as copilot_api
 from agent.copilot.tools import COPILOT_TOOLS, KINDS, SIGN_OFF, CopilotContext
 from agent.tools import text
 
+logger = logging.getLogger("uvicorn.error")
+
 COPILOT = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 """The Copilot's model, outside every version of the claim agent's configuration."""
 
@@ -49,14 +57,15 @@ INSTRUCTIONS = Path(__file__).with_name("instructions.md")
 class CopilotState(TypedDict):
     """What the Copilot's graph keeps for a conversation on its thread: the
     messages, and for the turn its model calls and their cost, the sign-off it's
-    confirming and the success criteria's answer once worked out, each empty
-    until then."""
+    confirming, the success criteria's answer once worked out and the notes
+    remembered about the handler, each empty until then."""
 
     messages: Annotated[list[AnyMessage], add_messages]
     model_calls: int
     cost: float
     confirming: dict[str, Any]
     criteria: str
+    remembered: str
 
 
 def copilot_model() -> ChatOpenAI:
@@ -88,6 +97,8 @@ def agent(state: CopilotState, runtime: Runtime[CopilotContext]) -> dict[str, An
         )
     llm = copilot_model().bind_tools(COPILOT_TOOLS, parallel_tool_calls=False)
     system = f"{instructions()}\n\n{who(runtime.context.handler)}"
+    if state["remembered"]:
+        system += f"\n\nWhat you remember about them:\n{state['remembered']}"
     reply = llm.invoke([SystemMessage(system), *state["messages"]])
     return {
         "messages": [reply],
@@ -196,11 +207,11 @@ def asked(state: CopilotState) -> ToolCall:
 
 def after_agent(state: CopilotState) -> str:
     """Run the tools the model asked for, check a sign-off asked alone, or end the
-    turn when it asked for none."""
+    turn, through its memory, when it asked for none."""
     last = state["messages"][-1]
     calls = last.tool_calls if isinstance(last, AIMessage) else []
     if not calls:
-        return END
+        return "remember"
     alone = len(calls) == 1 and calls[0]["name"] == SIGN_OFF
     return "check_sign_off" if alone else "tools"
 
@@ -312,6 +323,81 @@ def cancelled(state: CopilotState) -> dict[str, Any]:
     return {"messages": [answered, AIMessage(reply)]}
 
 
+MEMORIES = 5
+"""The most notes one lookup of the handler's memory gives."""
+
+RECALL = "search_memory"
+"""The memory lookup's name on its card."""
+
+
+def memory_store() -> BaseStore | None:
+    """The Copilot's memory of each handler: AgentCore Memory at
+    UNDERCOVER_COPILOT_MEMORY_ID, in the AWS CLI's region, or none when it isn't
+    set."""
+    memory_id = os.getenv("UNDERCOVER_COPILOT_MEMORY_ID")
+    if not memory_id:
+        return None
+    region = boto3.Session().region_name
+    return harness.AgentCoreMemoryStore(memory_id=memory_id, region_name=region)
+
+
+def message_of(state: CopilotState) -> str:
+    """The turn's message: the thread's last message from the handler."""
+    return next(
+        m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)
+    )
+
+
+def recall(state: CopilotState, runtime: Runtime[CopilotContext]) -> dict[str, Any]:
+    """Look the handler's notes up with the turn's message, as a memory card, and
+    keep them for this turn's system prompt. Without memory, nothing; when
+    AgentCore can't be reached, a refused card, a warning, and no notes."""
+    store = runtime.store
+    if store is None:
+        return {"remembered": ""}
+    context = runtime.context
+    message = message_of(state)
+    namespace = ("handlers", context.handler["handler_id"])
+    args = {"namespace": list(namespace), "query": message, "limit": MEMORIES}
+    call = ToolCall(name=RECALL, args=args, id=f"recall-{context.turn_id}")
+    record(context, "tool_call", called(call) | {"kind": "memory", "input": message})
+    began = time.monotonic()
+    try:
+        found = store.search(namespace, query=message, limit=MEMORIES)
+    except (BotoCoreError, ClientError) as error:
+        logger.warning("Turn %s couldn't search memory: %s", context.turn_id, error)
+        refused = ToolMessage(
+            f"Memory couldn't be searched: {error}",
+            tool_call_id=call["id"],
+            status="error",
+        )
+        record(context, "tool_result", outcome_card(call, refused, began))
+        return {"remembered": ""}
+    notes = [item.value["content"] for item in found]
+    result = ToolMessage(text(notes), tool_call_id=call["id"])
+    record(context, "tool_result", outcome_card(call, result, began))
+    return {"remembered": "\n".join(f"- {note}" for note in notes)}
+
+
+def remember(state: CopilotState, runtime: Runtime[CopilotContext]) -> dict[str, Any]:
+    """Save the turn's message and its answer to the handler's memory, as two
+    events holding their text only, with the handler as the actor and the
+    conversation as the session. Without memory, nothing; when AgentCore can't be
+    reached, a warning, and the turn is still done."""
+    store = runtime.store
+    if store is None:
+        return {}
+    context = runtime.context
+    session = (context.handler["handler_id"], context.conversation_id)
+    answer = state["messages"][-1].text
+    try:
+        store.put(session, "message", {"message": HumanMessage(message_of(state))})
+        store.put(session, "answer", {"message": AIMessage(answer)})
+    except (BotoCoreError, ClientError) as error:
+        logger.warning("Turn %s wasn't saved to memory: %s", context.turn_id, error)
+    return {}
+
+
 @cache
 def copilot_graph() -> harness.Agent:
     """Build the Copilot's graph once per process, with no saver of its own."""
@@ -326,14 +412,18 @@ def copilot_graph() -> harness.Agent:
     builder.add_node("confirm", confirm, destinations=("sign_off", "cancelled"))
     builder.add_node("sign_off", sign_off)
     builder.add_node("cancelled", cancelled)
-    builder.add_edge(START, "agent")
+    builder.add_node("recall", recall)
+    builder.add_node("remember", remember)
+    builder.add_edge(START, "recall")
+    builder.add_edge("recall", "agent")
     builder.add_conditional_edges(
-        "agent", after_agent, ["tools", "check_sign_off", END]
+        "agent", after_agent, ["tools", "check_sign_off", "remember"]
     )
     builder.add_conditional_edges("tools", after_tools, ["report_criteria", "agent"])
-    builder.add_edge("report_criteria", END)
+    builder.add_edge("report_criteria", "remember")
     builder.add_edge("sign_off", "agent")
-    builder.add_edge("cancelled", END)
+    builder.add_edge("cancelled", "remember")
+    builder.add_edge("remember", END)
     return builder.compile()
 
 

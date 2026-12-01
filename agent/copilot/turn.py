@@ -67,7 +67,8 @@ def unanswered(messages: list[AnyMessage]) -> list[ToolMessage]:
 
 def opening(saved: list[AnyMessage], message: str) -> CopilotState:
     """A new turn's input: the handler's message, after an answer for any call
-    left without one, with the turn's counts, sign-off and criteria emptied."""
+    left without one, with the turn's counts, sign-off, criteria and notes
+    emptied."""
     messages = [*unanswered(saved), HumanMessage(message)]
     return {
         "messages": messages,
@@ -75,6 +76,7 @@ def opening(saved: list[AnyMessage], message: str) -> CopilotState:
         "cost": 0.0,
         "confirming": {},
         "criteria": "",
+        "remembered": "",
     }
 
 
@@ -136,8 +138,9 @@ def short(raised: Exception) -> str:
 def work(context: CopilotContext, given: CopilotState | Command[Any]) -> None:
     """Run the graph on the conversation's thread in a timed stretch, then tell
     the app how the turn went. Any error fails the turn, since a turn left
-    working would read as stopped only after 20 minutes."""
-    graph = copilot_harness.copilot_graph_with_saver()
+    working would read as stopped only after 20 minutes. The graph has the
+    handler's memory when the Copilot has one."""
+    graph = copilot_harness.copilot_graph_with_saver(copilot_harness.memory_store())
     began = time.monotonic()
     try:
         for _ in graph.stream(
