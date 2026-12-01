@@ -845,6 +845,7 @@ def test_the_agent_cant_read_the_scoreboard():
     assert found == {
         "client",
         "api_key",
+        "send",
         "request",
         "refusal",
         "get_claim",

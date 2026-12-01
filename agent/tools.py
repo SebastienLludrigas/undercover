@@ -16,7 +16,7 @@ through its runtime context.
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from botocore.exceptions import BotoCoreError, ClientError
 from langchain.tools import ToolRuntime, tool
@@ -91,9 +91,16 @@ def get_claim_history(runtime: ToolRuntime[ClaimContext]) -> str:
     return text(context.route.get_claim_history(context.customer_id))
 
 
-def look_up(
-    runtime: ToolRuntime[ClaimContext], tool: str, what: str, **args: Any
-) -> Lookup:
+@runtime_checkable
+class Routed(Protocol):
+    """A runtime context with a route to the context layer's tools: the claim
+    agent's and the Copilot's. Checkable at run time, since pydantic builds each
+    tool's schema with an isinstance check of its context."""
+
+    route: Route
+
+
+def look_up(runtime: ToolRuntime[Routed], tool: str, what: str, **args: Any) -> Lookup:
     """Call one of the context layer's tools on the claim's route, and give its
     answer with the lookup: the tool, what was looked up and the files it came
     from, each with its system, owner and review date."""
@@ -102,7 +109,7 @@ def look_up(
 
 
 @tool(response_format="content_and_artifact")
-def lookup_term(term: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+def lookup_term(term: str, runtime: ToolRuntime[Routed]) -> Lookup:
     """Define a term of the policy wording, with the sections it comes from."""
     return look_up(runtime, "lookup_term", f'the term "{term}"', term=term)
 
@@ -110,7 +117,7 @@ def lookup_term(term: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
 @tool(response_format="content_and_artifact")
 def describe_fields(
     record: Literal["claim", "policy", "previous_claim"],
-    runtime: ToolRuntime[ClaimContext],
+    runtime: ToolRuntime[Routed],
 ) -> Lookup:
     """Describe what each field of a claim, a policy or a previous claim means."""
     what = f"the fields of a {record.replace('_', ' ')}"
@@ -119,20 +126,20 @@ def describe_fields(
 
 @tool(response_format="content_and_artifact")
 def get_plan(
-    plan: Literal["economy", "premium", "first"], runtime: ToolRuntime[ClaimContext]
+    plan: Literal["economy", "premium", "first"], runtime: ToolRuntime[Routed]
 ) -> Lookup:
     """Get a plan's limits, waiting periods and deductible, and the add-ons."""
     return look_up(runtime, "get_plan", f"the {plan} plan", plan=plan)
 
 
 @tool(response_format="content_and_artifact")
-def get_claim_rules(runtime: ToolRuntime[ClaimContext]) -> Lookup:
+def get_claim_rules(runtime: ToolRuntime[Routed]) -> Lookup:
     """Get the rules claims operations applies to every claim."""
     return look_up(runtime, "get_claim_rules", "the claim rules")
 
 
 @tool(response_format="content_and_artifact")
-def search_reference_data(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+def search_reference_data(query: str, runtime: ToolRuntime[Routed]) -> Lookup:
     """Find outside facts, such as storms, strikes and prices, containing every
     word of the query."""
     what = f'a search for "{query}"'
@@ -140,7 +147,7 @@ def search_reference_data(query: str, runtime: ToolRuntime[ClaimContext]) -> Loo
 
 
 @tool(response_format="content_and_artifact")
-def search_documents(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
+def search_documents(query: str, runtime: ToolRuntime[Routed]) -> Lookup:
     """Find the sections of the policy wording and the claims manual whose title or
     text contains every word of the query."""
     what = f'a search for "{query}"'
@@ -149,7 +156,7 @@ def search_documents(query: str, runtime: ToolRuntime[ClaimContext]) -> Lookup:
 
 @tool(response_format="content_and_artifact")
 def read_section(
-    document: Document, number: int, runtime: ToolRuntime[ClaimContext]
+    document: Document, number: int, runtime: ToolRuntime[Routed]
 ) -> Lookup:
     """Read one numbered section of the policy wording or the claims manual."""
     what = f"section {number} of the {document.replace('_', ' ')}"

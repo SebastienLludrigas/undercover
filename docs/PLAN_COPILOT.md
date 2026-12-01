@@ -173,25 +173,25 @@ The key kept off a handler's routes, the reads, the conversations and their turn
 
 The Copilot's graph with its lookups and the context layer, its steps, and a turn's workflow, run in the test process with a stub model.
 
-- [ ] Stub test: a turn on "What's CLM-1001?" calls `get_claim` and answers; the app has the `tool_call` step (`claims`, `get_claim`, `CLM-1001`) before the `tool_result` step (`done`, with its seconds), and the turn done with the answer, 2 model calls, their cost and its seconds
-- [ ] Stub test: each lookup tool reaches its route with `Authorization: Bearer <the sign-in>`, `find_customers` with its name in the query, and with `UNDERCOVER_API_KEY` set in the environment, no request from the Copilot carries `X-API-Key` (the stand-in app records every request's headers)
-- [ ] Stub test, on the direct route and on the stand-in Gateway: each of the context layer's seven tools answers with its sources, and its `tool_result` step holds them; on the Gateway the Copilot calls only `undercover-context___` tools, and its card shows the tool's own name
-- [ ] Stub test (one tool at a time): a reply asking for `get_claim`, `get_policy` and `lookup_term` at once runs them in that order, each card finished before the next starts
-- [ ] Stub test: `list_evaluations`' answer to the model holds no `handler_decision` or `handler_payout`, and `grep -n "evaluations/" agent/copilot/api.py` finds no path to one evaluation
-- [ ] Stub test: a lookup the app refuses, such as `get_claim` on CLM-9999, is a `refused` step whose reason is "Claim CLM-9999 not found", not the app's JSON, the model gets the same words, and the turn ends done
-- [ ] Stub test: `list_claims`' whole result reaches the model, and its step's content is trimmed to 2,000 characters
-- [ ] Stub test: after a turn, the sign-in is in none of the saver's checkpoints and writes, the app's turns and steps, the log lines captured at DEBUG, nor the `repr` of the turn's context
-- [ ] Stub test: the system prompt names the handler as `get_signed_in_handler` gives them, with whether they may sign off over the limit, whatever name the message gives; the model is GPT-6 Luna at low effort, or `MODEL_NAME` at default, and is bound with `parallel_tool_calls=False`
-- [ ] Stub test: a second turn in the conversation reports only its own model calls and cost
-- [ ] Stub test: a model that never stops calling tools fails the turn at its 25th call, with "The Copilot made 25 model calls without an answer" recorded as the turn's error; the next message's turn is done
-- [ ] Stub test: a turn whose model fails after asking for a tool is failed with a short line; the next message's turn starts with that tool call answered, "This didn't run: the turn stopped before it finished", and is done
-- [ ] Stub test: a turn the app reads as stopped gets a 409 on its next step, and the Copilot's work on it ends there, with no finish
-- [ ] Stub test: a turn picked up by a freshly built graph on the same saver has the earlier turns' messages
-- [ ] Test: the Copilot's tools so far are the lookups and the context layer's seven, each with its kind and a one-line description
-- [ ] `grep -rn "X-API-Key\|UNDERCOVER_API_KEY\|api.request(" agent/copilot --include='*.py' --exclude-dir=tests` finds nothing
-- [ ] `grep -cE "^[0-9]+\." agent/copilot/instructions.md` prints 0
-- [ ] `docs/STATUS.md` describes what this phase built
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Stub test: a turn on "What's CLM-1001?" calls `get_claim` and answers; the app has the `tool_call` step (`claims`, `get_claim`, `CLM-1001`) before the `tool_result` step (`done`, with its seconds), and the turn done with the answer, 2 model calls, their cost and its seconds
+- [x] Stub test: each lookup tool reaches its route with `Authorization: Bearer <the sign-in>`, `find_customers` with its name in the query, and with `UNDERCOVER_API_KEY` set in the environment, no request from the Copilot carries `X-API-Key` (the stand-in app records every request's headers)
+- [x] Stub test, on the direct route and on the stand-in Gateway: each of the context layer's seven tools answers with its sources, and its `tool_result` step holds them; on the Gateway the Copilot calls only `undercover-context___` tools, and its card shows the tool's own name
+- [x] Stub test (one tool at a time): a reply asking for `get_claim`, `get_policy` and `lookup_term` at once runs them in that order, each card finished before the next starts
+- [x] Stub test: `list_evaluations`' answer to the model holds no `handler_decision` or `handler_payout`, and `grep -n "evaluations/" agent/copilot/api.py` finds no path to one evaluation
+- [x] Stub test: a lookup the app refuses, such as `get_claim` on CLM-9999, is a `refused` step whose reason is "Claim CLM-9999 not found", not the app's JSON, the model gets the same words, and the turn ends done
+- [x] Stub test: `list_claims`' whole result reaches the model, and its step's content is trimmed to 2,000 characters
+- [x] Stub test: after a turn, the sign-in is in none of the saver's checkpoints and writes, the app's turns and steps, the log lines captured at DEBUG, nor the `repr` of the turn's context
+- [x] Stub test: the system prompt names the handler as `get_signed_in_handler` gives them, with whether they may sign off over the limit, whatever name the message gives; the model is GPT-6 Luna at low effort, or `MODEL_NAME` at default, and is bound with `parallel_tool_calls=False`
+- [x] Stub test: a second turn in the conversation reports only its own model calls and cost
+- [x] Stub test: a model that never stops calling tools fails the turn at its 25th call, with "The Copilot made 25 model calls without an answer" recorded as the turn's error; the next message's turn is done
+- [x] Stub test: a turn whose model fails after asking for a tool is failed with a short line; the next message's turn starts with that tool call answered, "This didn't run: the turn stopped before it finished", and is done
+- [x] Stub test: a turn the app reads as stopped gets a 409 on its next step, and the Copilot's work on it ends there, with no finish
+- [x] Stub test: a turn picked up by a freshly built graph on the same saver has the earlier turns' messages
+- [x] Test: the Copilot's tools so far are the lookups and the context layer's seven, each with its kind and a one-line description
+- [x] `grep -rn "X-API-Key\|UNDERCOVER_API_KEY\|api.request(" agent/copilot --include='*.py' --exclude-dir=tests` finds nothing
+- [x] `grep -cE "^[0-9]+\." agent/copilot/instructions.md` prints 0
+- [x] `docs/STATUS.md` describes what this phase built
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 3: The Copilot acts
 

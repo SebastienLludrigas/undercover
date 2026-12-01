@@ -122,8 +122,9 @@ def recorder(monkeypatch):
 
 
 class AppTransport(httpx.BaseTransport):
-    """Send httpx requests to an app in the test process: the agent's to the
-    backend, and the backend's to the agent's AgentCore app.
+    """Send httpx requests, with their path and query, to an app in the test
+    process: the agent's and the Copilot's to the backend, and the backend's to
+    the agent's AgentCore app.
 
     Starlette's TestClient is built on httpx2, so the clients stay real httpx
     clients, as in production, and only the transport goes through TestClient.
@@ -135,7 +136,7 @@ class AppTransport(httpx.BaseTransport):
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         response = TestClient(self.target).request(
             request.method,
-            request.url.path,
+            request.url.raw_path.decode(),
             content=request.content,
             headers=dict(request.headers),
         )

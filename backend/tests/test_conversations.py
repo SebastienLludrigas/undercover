@@ -301,7 +301,7 @@ def test_the_sign_in_is_kept_nowhere(client, caplog):
     with engine().connect() as db:
         for table in metadata.sorted_tables:
             for row in db.execute(select(table)):
-                assert TOKEN not in str(row), table.name
+                assert TOKEN not in str(tuple(row)), table.name
     assert TOKEN not in caplog.text
 
 

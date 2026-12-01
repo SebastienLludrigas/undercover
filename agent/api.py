@@ -92,13 +92,20 @@ def api_key() -> str:
     return key
 
 
-def request(method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
-    """Send a request to the backend's API with the agent's key, read as it is
-    sent, and return its JSON."""
-    headers = {"X-API-Key": api_key()}
+def send(
+    method: str, path: str, body: Any = None, headers: Mapping[str, str] | None = None
+) -> Any:
+    """Send a request to the backend's API with the headers given, and return its
+    JSON."""
     with client() as http:
         response = http.request(method, f"/api{path}", json=body, headers=headers)
     return response.raise_for_status().json()
+
+
+def request(method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
+    """Send a request to the backend's API with the agent's key, read as it is
+    sent, and return its JSON."""
+    return send(method, path, body, {"X-API-Key": api_key()})
 
 
 def refusal(refused: httpx.HTTPStatusError) -> str:
