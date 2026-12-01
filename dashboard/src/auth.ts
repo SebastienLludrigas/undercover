@@ -26,6 +26,22 @@ export async function accessToken(): Promise<string | undefined> {
   return data.session?.access_token;
 }
 
+/** The least a sign-in has left when it's handed to the Copilot, which works
+ * with it for up to 20 minutes. */
+const RENEW_UNDER_S = 20 * 60;
+
+/** The access token, renewed first when it has less than 20 minutes left; when
+ * renewing fails, the one there is. */
+export async function renewedAccessToken(): Promise<string | undefined> {
+  const { data } = await supabase.auth.getSession();
+  const { session } = data;
+  if (!session) return undefined;
+  const left = (session.expires_at ?? 0) - Date.now() / 1000;
+  if (left >= RENEW_UNDER_S) return session.access_token;
+  const renewed = await supabase.auth.refreshSession();
+  return renewed.data.session?.access_token ?? session.access_token;
+}
+
 /** The session as it changes: undefined until it is known, null when nobody is
  * signed in. */
 export function useSession(): Session | null | undefined {

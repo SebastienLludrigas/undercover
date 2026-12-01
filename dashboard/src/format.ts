@@ -138,3 +138,28 @@ export const ROUND_STAGES: Record<RoundStage, string> = {
   finished: "Finished",
   stopped: "Stopped",
 };
+
+/** Pretty-print the backend's JSON, or show the text as it is. */
+export function pretty(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
+/** The app's `detail` on a refusal: a sentence, or the request's errors. */
+type Detail = string | { msg: string }[];
+
+/** A refusal's reason in words: the app's `detail`, each of the request's errors
+ * by its message, or else the text as it is. */
+export function because(reason: string): string {
+  try {
+    const { detail } = JSON.parse(reason) as { detail?: Detail };
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map(({ msg }) => msg).join(" ");
+    return reason;
+  } catch {
+    return reason;
+  }
+}

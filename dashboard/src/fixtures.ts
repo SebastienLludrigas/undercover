@@ -36,11 +36,18 @@ export const MARCUS: Handler = {
 type AuthCallback = (event: AuthChangeEvent, session: Session | null) => void;
 
 /**
- * Stub the Supabase client: a handler signed in with an access token, or nobody
- * with null. Signing out calls back as Supabase does.
+ * Stub the Supabase client: a handler signed in with an access token that
+ * expires in an hour, or in the seconds given, or nobody with null. Signing out
+ * calls back as Supabase does.
  */
-export function stubSession(token: string | null = "dana-token") {
-  const session = token ? ({ access_token: token } as Session) : null;
+export function stubSession(
+  token: string | null = "dana-token",
+  secondsLeft = 3600,
+) {
+  const expiresAt = Math.floor(Date.now() / 1000) + secondsLeft;
+  const session = token
+    ? ({ access_token: token, expires_at: expiresAt } as Session)
+    : null;
   const callbacks: AuthCallback[] = [];
   vi.spyOn(supabase.auth, "onAuthStateChange").mockImplementation(
     (callback) => {
@@ -443,6 +450,7 @@ export const ROUTES: Record<string, unknown> = {
   "/settings": SETTINGS,
   "/rounds": [],
   "/recipes": [RECIPE_1],
+  "/copilot/conversations": [],
 };
 
 /**

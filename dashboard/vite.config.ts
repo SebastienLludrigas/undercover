@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 /** `npm run dev` and `npm run build` read the Supabase settings from the repo
  * root's .env, or from the environment without one; the tests set their own. A
- * build puts React and the Supabase client in chunks of their own. */
+ * build puts React, the Supabase client and the Copilot's markdown in chunks of
+ * their own. */
 export default defineConfig(({ command, mode }) => ({
   plugins: [react()],
   envDir: command === "build" || mode === "development" ? ".." : undefined,
@@ -17,6 +18,10 @@ export default defineConfig(({ command, mode }) => ({
               test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
             },
             { name: "supabase", test: /node_modules[\\/]@supabase[\\/]/ },
+            {
+              name: "markdown",
+              test: /node_modules[\\/](react-markdown|remark-gfm)[\\/]/,
+            },
           ],
         },
       },

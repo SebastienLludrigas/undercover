@@ -124,8 +124,20 @@ def test_a_pause_fills_the_card_from_our_records(client):
         "payout": 1350.0,
         "reason": decision["reason"],
         "decided_at": decision["decided_at"],
+        "after_step": 0,
     }
     assert turn["confirmation_answer"] is None
+
+
+def test_a_pause_keeps_the_turns_last_step_before_it(client):
+    started = working_turn(client)
+    turn_id = started["turn_id"]
+    for call_id in ["c-1", "c-2"]:
+        content = STEP["content"] | {"call_id": call_id}
+        as_copilot(client, turn_id, "steps", STEP | {"content": content})
+    pause(client, turn_id)
+    [turn] = turns(client, started["conversation_id"])
+    assert turn["confirmation"]["after_step"] == turn["steps"][-1]["step_id"]
 
 
 def test_a_pause_needs_a_claim_held_for_sign_off(client):

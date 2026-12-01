@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { AGENT, AGENT_KEY } from "./e2e/fixtures";
+import { AGENT, AGENT_KEY, COPILOT } from "./e2e/fixtures";
 
 const AUTH = "http://127.0.0.1:8004";
 const BACKEND = "http://127.0.0.1:8001";
@@ -37,6 +37,12 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/stand-ins/copilot.mjs",
+      url: `${COPILOT}/ping`,
+      env: { UNDERCOVER_API: BACKEND },
+      reuseExistingServer: false,
+    },
+    {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
       url: `${BACKEND}/api/health`,
@@ -44,6 +50,8 @@ export default defineConfig({
         UNDERCOVER_DB: "e2e/undercover.db",
         UNDERCOVER_AGENT: AGENT,
         UNDERCOVER_AGENT_RUNTIME: "",
+        UNDERCOVER_COPILOT: COPILOT,
+        UNDERCOVER_COPILOT_RUNTIME: "",
         DATABASE_URL: "",
         MODEL_NAME: "",
         VITE_SUPABASE_URL: AUTH,

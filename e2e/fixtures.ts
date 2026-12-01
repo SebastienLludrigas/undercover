@@ -6,6 +6,9 @@ export const AGENT_KEY = "the-end-to-end-agent-key-of-at-least-32-characters";
 /** Where the stand-in for the agent's AgentCore app listens. */
 export const AGENT = "http://127.0.0.1:8003";
 
+/** Where the stand-in for the Copilot's AgentCore app listens. */
+export const COPILOT = "http://127.0.0.1:8007";
+
 /** An operation's payload, as the backend sends it to the agent. */
 export type Payload = Record<string, unknown> & { operation: string };
 

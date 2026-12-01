@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import Connection, insert, select, update
+from sqlalchemy import Connection, func, insert, select, update
 
 from backend.auth import SignedIn
 from backend.claims import find_claim
@@ -111,7 +111,12 @@ def pause_turn(turn_id: int, body: Pause, handler: SignedIn, db: DB) -> dict[str
     """Pause a working turn on a confirmation card for a claim held for a sign-off."""
     with db.begin():
         working_turn(db, turn_id, handler)
-        card = confirmation_card(db, body.claim_id)
+        last = select(func.max(copilot_steps.c.step_id)).where(
+            copilot_steps.c.turn_id == turn_id
+        )
+        card = confirmation_card(db, body.claim_id) | {
+            "after_step": db.scalar(last) or 0
+        }
         end_turn(db, turn_id, body.seconds, status="waiting", confirmation=card)
         return find_turn(db, turn_id, handler)
 

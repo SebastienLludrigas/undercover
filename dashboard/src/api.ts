@@ -253,7 +253,8 @@ export interface EvaluationDetail extends Evaluation {
   claims: ScoredClaim[];
 }
 
-import { accessToken } from "./auth";
+import { accessToken, renewedAccessToken } from "./auth";
+import type { ConfirmationAnswer, TurnStarted } from "./copilotTypes";
 
 export interface DiffLine {
   kind: "added" | "removed" | "unchanged";
@@ -433,6 +434,9 @@ export const paths = {
   settings: "/settings",
   rounds: "/rounds",
   recipes: "/recipes",
+  conversations: "/copilot/conversations",
+  conversation: (conversationId: string) =>
+    `/copilot/conversations/${conversationId}`,
 };
 
 export class NotFound extends Error {}
@@ -441,21 +445,27 @@ export class NotFound extends Error {}
 export class Unauthorized extends Error {}
 
 /** The signed-in handler's access token as a header, for the backend to check. */
-async function authorization(): Promise<Record<string, string>> {
-  const token = await accessToken();
+async function authorization(
+  signIn: () => Promise<string | undefined> = accessToken,
+): Promise<Record<string, string>> {
+  const token = await signIn();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-/** Send a request to one of the backend's write operations, with a body or none;
- * the error carries the backend's message. */
+/** Send a request to one of the backend's write operations, with a body or none
+ * and the sign-in given; the error carries the backend's message. */
 async function write<T>(
   method: "POST" | "PUT",
   path: string,
   body?: unknown,
+  signIn: () => Promise<string | undefined> = accessToken,
 ): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(await authorization()) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authorization(signIn)),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -528,6 +538,30 @@ export function decideProposal(
 /** Change the settings as the signed-in handler. */
 export function changeSettings(values: SettingValues): Promise<Settings> {
   return write("PUT", "/settings", values);
+}
+
+/** Start a conversation with the Copilot with a first message. The Copilot
+ * works with the sign-in, so it's renewed first when it's about to expire. */
+export function startConversation(message: string): Promise<TurnStarted> {
+  return write("POST", paths.conversations, { message }, renewedAccessToken);
+}
+
+/** Send the next message in a conversation, with the sign-in renewed. */
+export function sendMessage(
+  conversationId: string,
+  message: string,
+): Promise<TurnStarted> {
+  const path = `${paths.conversation(conversationId)}/turns`;
+  return write("POST", path, { message }, renewedAccessToken);
+}
+
+/** Answer a turn's confirmation card, with the sign-in renewed. */
+export function answerConfirmation(
+  turnId: number,
+  answer: ConfirmationAnswer,
+): Promise<{ turn_id: number; answer: ConfirmationAnswer; changed: boolean }> {
+  const path = `/copilot/turns/${String(turnId)}/answer`;
+  return write("POST", path, { answer }, renewedAccessToken);
 }
 
 /** Fetch one resource from the backend's API. */

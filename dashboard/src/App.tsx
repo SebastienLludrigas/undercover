@@ -3,6 +3,7 @@ import { paths, type Handler } from "./api";
 import { HandlerContext, signOut, useSession } from "./auth";
 import { ClaimPage } from "./ClaimPage";
 import { Loader, Pending } from "./components";
+import { Copilot } from "./Copilot";
 import { ConfigurationPage } from "./ConfigurationPage";
 import { EvaluationPage } from "./EvaluationPage";
 import { ImprovementPage } from "./ImprovementPage";
@@ -81,19 +82,26 @@ function SignedIn() {
   if (handler.state !== "loaded") return <Pending resource={handler} />;
   return (
     <HandlerContext value={handler.data}>
-      <Header handler={handler.data} />
-      <main>
-        <Routes>
-          <Route path="/" element={<QueuePage />} />
-          <Route path="/claims/:claimId" element={<ClaimPage />} />
-          <Route path="/scoreboard" element={<ScoreboardPage />} />
-          <Route path="/scoreboard/:runId" element={<EvaluationPage />} />
-          <Route path="/improvement" element={<ImprovementPage />} />
-          <Route path="/configuration" element={<ConfigurationPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/sign-in" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
+      <div className="shell">
+        <Header handler={handler.data} />
+        <div className="workspace">
+          <div className="page">
+            <main>
+              <Routes>
+                <Route path="/" element={<QueuePage />} />
+                <Route path="/claims/:claimId" element={<ClaimPage />} />
+                <Route path="/scoreboard" element={<ScoreboardPage />} />
+                <Route path="/scoreboard/:runId" element={<EvaluationPage />} />
+                <Route path="/improvement" element={<ImprovementPage />} />
+                <Route path="/configuration" element={<ConfigurationPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/sign-in" element={<Navigate to="/" replace />} />
+              </Routes>
+            </main>
+          </div>
+          <Copilot />
+        </div>
+      </div>
     </HandlerContext>
   );
 }

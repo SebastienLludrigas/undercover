@@ -303,7 +303,7 @@ main.sign-in {
 
 .counts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 16px;
   margin: 16px 0 24px;
   padding: 0;
@@ -314,6 +314,7 @@ main.sign-in {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
 }
 
 .counts.scores {
@@ -1275,4 +1276,409 @@ table.dense td {
 
 .table-panel > h2 {
   margin: 8px 12px 12px;
+}
+
+/* A signed-in page fills the window: the header on top, then the page, which
+ * scrolls, beside the Copilot's sidebar from 1,100 pixels wide, or under it
+ * below, with the header still in view. */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.shell > .header {
+  width: 100%;
+}
+
+.workspace {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.copilot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+  width: 380px;
+  padding: 16px;
+  border-radius: 16px 0 0 16px;
+  background: var(--panel);
+}
+
+.copilot.collapsed {
+  align-self: flex-start;
+  width: auto;
+  padding: 8px 0;
+  background: none;
+}
+
+.copilot-tab,
+.copilot-collapse {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.copilot-collapse {
+  padding: 8px;
+  background: var(--soft);
+}
+
+.copilot-tab {
+  border-radius: 12px 0 0 12px;
+  padding: 14px 12px;
+  background: var(--sea-green);
+  color: var(--midnight);
+}
+
+.copilot-tab .icon {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 1099px) {
+  .copilot {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    width: min(380px, 100vw);
+    box-shadow: 0 8px 32px light-dark(rgb(7 59 76 / 0.25), rgb(0 0 0 / 0.6));
+  }
+
+  .copilot.collapsed {
+    top: 16px;
+    bottom: auto;
+    box-shadow: none;
+  }
+}
+
+.copilot-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.copilot-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-weight: 700;
+}
+
+.earlier summary {
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.earlier ul {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.earlier .link-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copilot-conversation {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.greeting p {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.suggested {
+  display: grid;
+  gap: 8px;
+}
+
+.suggested button.secondary {
+  border-radius: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.copilot-turn {
+  display: grid;
+  gap: 8px;
+}
+
+.said {
+  justify-self: end;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  white-space: pre-wrap;
+}
+
+.copilot-card {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 0.85rem;
+  animation: card-rise 0.2s ease-out;
+}
+
+.copilot-card.action {
+  background: light-dark(
+    color-mix(in srgb, var(--cerulean) 16%, #ffffff),
+    color-mix(in srgb, var(--cerulean) 35%, #000000)
+  );
+}
+
+.copilot-card summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.copilot-card summary::after {
+  content: "\25B8";
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.copilot-card[open] summary::after {
+  transform: rotate(90deg);
+}
+
+.card-input {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.card-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.card-state.refused {
+  color: var(--raspberry);
+  font-weight: 600;
+}
+
+.card-label {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.copilot-card pre {
+  max-height: 200px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+}
+
+.card-sources {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+@keyframes card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--line);
+  border-top-color: var(--cerulean);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copilot-card,
+  .spinner {
+    animation: none;
+  }
+
+  .copilot-card summary::after {
+    transition: none;
+  }
+}
+
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.confirmation {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--marigold) 20%, var(--panel));
+}
+
+.confirmation.answered {
+  background: var(--soft);
+}
+
+.confirmation-title {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+
+.confirmation-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+
+.confirmation-facts dt {
+  color: var(--muted);
+}
+
+.confirmation-facts dd {
+  margin: 0;
+}
+
+.confirmation-facts .confirmation-payout {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.confirmation-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.confirmation-outcome {
+  margin: 0;
+  font-weight: 600;
+}
+
+.answer {
+  display: grid;
+  gap: 4px;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 20px;
+}
+
+.markdown code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+
+.markdown-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown-table table {
+  font-size: 0.85rem;
+}
+
+.markdown-table th,
+.markdown-table td {
+  padding: 6px 8px;
+}
+
+.small-print {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.message-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.message-box textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  resize: none;
+}
+
+.message-box button.primary {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+}
+
+.copilot-signed-in {
+  margin: 0;
+  font-size: 0.8rem;
 }

@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import type { Step } from "./api";
 import { Pending } from "./components";
-import { listing } from "./format";
+import { because, listing, pretty } from "./format";
 import type { Resource } from "./useResource";
 
 interface ToolCall {
@@ -48,33 +48,8 @@ interface Refusal {
 
 const time = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" });
 
-/** Pretty-print the backend's JSON, or show the text as it is. */
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 function show(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-/** The app's `detail` on a refusal: a sentence, or the request's errors. */
-type Detail = string | { msg: string }[];
-
-/** A refusal's reason in words: the app's `detail`, each of the request's errors
- * by its message, or else the text as it is. */
-function because(reason: string): string {
-  try {
-    const { detail } = JSON.parse(reason) as { detail?: Detail };
-    if (typeof detail === "string") return detail;
-    if (Array.isArray(detail)) return detail.map(({ msg }) => msg).join(" ");
-    return reason;
-  } catch {
-    return reason;
-  }
 }
 
 function LookupStep({ lookup }: Readonly<{ lookup: Lookup }>) {
