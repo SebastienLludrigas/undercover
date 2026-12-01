@@ -270,8 +270,8 @@ Then reseed Supabase once, and run the live checks in this order, on the default
 - [x] The sidebar in light and dark mode, with no errors in `browser_console_messages`
 - [x] In Supabase, no Copilot turn reads as working, and every turn's steps are there; no run is left running
 - [x] What the live runs spent, from the turns' recorded cost, the runs' model calls and Jev's grading, and the OpenRouter key's usage over the same time, in `docs/STATUS.md`'s last live run
-- [ ] A fresh subagent reviews the whole branch against `week3day4-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
-- [ ] `npm run check` passes, both with `.env` in place and with it moved out of the way
+- [x] A fresh subagent reviews the whole branch against `week3day4-sebastien` with `docs/CODE_STANDARDS.md` and `docs/PROCESS.md`'s review list; what it finds is fixed, or explained in the report where I disagree
+- [x] `npm run check` passes, both with `.env` in place and with it moved out of the way
 
 ## Not in this plan
 

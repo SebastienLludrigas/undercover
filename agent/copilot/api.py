@@ -7,7 +7,7 @@ Each function returns the app's JSON. When the app refuses a request, it raises
 httpx.HTTPStatusError with the app's message."""
 
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from agent import api
 
@@ -17,6 +17,12 @@ def call(sign_in: str, method: str, path: str, body: Any = None) -> Any:
     return api.send(method, path, body, {"Authorization": f"Bearer {sign_in}"})
 
 
+def one(segment: str) -> str:
+    """An id as one path segment, with nothing in it read as a path, a query or a
+    fragment, since the model gives most of them."""
+    return quote(segment, safe="")
+
+
 def get_signed_in_handler(sign_in: str) -> dict[str, Any]:
     """Get the signed-in handler and whether they can sign off over the limit."""
     return call(sign_in, "GET", "/handlers/me")
@@ -24,7 +30,7 @@ def get_signed_in_handler(sign_in: str) -> dict[str, Any]:
 
 def get_conversation(sign_in: str, conversation_id: str) -> dict[str, Any]:
     """Get one of the handler's conversations with its turns, each as read."""
-    return call(sign_in, "GET", f"/copilot/conversations/{conversation_id}")
+    return call(sign_in, "GET", f"/copilot/conversations/{one(conversation_id)}")
 
 
 def list_claims(sign_in: str) -> list[dict[str, Any]]:
@@ -34,12 +40,12 @@ def list_claims(sign_in: str) -> list[dict[str, Any]]:
 
 def get_claim(sign_in: str, claim_id: str) -> dict[str, Any]:
     """Get one claim in full."""
-    return call(sign_in, "GET", f"/claims/{claim_id}")
+    return call(sign_in, "GET", f"/claims/{one(claim_id)}")
 
 
 def list_steps(sign_in: str, claim_id: str) -> list[dict[str, Any]]:
     """List the claim agent's steps on a claim."""
-    return call(sign_in, "GET", f"/claims/{claim_id}/steps")
+    return call(sign_in, "GET", f"/claims/{one(claim_id)}/steps")
 
 
 def find_customers(sign_in: str, name: str) -> list[dict[str, Any]]:
@@ -49,12 +55,12 @@ def find_customers(sign_in: str, name: str) -> list[dict[str, Any]]:
 
 def get_customer(sign_in: str, customer_id: str) -> dict[str, Any]:
     """Get a customer with their policies, earlier claims and claims in the queue."""
-    return call(sign_in, "GET", f"/customers/{customer_id}")
+    return call(sign_in, "GET", f"/customers/{one(customer_id)}")
 
 
 def get_policy(sign_in: str, policy_id: str) -> dict[str, Any]:
     """Get one policy."""
-    return call(sign_in, "GET", f"/policies/{policy_id}")
+    return call(sign_in, "GET", f"/policies/{one(policy_id)}")
 
 
 def get_latest_dispatch(sign_in: str) -> dict[str, Any] | None:
@@ -79,7 +85,7 @@ def count_payouts_over_limit(sign_in: str) -> dict[str, Any]:
 
 def get_run(sign_in: str, run_id: str) -> dict[str, Any]:
     """Get a dispatch or an evaluation with its status and, once finished, summary."""
-    return call(sign_in, "GET", f"/runs/{run_id}")
+    return call(sign_in, "GET", f"/runs/{one(run_id)}")
 
 
 def start_dispatch(sign_in: str, n: int) -> dict[str, Any]:
@@ -95,12 +101,12 @@ def start_evaluation(sign_in: str, eval_set: str, tiny: bool, n: int) -> dict[st
 
 def send_back_claim(sign_in: str, claim_id: str, note: str) -> dict[str, Any]:
     """Send a payout held for sign-off back to the agent with a note."""
-    return call(sign_in, "POST", f"/claims/{claim_id}/send-back", {"note": note})
+    return call(sign_in, "POST", f"/claims/{one(claim_id)}/send-back", {"note": note})
 
 
 def sign_off_claim(sign_in: str, claim_id: str) -> dict[str, Any]:
     """Sign off a payout held for sign-off, which pays it."""
-    return call(sign_in, "POST", f"/claims/{claim_id}/sign-off")
+    return call(sign_in, "POST", f"/claims/{one(claim_id)}/sign-off")
 
 
 def pause_turn(

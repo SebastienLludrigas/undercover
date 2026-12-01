@@ -215,6 +215,17 @@ def test_marcus_sending_a_claim_back_gets_the_apps_403(client, model):
     assert client.get("/api/claims/CLM-1010").json()["status"] == "waiting_for_sign_off"
 
 
+def test_a_claim_id_from_the_model_never_reaches_another_route(client, model):
+    hold(client)
+    crafted = {"claim_id": "CLM-1010/sign-off#", "note": "Please look again."}
+    model(call("send_back_claim", **crafted), ANSWER)
+    started = take(client, "Send it back with a note.")
+    [result] = steps(client, started, "tool_result")
+    assert result["status"] == "refused"
+    claim = client.get("/api/claims/CLM-1010").json()
+    assert (claim["status"], claim["payment"]) == ("waiting_for_sign_off", None)
+
+
 def paused(conversation_id):
     """The interrupts the conversation's thread is paused on."""
     graph = copilot_harness.copilot_graph_with_saver()

@@ -21,6 +21,7 @@ from agent.copilot.tests.conftest import (
     take,
     turns,
 )
+from agent.tests.conftest import Recorder
 from agent.tests.test_claim import call
 from agent.tests.test_routes import LOOKUPS
 from agent.tools import CLAIM_TOOLS
@@ -235,6 +236,14 @@ def test_the_model_is_gpt_6_luna_at_low_or_model_name_at_default(monkeypatch):
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     free = copilot_harness.copilot_model()
     assert (free.model_name, free.reasoning_effort) == ("openrouter/free", None)
+
+
+def test_a_turn_is_not_traced_even_with_langfuses_keys(client, model, monkeypatch):
+    found = Recorder()
+    monkeypatch.setattr(harness, "tracing", lambda: [found])
+    model(ANSWER)
+    take(client, "What's on my plate?")
+    assert found.roots == []
 
 
 def test_a_second_turn_reports_only_its_own_model_calls_and_cost(client, model):

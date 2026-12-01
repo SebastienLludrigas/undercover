@@ -40,13 +40,9 @@ def context(sign_in: str, conversation_id: str, turn_id: int) -> CopilotContext:
 
 
 def config(conversation_id: str) -> RunnableConfig:
-    """Run on the conversation's thread, one tool at a time, traced in its session."""
-    return {
-        "configurable": {"thread_id": conversation_id},
-        "max_concurrency": 1,
-        "callbacks": harness.tracing(),
-        "metadata": {"langfuse_session_id": conversation_id},
-    }
+    """Run on the conversation's thread, one tool at a time, untraced: Langfuse
+    tracing of the Copilot isn't part of this build."""
+    return {"configurable": {"thread_id": conversation_id}, "max_concurrency": 1}
 
 
 def unanswered(messages: list[AnyMessage]) -> list[ToolMessage]:
