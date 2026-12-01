@@ -51,13 +51,17 @@ test("the Copilot looks up, acts, is refused and answers", async ({
   ).toContainText("Running");
   await expect(cards).toHaveCount(3);
   await expect(cards.nth(2)).toContainText("Refused: Claim CLM-9999 not found");
-  const answer = sidebar(page).locator(".answer");
+  const answer = sidebar(page).locator(".copilot-answer");
   await expect(answer.getByRole("table")).toBeVisible();
   await expect(answer.getByRole("listitem")).toHaveCount(2);
+  const overflows = await sidebar(page)
+    .locator(".copilot-conversation")
+    .evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(overflows).toBe(false);
 
   await answer.getByRole("link", { name: "CLM-1011" }).first().click();
   await expect(page).toHaveURL(/\/claims\/CLM-1011$/);
-  await expect(sidebar(page).locator(".answer")).toBeVisible();
+  await expect(sidebar(page).locator(".copilot-answer")).toBeVisible();
 
   const payloads = (await (
     await request.get(`${COPILOT}/started`)
@@ -110,7 +114,7 @@ test("a canceled sign-off leaves the claim waiting", async ({
   });
   await card.getByRole("button", { name: "Cancel" }).click();
   await expect(card).toContainText("Canceled");
-  await expect(sidebar(page).locator(".answer")).toContainText(
+  await expect(sidebar(page).locator(".copilot-answer")).toContainText(
     "I haven't signed off CLM-1013",
   );
   await page.goto("/claims/CLM-1013");

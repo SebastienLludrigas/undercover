@@ -71,7 +71,7 @@ async function card(on, turnId, { tool, kind, input, args }, run) {
 }
 
 const ANSWER = [
-  "Here's where things stand:",
+  "Here's where things stand: I looked up one claim and started a dispatch, and the claim I checked last isn't in the queue at all.",
   "",
   "- I looked up CLM-1011",
   "- I started a dispatch with 1 claim agent",

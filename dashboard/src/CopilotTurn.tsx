@@ -76,7 +76,7 @@ export function CopilotTurn({
         </p>
       )}
       {turn.status === "done" && (
-        <div className="answer">
+        <div className="copilot-answer">
           <Markdown text={turn.answer ?? ""} />
           <SmallPrint turn={turn} />
         </div>

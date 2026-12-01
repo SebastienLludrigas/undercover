@@ -58,7 +58,7 @@ const ANSWER = [
 it("shows the message on the right and the answer as markdown with its small print", () => {
   show(turn({ answer: ANSWER }));
   expect(screen.getByText("What's on my plate?").className).toBe("said");
-  const answer = document.querySelector(".answer");
+  const answer = document.querySelector(".copilot-answer");
   expect(answer?.querySelectorAll("li")).toHaveLength(2);
   const table = within(answer as HTMLElement).getByRole("table");
   expect(within(table).getAllByRole("row")).toHaveLength(2);
