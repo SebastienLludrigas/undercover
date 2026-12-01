@@ -23,7 +23,7 @@ from sqlalchemy import (
 
 from backend import agent_service
 from backend.agent_work import quiet_since, take_turn
-from backend.auth import agent_key, signed_in
+from backend.auth import agent_key, agent_or_handler, signed_in
 from backend.db import DB, all_rows, first_row, now
 from backend.grades import grade_evaluation
 from backend.invocations import hand_over
@@ -259,7 +259,9 @@ def get_latest_dispatch(db: DB) -> dict[str, Any] | None:
     return full_run(db, run_id) if run_id else None
 
 
-@router.get("/runs/{run_id}", operation_id="get_run", dependencies=[Depends(agent_key)])
+@router.get(
+    "/runs/{run_id}", operation_id="get_run", dependencies=[Depends(agent_or_handler)]
+)
 def get_run(run_id: str, db: DB) -> dict[str, Any]:
     """Get a run with its claims, model cost, time and, once finished, summary."""
     return full_run(db, run_id)

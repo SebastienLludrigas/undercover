@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from openrouter import components
 
-from backend import agent_service, auth, judge
+from backend import agent_service, auth, copilot_service, judge
 from backend.claims import find_claim
 from backend.db import engine
 from backend.main import app
@@ -134,10 +134,19 @@ def agent_api_key(monkeypatch):
     monkeypatch.setenv("UNDERCOVER_API_KEY", API_KEY)
 
 
+COPILOT_SETTINGS = [
+    "UNDERCOVER_COPILOT",
+    "UNDERCOVER_COPILOT_RUNTIME",
+    "UNDERCOVER_COPILOT_MEMORY_ID",
+]
+
+
 @pytest.fixture(autouse=True)
 def no_aws_settings(monkeypatch):
-    """Keep the tests off AgentCore Runtime and Identity, whatever the shell has."""
-    monkeypatch.delenv("UNDERCOVER_AGENT_RUNTIME", raising=False)
+    """Keep the tests off AgentCore Runtime, Identity and the Copilot's Memory,
+    and the Copilot on its stand-in, whatever the shell has."""
+    for name in COPILOT_SETTINGS + ["UNDERCOVER_AGENT_RUNTIME"]:
+        monkeypatch.delenv(name, raising=False)
     for name in list(os.environ):
         if name.startswith("AGENTCORE_CREDENTIAL_"):
             monkeypatch.delenv(name)
@@ -215,4 +224,25 @@ def agent_calls(monkeypatch):
         return httpx.Response(200, json={"accepted": True})
 
     monkeypatch.setattr(agent_service, "client", agent_client(record))
+    return calls
+
+
+def copilot_client(handle):
+    """Make the Copilot service's client answer with `handle`, in place of the
+    network."""
+    return lambda: httpx.Client(
+        base_url="http://copilot", transport=httpx.MockTransport(handle)
+    )
+
+
+@pytest.fixture(autouse=True)
+def copilot_calls(monkeypatch):
+    """Record the payloads the backend sends the Copilot, which accepts each."""
+    calls = []
+
+    def record(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"accepted": True})
+
+    monkeypatch.setattr(copilot_service, "client", copilot_client(record))
     return calls

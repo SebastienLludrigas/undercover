@@ -1,6 +1,6 @@
 """The request bodies of the backend's write operations."""
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 from pydantic_core import PydanticCustomError
@@ -229,3 +229,33 @@ class PlatformSettings(BaseModel):
     tolerance: Measures
     round_spending_limit: float = Field(gt=0)
     round_claim_agents: int = Field(ge=1, le=25)
+
+
+class CopilotMessage(BaseModel):
+    message: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+
+
+class ConfirmationAnswer(BaseModel):
+    answer: Literal["sign_off", "cancel"]
+
+
+class CopilotStep(BaseModel):
+    kind: Literal["tool_call", "tool_result"]
+    content: dict[str, Any]
+
+
+class Pause(BaseModel):
+    claim_id: str = Field(min_length=1)
+    seconds: float = Field(ge=0)
+
+
+class TurnFinish(BaseModel):
+    answer: str
+    model_calls: int = Field(ge=0)
+    cost: float = Field(ge=0)
+    seconds: float = Field(ge=0)
+
+
+class TurnFailure(BaseModel):
+    error: str
+    seconds: float = Field(ge=0)

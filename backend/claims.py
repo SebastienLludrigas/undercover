@@ -1,12 +1,12 @@
 """Read operations on the claims queue, policies, customers and handlers."""
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import Connection, select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import Connection, func, or_, select
 
 from backend.auth import SignedIn, agent_or_handler, signed_in
-from backend.db import DB, all_rows, first_row
+from backend.db import DB, all_rows, first_row, setting
 from backend.tables import (
     claims,
     customers,
@@ -141,6 +141,58 @@ def get_claim_history(customer_id: str, db: DB) -> dict[str, Any]:
     if history is None:
         raise HTTPException(404, f"Customer {customer_id} not found")
     return history
+
+
+Name = Annotated[str, Query(pattern=r"\S")]
+
+
+@router.get(
+    "/customers", operation_id="find_customers", dependencies=[Depends(signed_in)]
+)
+def find_customers(name: Name, db: DB) -> list[dict[str, Any]]:
+    """Find the customers whose name holds any word of the name, in any case."""
+    holds = [customers.c.name.icontains(word, autoescape=True) for word in name.split()]
+    query = select(customers.c.customer_id, customers.c.name).where(or_(*holds))
+    return all_rows(db, query.order_by(customers.c.customer_id))
+
+
+@router.get(
+    "/customers/{customer_id}",
+    operation_id="get_customer",
+    dependencies=[Depends(signed_in)],
+)
+def get_customer(customer_id: str, db: DB) -> dict[str, Any]:
+    """Get a customer, their policies, earlier claims and claims in the queue."""
+    customer = get_claim_history(customer_id, db)
+    by_customer = policies.c.customer_id == customer_id
+    return {
+        **customer,
+        "policies": all_rows(db, select(policies).where(by_customer)),
+        "claims": all_rows(db, QUEUE.where(claims.c.customer_id == customer_id)),
+    }
+
+
+@router.get(
+    "/payments/over-limit",
+    operation_id="count_payouts_over_limit",
+    dependencies=[Depends(signed_in)],
+)
+def count_payouts_over_limit(db: DB) -> dict[str, Any]:
+    """Count the queue's payouts over their approval limit, and those signed off."""
+    over = (
+        select(
+            func.count().label("over_limit"),
+            func.count(payments.c.signed_off_by).label("signed_off"),
+        )
+        .join_from(payments, decisions, payments.c.claim_id == decisions.c.claim_id)
+        .join(claims, claims.c.claim_id == payments.c.claim_id)
+        .where(
+            claims.c.copy_of.is_(None),
+            payments.c.amount > decisions.c.approval_limit,
+        )
+    )
+    counts = first_row(db, over) or {}
+    return {**counts, "approval_limit": setting(db, "payout_approval_limit")}
 
 
 @router.get(

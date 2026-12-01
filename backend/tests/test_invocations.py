@@ -127,10 +127,11 @@ class Raw:
         return self.body
 
 
-def test_no_log_line_holds_the_payload_on_runtime(monkeypatch, caplog):
+@pytest.fixture
+def real_boto3(monkeypatch):
     """The real boto3 client, with fake credentials, and only the send stubbed,
-    so botocore handles the request as it would on Lambda."""
-    monkeypatch.setenv("UNDERCOVER_AGENT_RUNTIME", ARN)
+    so botocore handles the request as it would on Lambda. Returns the requests
+    sent, which go nowhere."""
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAFAKEFAKEFAKEFAKE")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "fake-secret")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
@@ -148,10 +149,15 @@ def test_no_log_line_holds_the_payload_on_runtime(monkeypatch, caplog):
         return made
 
     monkeypatch.setattr("backend.invocations.boto3.client", make)
+    return sent
+
+
+def test_no_log_line_holds_the_payload_on_runtime(monkeypatch, caplog, real_boto3):
+    monkeypatch.setenv("UNDERCOVER_AGENT_RUNTIME", ARN)
     caplog.set_level(logging.DEBUG)
     payload = {"operation": "turn", "sign_in": SIGN_IN}
     assert agent_service.ask(payload) == {"accepted": True}
-    [request] = sent
+    [request] = real_boto3
     assert SIGN_IN in request.body.decode()
     assert not [line for line in caplog.messages if SIGN_IN in line]
     assert logging.getLogger("botocore").getEffectiveLevel() >= logging.INFO

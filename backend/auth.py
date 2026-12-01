@@ -80,6 +80,15 @@ def signed_in(db: DB, credentials: Bearer, request: Request) -> dict[str, Any]:
 SignedIn = Annotated[dict[str, Any], Depends(signed_in)]
 
 
+def sign_in(_: SignedIn, credentials: Bearer) -> str:
+    """The signed-in handler's own access token, once `signed_in` has checked it,
+    for the app to pass on to the Copilot as theirs."""
+    return credentials.credentials if credentials else ""
+
+
+SignIn = Annotated[str, Depends(sign_in)]
+
+
 def agent_or_handler(
     db: DB, key: ApiKey, credentials: Bearer, request: Request
 ) -> None:

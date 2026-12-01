@@ -31,7 +31,6 @@ AGENT_KEY = [
     "take_sent_back_claim",
     "resume_heartbeat",
     "run_heartbeat",
-    "get_run",
     "list_claims_to_work",
     "record_run_claims",
     "stop_run",
@@ -46,10 +45,13 @@ AGENT_KEY = [
     "get_current_recipe",
 ]
 
-EITHER = ["get_claim", "get_policy", "get_claim_history", "get_agent_api"]
+EITHER = ["get_claim", "get_policy", "get_claim_history", "get_agent_api", "get_run"]
 
 HANDLER = [
     "list_claims",
+    "find_customers",
+    "get_customer",
+    "count_payouts_over_limit",
     "list_steps",
     "list_handlers",
     "get_signed_in_handler",
@@ -68,6 +70,15 @@ HANDLER = [
     "stop_round",
     "decide_proposal",
     "change_settings",
+    "list_conversations",
+    "get_conversation",
+    "start_conversation",
+    "send_message",
+    "answer_confirmation",
+    "record_copilot_step",
+    "pause_turn",
+    "finish_turn",
+    "fail_turn",
 ]
 
 
@@ -87,6 +98,7 @@ SHARED_READS = [
     "/api/claims/CLM-1001",
     "/api/policies/POL-2001",
     "/api/customers/CUS-3001/claims",
+    "/api/runs/run-1",
 ]
 
 DECISION = {
@@ -169,14 +181,20 @@ CALLERS = {"the key": AGENT, "Dana's sign-in": signed_in_as(DANA)}
 NEITHER = {"neither": {}, "a wrong key": {"X-API-Key": "wrong"}}
 
 
-@pytest.mark.usefixtures("client")
+@pytest.fixture
+def a_run(client):
+    """A running dispatch, run-1, for the shared read of a run."""
+    running_dispatch(client)
+
+
+@pytest.mark.usefixtures("a_run")
 @pytest.mark.parametrize("path", SHARED_READS)
 @pytest.mark.parametrize("headers", CALLERS.values(), ids=CALLERS)
 def test_a_shared_read_takes_the_key_or_a_handler(path, headers):
     assert TestClient(app, headers=headers).get(path).status_code == 200
 
 
-@pytest.mark.usefixtures("client")
+@pytest.mark.usefixtures("a_run")
 @pytest.mark.parametrize("path", SHARED_READS)
 @pytest.mark.parametrize("headers", NEITHER.values(), ids=NEITHER)
 def test_a_shared_read_refuses_neither(path, headers):

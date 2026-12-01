@@ -1,5 +1,5 @@
 """The backend's one way to the agent, its AgentCore app: one payload for each
-operation, posted to its /invocations at UNDERCOVER_AGENT with the agent's key,
+operation, posted to the app at UNDERCOVER_AGENT with the agent's key,
 or, when UNDERCOVER_AGENT_RUNTIME holds its runtime's ARN, sent to AgentCore
 Runtime with boto3. The work the app hands over passes the agent's answer on, and
 the handlers' word on a round or a held claim is a warning when it fails."""

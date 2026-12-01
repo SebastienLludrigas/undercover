@@ -12,6 +12,8 @@ from backend import (
     agent_openapi,
     claims,
     configuration,
+    conversations,
+    copilot_turns,
     dashboard,
     evaluations,
     payouts,
@@ -47,6 +49,8 @@ app = FastAPI(
 app.include_router(agent_openapi.router)
 app.include_router(claims.router)
 app.include_router(configuration.router)
+app.include_router(conversations.router)
+app.include_router(copilot_turns.router)
 app.include_router(evaluations.router)
 app.include_router(payouts.router)
 app.include_router(proposals.router)

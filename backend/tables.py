@@ -346,3 +346,48 @@ work_times = Table(
     Column("started_at", String, nullable=False),
     Column("seconds", Float, nullable=False),
 )
+
+conversations = Table(
+    "conversations",
+    metadata,
+    Column("conversation_no", Integer, primary_key=True),
+    Column("conversation_id", String, nullable=False, unique=True),
+    Column("handler_id", ForeignKey("handlers.handler_id"), nullable=False),
+    Column("title", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("touched_at", String, nullable=False),
+)
+
+copilot_turns = Table(
+    "copilot_turns",
+    metadata,
+    Column("turn_id", Integer, primary_key=True),
+    Column(
+        "conversation_id",
+        ForeignKey("conversations.conversation_id"),
+        nullable=False,
+    ),
+    Column("message", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("working_since", String, nullable=False),
+    Column("finished_at", String),
+    Column("answer", String),
+    Column("model_calls", Integer, nullable=False, default=0),
+    Column("cost", Float, nullable=False, default=0.0),
+    Column("seconds", Float, nullable=False, default=0.0),
+    Column("confirmation", JSON(none_as_null=True)),
+    Column("confirmation_answer", String),
+    Column("canceled_because", String),
+    Column("error", String),
+)
+
+copilot_steps = Table(
+    "copilot_steps",
+    metadata,
+    Column("step_id", Integer, primary_key=True),
+    Column("turn_id", ForeignKey("copilot_turns.turn_id"), nullable=False),
+    Column("kind", String, nullable=False),
+    Column("content", JSON, nullable=False),
+    Column("created_at", String, nullable=False),
+)
