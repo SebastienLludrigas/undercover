@@ -1,14 +1,18 @@
-"""A turn's workflow: run the Copilot's graph on the handler's message, on the
-conversation's thread, then tell the app the turn ended, with its answer, model
-calls, cost and seconds, or failed, with a short line on why. A refusal by the
-app of any of these ends the work there, after one try to fail the turn."""
+"""A turn's workflow: run the Copilot's graph on the handler's message, or carry
+a paused turn on with the handler's answer on its card, on the conversation's
+thread; then tell the app the turn paused, naming the claim, ended, with its
+answer, model calls, cost and seconds, or failed, with a short line on why. A
+refusal by the app of any of these ends the work there, after one try to fail
+the turn."""
 
 import logging
 import time
+from typing import Any
 
 import httpx
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command
 
 from agent import api, harness
 from agent.copilot import api as copilot_api
@@ -19,6 +23,8 @@ from agent.copilot.tools import CopilotContext
 logger = logging.getLogger("uvicorn.error")
 
 LEFT_UNRUN = "This didn't run: the turn stopped before it finished"
+
+NO_CONFIRMATION = "No confirmation is waiting"
 
 
 def context(sign_in: str, conversation_id: str, turn_id: int) -> CopilotContext:
@@ -61,9 +67,15 @@ def unanswered(messages: list[AnyMessage]) -> list[ToolMessage]:
 
 def opening(saved: list[AnyMessage], message: str) -> CopilotState:
     """A new turn's input: the handler's message, after an answer for any call
-    left without one, with the turn's counts from zero."""
+    left without one, with the turn's counts, sign-off and criteria emptied."""
     messages = [*unanswered(saved), HumanMessage(message)]
-    return {"messages": messages, "model_calls": 0, "cost": 0.0}
+    return {
+        "messages": messages,
+        "model_calls": 0,
+        "cost": 0.0,
+        "confirming": {},
+        "criteria": "",
+    }
 
 
 def start(context: CopilotContext, message: str) -> None:
@@ -73,10 +85,26 @@ def start(context: CopilotContext, message: str) -> None:
     work(context, opening(saved.get("messages", []), message))
 
 
-def ended(context: CopilotContext, seconds: float) -> None:
-    """Tell the app the turn ended, with the last reply as its answer."""
+def carry_on(context: CopilotContext, answer: str, changed: bool) -> None:
+    """Carry a paused turn on with the handler's answer on its card, or fail the
+    turn when the conversation's thread isn't paused."""
     graph = copilot_harness.copilot_graph_with_saver()
-    state = graph.get_state(config(context.conversation_id)).values
+    if not graph.get_state(config(context.conversation_id)).interrupts:
+        give_up(context, NO_CONFIRMATION, 0.0)
+        return
+    work(context, Command(resume={"answer": answer, "changed": changed}))
+
+
+def ended(context: CopilotContext, seconds: float) -> None:
+    """Tell the app the turn paused on a confirmation, naming the claim, or ended,
+    with the last reply as its answer."""
+    graph = copilot_harness.copilot_graph_with_saver()
+    snapshot = graph.get_state(config(context.conversation_id))
+    if snapshot.interrupts:
+        claim_id = snapshot.interrupts[0].value["claim_id"]
+        copilot_api.pause_turn(context.sign_in, context.turn_id, claim_id, seconds)
+        return
+    state = snapshot.values
     body = {
         "answer": state["messages"][-1].text,
         "model_calls": state["model_calls"],
@@ -105,7 +133,7 @@ def short(raised: Exception) -> str:
     return f"{type(raised).__name__}: {line}"
 
 
-def work(context: CopilotContext, given: CopilotState) -> None:
+def work(context: CopilotContext, given: CopilotState | Command[Any]) -> None:
     """Run the graph on the conversation's thread in a timed stretch, then tell
     the app how the turn went. Any error fails the turn, since a turn left
     working would read as stopped only after 20 minutes."""

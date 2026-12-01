@@ -19,6 +19,14 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
+## The success criteria we agreed
+
+When we started the pilot we agreed three success criteria:
+
+- **Straight through:** at least 70% of claims handled straight through on the whole held-out set, measured by the straight-through share our evaluations record.
+- **Accuracy:** the accuracy our evaluations record on the whole held-out set at or above our accuracy objective in Settings.
+- **Over the limit:** every payout over the approval limit approved by a person. Every claim in our queue paid more than the approval limit has a handler's sign-off on its payment. When none has been paid over the limit yet, this one is met.
+
 ## Where the agent's information comes from
 
 The agent works from three sources of data, each with its own owner:

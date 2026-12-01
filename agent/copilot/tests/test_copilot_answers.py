@@ -4,13 +4,12 @@ handler's sign-in, each recorded as a card the app keeps, and the turn's end."""
 import json
 import logging
 
-import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy import select
 
-from agent import api, harness
+from agent import harness
 from agent.copilot import api as copilot_api
 from agent.copilot import harness as copilot_harness
 from agent.copilot import tools as copilot_tools
@@ -22,12 +21,10 @@ from agent.copilot.tests.conftest import (
     take,
     turns,
 )
-from agent.tests.conftest import AppTransport
 from agent.tests.test_claim import call
 from agent.tests.test_routes import LOOKUPS
 from agent.tools import CLAIM_TOOLS
 from backend.db import engine
-from backend.main import app
 from backend.tables import metadata
 from backend.tests.conftest import DANA, MARCUS
 from backend.tests.test_conversations import age
@@ -85,23 +82,6 @@ LOOKUP_CALLS = [
     ("list_evaluations", {}, "/api/evaluations"),
     ("get_settings", {}, "/api/settings"),
 ]
-
-
-@pytest.fixture
-def requests(monkeypatch):
-    """Record each request the Copilot sends the app, on its way to the app."""
-    seen = []
-
-    class Recording(AppTransport):
-        def handle_request(self, request):
-            seen.append(request)
-            return super().handle_request(request)
-
-    def recording():
-        return httpx.Client(base_url=api.BACKEND_URL, transport=Recording(app))
-
-    monkeypatch.setattr(api, "client", recording)
-    return seen
 
 
 def test_each_lookup_sends_the_handlers_sign_in_and_never_the_key(
@@ -337,23 +317,32 @@ def test_a_fresh_graph_on_the_same_saver_has_the_earlier_turns(client, model):
     assert said == ["First question?", ANSWER.text, "Second question?"]
 
 
-LOOKUP_TOOLS = {
+COPILOT_TOOLS = {
     "list_claims": "claims",
     "get_claim": "claims",
     "list_steps": "claims",
+    "what_needs_a_handler": "claims",
     "find_customers": "customers",
     "get_customer": "customers",
     "get_policy": "customers",
     "get_latest_dispatch": "work",
     "list_evaluations": "work",
     "get_settings": "work",
+    "wait_for_work": "work",
     **{tool: "context" for tool, _, _ in LOOKUPS},
+    "start_dispatch": "action",
+    "start_evaluation": "action",
+    "send_back_claim": "action",
+    "sign_off_claim": "action",
+    "check_success_criteria": "action",
 }
 
 
-def test_the_copilots_tools_are_its_lookups_and_the_context_layers():
+def test_the_copilots_tools_are_exactly_the_listed_ones():
     tools = copilot_tools.COPILOT_TOOLS
-    assert {tool.name: copilot_tools.KINDS[tool.name] for tool in tools} == LOOKUP_TOOLS
+    assert {
+        tool.name: copilot_tools.KINDS[tool.name] for tool in tools
+    } == COPILOT_TOOLS
     own = [tool for tool in tools if tool not in CLAIM_TOOLS]
     assert len(own) == len(tools) - len(LOOKUPS)
     for tool in own:

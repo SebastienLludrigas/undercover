@@ -197,27 +197,27 @@ The Copilot's graph with its lookups and the context layer, its steps, and a tur
 
 Starting work and waiting for it, what needs a handler, sending back, the sign-off's pause, and the success criteria.
 
-- [ ] Stub test: `start_dispatch` with 10 starts a dispatch of 10 through the app as the handler, and with no number one of the settings' `round_claim_agents`; the claim agent's stand-in gets `work_run` naming the run the tool gives back; `start_evaluation` does the same for each set, whole or tiny; their cards are actions
-- [ ] Stub test: a dispatch refused while another runs is a `refused` step with "A dispatch is running", which the answer passes on
-- [ ] Stub test, with a short polling interval: `wait_for_work` waits on a dispatch the test plays out as the agent, with no model call while it waits, then gives the summary and what needs a handler
-- [ ] Stub test: `what_needs_a_handler` names the payouts held for sign-off with their amounts, the claims referred, those left for a handler and a claim sent back but not yet worked; a decided approval isn't among them
-- [ ] Stub test, with a short limit: a dispatch still running when the wait ends gives "still going" and where to follow it, and the turn is done
-- [ ] Stub test: `send_back_claim` as Dana Whitfield sends the held claim back with the note, recorded as sent back by her; as Marcus Oyelaran the app's 403 is passed on
-- [ ] Stub test: Dana asks to sign off a held claim; the graph pauses with one interrupt naming the claim, nothing is paid, and the app's turn waits with the card's customer, amount and reason from our records, though the stub's message named another amount
-- [ ] Stub test: Sign off and pay answered on a freshly built graph on the same saver signs the claim off once through the app with Dana's sign-in, the claim is paid and signed off by her, the `sign_off_claim` card is done with the sign-off's seconds alone, and the model answers; nothing before the pause runs again: no repeated model call, read or step
-- [ ] Stub test: `sign_off` run again after the app has paid the claim for Dana counts it as done, with one payment and no refusal
-- [ ] Stub test: Cancel makes no call to the app's sign-off and no model call after the answer, and the turn answers "I haven't signed off CLM-... What would you like to do instead?"; a Cancel the app made because the claim changed answers "The claim changed since the card was shown, so I canceled this sign-off without making a payment. Please ask again."
-- [ ] Stub test: a sign-off the app refuses after the answer was taken is a refused `sign_off_claim` card and the tool's result, and the turn is done
-- [ ] Stub test (one sign-off a turn): after a confirmed sign-off, a second `sign_off_claim` in the same turn gets a refused card and "One sign-off a turn. Please ask me again for the next one.", with no second pause and no second payment
-- [ ] Stub test: Marcus Oyelaran asking for a sign-off gets no pause and no call to the app's sign-off, and the model gets "Marcus Oyelaran can't sign off payouts over the limit"; a claim not waiting for sign-off, an evaluation's copy and a `sign_off_claim` with no `claim_id` get no pause either
-- [ ] Stub test: a `sign_off_claim` among other tool calls in one reply is refused back to the model, and there's no pause
-- [ ] Stub test: an answer on a thread with no pause fails the turn with "No confirmation is waiting", and makes no call to the app's sign-off
-- [ ] Tests of `criteria.py`: met and missed for each criterion, at its target exactly too; no payout over the limit is met with its reason; no evaluation gives no figures for the first two
-- [ ] Stub test: `check_success_criteria` starts an evaluation of the whole held-out set with the settings' claim agents, waits for it as the test plays it out, and the turn's answer is exactly the table and its line as `criteria.py` built them, from the evaluation's straight through and accuracy, the accuracy objective in Settings and the app's two counts; the stub's calls stop at the one that asked for the tool, and a later turn answers from the model as usual
-- [ ] Stub tests: with the evaluation failed, stopped, refused at its start and still going when the wait ends, the table has no figure for the first two and says why, and still reports the third
-- [ ] Test: the Copilot's tools are now exactly the listed ones, each with its kind and a one-line description
-- [ ] `docs/SPEC.md` holds the three success criteria; `docs/STATUS.md` describes what this phase built
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Stub test: `start_dispatch` with 10 starts a dispatch of 10 through the app as the handler, and with no number one of the settings' `round_claim_agents`; the claim agent's stand-in gets `work_run` naming the run the tool gives back; `start_evaluation` does the same for each set, whole or tiny; their cards are actions
+- [x] Stub test: a dispatch refused while another runs is a `refused` step with "A dispatch is running", which the answer passes on
+- [x] Stub test, with a short polling interval: `wait_for_work` waits on a dispatch the test plays out as the agent, with no model call while it waits, then gives the summary and what needs a handler
+- [x] Stub test: `what_needs_a_handler` names the payouts held for sign-off with their amounts, the claims referred, those left for a handler and a claim sent back but not yet worked; a decided approval isn't among them
+- [x] Stub test, with a short limit: a dispatch still running when the wait ends gives "still going" and where to follow it, and the turn is done
+- [x] Stub test: `send_back_claim` as Dana Whitfield sends the held claim back with the note, recorded as sent back by her; as Marcus Oyelaran the app's 403 is passed on
+- [x] Stub test: Dana asks to sign off a held claim; the graph pauses with one interrupt naming the claim, nothing is paid, and the app's turn waits with the card's customer, amount and reason from our records, though the stub's message named another amount
+- [x] Stub test: Sign off and pay answered on a freshly built graph on the same saver signs the claim off once through the app with Dana's sign-in, the claim is paid and signed off by her, the `sign_off_claim` card is done with the sign-off's seconds alone, and the model answers; nothing before the pause runs again: no repeated model call, read or step
+- [x] Stub test: `sign_off` run again after the app has paid the claim for Dana counts it as done, with one payment and no refusal
+- [x] Stub test: Cancel makes no call to the app's sign-off and no model call after the answer, and the turn answers "I haven't signed off CLM-... What would you like to do instead?"; a Cancel the app made because the claim changed answers "The claim changed since the card was shown, so I canceled this sign-off without making a payment. Please ask again."
+- [x] Stub test: a sign-off the app refuses after the answer was taken is a refused `sign_off_claim` card and the tool's result, and the turn is done
+- [x] Stub test (one sign-off a turn): after a confirmed sign-off, a second `sign_off_claim` in the same turn gets a refused card and "One sign-off a turn. Please ask me again for the next one.", with no second pause and no second payment
+- [x] Stub test: Marcus Oyelaran asking for a sign-off gets no pause and no call to the app's sign-off, and the model gets "Marcus Oyelaran can't sign off payouts over the limit"; a claim not waiting for sign-off, an evaluation's copy and a `sign_off_claim` with no `claim_id` get no pause either
+- [x] Stub test: a `sign_off_claim` among other tool calls in one reply is refused back to the model, and there's no pause
+- [x] Stub test: an answer on a thread with no pause fails the turn with "No confirmation is waiting", and makes no call to the app's sign-off
+- [x] Tests of `criteria.py`: met and missed for each criterion, at its target exactly too; no payout over the limit is met with its reason; no evaluation gives no figures for the first two
+- [x] Stub test: `check_success_criteria` starts an evaluation of the whole held-out set with the settings' claim agents, waits for it as the test plays it out, and the turn's answer is exactly the table and its line as `criteria.py` built them, from the evaluation's straight through and accuracy, the accuracy objective in Settings and the app's two counts; the stub's calls stop at the one that asked for the tool, and a later turn answers from the model as usual
+- [x] Stub tests: with the evaluation failed, stopped, refused at its start and still going when the wait ends, the table has no figure for the first two and says why, and still reports the third
+- [x] Test: the Copilot's tools are now exactly the listed ones, each with its kind and a one-line description
+- [x] `docs/SPEC.md` holds the three success criteria; `docs/STATUS.md` describes what this phase built
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 4: The Copilot as an AgentCore app, its memory and its deployment
 

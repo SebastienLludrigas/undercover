@@ -4,12 +4,15 @@ for the Copilot, and each turn run here with a stub model."""
 
 import itertools
 
+import httpx
 import pytest
 from pydantic import Field
 
+from agent import api
 from agent.copilot import harness as copilot_harness
 from agent.copilot import turn
 from agent.tests.conftest import (  # noqa: F401
+    AppTransport,
     client,
     judge_calls,
     no_agent_settings,
@@ -27,6 +30,7 @@ from agent.tests.conftest import (  # noqa: F401
     unheard,
 )
 from agent.tests.test_claim import StubModel
+from backend.main import app
 from backend.tests.conftest import (  # noqa: F401
     DANA,
     agent_api_key,
@@ -107,15 +111,52 @@ def follow_up(dashboard, started, message, email=DANA):
 
 def run(started, message, email=DANA):
     """Run a turn as the Copilot does, with a sign-in of the handler's, kept in
-    `started` for the test."""
+    `started` for the test with the handler's email."""
     started["sign_in"] = sign_in_of(email)
+    started["email"] = email
     ids = (started["conversation_id"], started["turn_id"])
     turn.start(turn.context(started["sign_in"], *ids), message)
 
 
-def turns(dashboard, started, email=DANA):
+@pytest.fixture
+def requests(monkeypatch):
+    """Record each request the Copilot sends the app, on its way to the app."""
+    seen = []
+
+    class Recording(AppTransport):
+        def handle_request(self, request):
+            seen.append(request)
+            return super().handle_request(request)
+
+    def recording():
+        return httpx.Client(base_url=api.BACKEND_URL, transport=Recording(app))
+
+    monkeypatch.setattr(api, "client", recording)
+    return seen
+
+
+def answer_card(dashboard, started, said, email=DANA):
+    """Answer a turn's confirmation card through the app, as a handler, and return
+    what the app hands the Copilot, with the handler's sign-in."""
+    path = f"/api/copilot/turns/{started['turn_id']}/answer"
+    response = dashboard.post(path, json={"answer": said}, headers=signed_in_as(email))
+    assert response.status_code == 202, response.text
+    return response.json() | {"sign_in": sign_in_of(email)}
+
+
+def carry_on(started, taken):
+    """Carry the paused turn on with the answer the app handed over, as the
+    Copilot does with the payload."""
+    ids = (started["conversation_id"], started["turn_id"])
+    context = turn.context(taken["sign_in"], *ids)
+    turn.carry_on(context, taken["answer"], taken["changed"])
+
+
+def turns(dashboard, started):
+    """The conversation's turns, read by the handler whose it is."""
     path = f"/api/copilot/conversations/{started['conversation_id']}"
-    return dashboard.get(path, headers=signed_in_as(email)).json()["turns"]
+    headers = signed_in_as(started.get("email", DANA))
+    return dashboard.get(path, headers=headers).json()["turns"]
 
 
 def steps(dashboard, started, kind=None):

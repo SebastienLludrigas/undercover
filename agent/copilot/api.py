@@ -67,6 +67,45 @@ def get_settings(sign_in: str) -> dict[str, Any]:
     return call(sign_in, "GET", "/settings")
 
 
+def count_payouts_over_limit(sign_in: str) -> dict[str, Any]:
+    """Count the payouts over the approval limit, and those signed off by a handler."""
+    return call(sign_in, "GET", "/payments/over-limit")
+
+
+def get_run(sign_in: str, run_id: str) -> dict[str, Any]:
+    """Get a dispatch or an evaluation with its status and, once finished, summary."""
+    return call(sign_in, "GET", f"/runs/{run_id}")
+
+
+def start_dispatch(sign_in: str, n: int) -> dict[str, Any]:
+    """Start a dispatch with n claim agents, and return its run's id."""
+    return call(sign_in, "POST", "/dispatches", {"n": n})
+
+
+def start_evaluation(sign_in: str, eval_set: str, tiny: bool, n: int) -> dict[str, Any]:
+    """Start an evaluation of a set with n claim agents, and return its run's id."""
+    body = {"eval_set": eval_set, "tiny": tiny, "n": n}
+    return call(sign_in, "POST", "/evaluations", body)
+
+
+def send_back_claim(sign_in: str, claim_id: str, note: str) -> dict[str, Any]:
+    """Send a payout held for sign-off back to the agent with a note."""
+    return call(sign_in, "POST", f"/claims/{claim_id}/send-back", {"note": note})
+
+
+def sign_off_claim(sign_in: str, claim_id: str) -> dict[str, Any]:
+    """Sign off a payout held for sign-off, which pays it."""
+    return call(sign_in, "POST", f"/claims/{claim_id}/sign-off")
+
+
+def pause_turn(
+    sign_in: str, turn_id: int, claim_id: str, seconds: float
+) -> dict[str, Any]:
+    """Pause a turn on a confirmation for a claim held for a sign-off."""
+    body = {"claim_id": claim_id, "seconds": seconds}
+    return call(sign_in, "POST", f"/copilot/turns/{turn_id}/pause", body)
+
+
 def record_step(sign_in: str, turn_id: int, step: dict[str, Any]) -> dict[str, Any]:
     """Record one step of the Copilot's work on a turn."""
     return call(sign_in, "POST", f"/copilot/turns/{turn_id}/steps", step)
