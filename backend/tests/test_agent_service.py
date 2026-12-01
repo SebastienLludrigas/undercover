@@ -7,7 +7,7 @@ from botocore import exceptions as aws
 from botocore.response import StreamingBody
 from fastapi import HTTPException
 
-from backend import agent_service
+from backend import agent_service, invocations
 from backend.tests.conftest import API_KEY, agent_client
 from backend.tests.test_runs import running_dispatch
 from backend.tests.test_workflow import held, sign_off
@@ -60,7 +60,7 @@ def outcome(payload=DISPATCH):
         return (
             error.status_code,
             error.detail,
-            isinstance(error, agent_service.NotTaken),
+            isinstance(error, invocations.NotTaken),
         )
 
 
@@ -175,7 +175,7 @@ def runtime(monkeypatch):
         made.append((service, settings))
         return stand_in
 
-    monkeypatch.setattr("backend.agent_service.boto3.client", make)
+    monkeypatch.setattr("backend.invocations.boto3.client", make)
     return stand_in, made
 
 
@@ -201,8 +201,8 @@ def test_the_runtime_route_invokes_the_runtime_with_the_payload(runtime):
     [(service, settings), _] = made
     config = settings["config"]
     assert service == "bedrock-agentcore"
-    assert config.retries == {"total_max_attempts": 1}
-    assert (config.connect_timeout, config.read_timeout) == (5, 20)
+    assert config.retries["total_max_attempts"] == 1
+    assert (config.connect_timeout, config.read_timeout) == (2, 15)
 
 
 def fails(error):

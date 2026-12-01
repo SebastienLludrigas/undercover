@@ -1,6 +1,8 @@
 import json
 import os
+import re
 import time
+from functools import cache
 from types import SimpleNamespace
 
 import httpx
@@ -147,13 +149,52 @@ def no_database_url(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
+@cache
+def operations() -> list[tuple[str, re.Pattern[str], bool]]:
+    """Each operation's method, a pattern of its path and whether it takes the
+    agent's key, from the app's API description, with static paths first so they
+    win over a path parameter."""
+    found = [
+        (method.upper(), path, {"APIKeyHeader": []} in operation.get("security", []))
+        for path, item in app.openapi()["paths"].items()
+        for method, operation in item.items()
+    ]
+    found.sort(key=lambda each: each[1].count("{"))
+    return [
+        (method, re.compile("^" + re.sub(r"\{\w+\}", "[^/]+", path) + "$"), agent)
+        for method, path, agent in found
+    ]
+
+
+def open_to_the_agent(method: str, path: str) -> bool:
+    """Whether the app's operation for a request takes the agent's key."""
+    for each_method, pattern, agent in operations():
+        if each_method == method and pattern.match(path):
+            return agent
+    return False
+
+
+class EitherSide(TestClient):
+    """A client that calls each route from the side that may call it: with the
+    agent's key alone on a route open to the agent, and as Dana Whitfield alone
+    on a handler's, so no request carries both. A test's own headers replace the
+    side's."""
+
+    def request(self, method, url, *, headers=None, **kwargs):
+        if headers is None:
+            path = httpx.URL(str(url)).path
+            agent = open_to_the_agent(method.upper(), path)
+            headers = AGENT if agent else signed_in_as(DANA)
+        return super().request(method, url, headers=headers, **kwargs)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    """A client for the backend on a freshly seeded temporary database, signed in
-    as Dana Whitfield and sending the agent's key, so it can call any route."""
+    """A client for the backend on a freshly seeded temporary database, which can
+    call any route, each from its own side."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
-    return TestClient(app, headers=signed_in_as(DANA) | AGENT)
+    return EitherSide(app)
 
 
 def agent_client(handle):

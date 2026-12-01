@@ -114,12 +114,26 @@ def test_an_agents_operation_refuses_a_handler_without_the_key(operation):
 
 @pytest.mark.usefixtures("client")
 @pytest.mark.parametrize("operation", HANDLER)
-@pytest.mark.parametrize("headers", [{}, AGENT], ids=["neither", "the key"])
-def test_a_handlers_operation_refuses_anyone_not_signed_in(operation, headers):
+def test_a_handlers_operation_refuses_anyone_not_signed_in(operation):
     method, path = ROUTES[operation]
-    response = TestClient(app, headers=headers).request(method, path)
+    response = TestClient(app).request(method, path)
     assert response.status_code == 401
     assert response.json() == {"detail": "Please sign in"}
+
+
+KEY_REFUSED = {"detail": "The agent's key can't stand in for a handler"}
+
+
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("operation", HANDLER)
+@pytest.mark.parametrize(
+    "headers", [AGENT, signed_in_as(DANA) | AGENT], ids=["the key", "both"]
+)
+def test_a_handlers_operation_refuses_the_agents_key(operation, headers):
+    method, path = ROUTES[operation]
+    response = TestClient(app, headers=headers).request(method, path)
+    assert response.status_code == 403
+    assert response.json() == KEY_REFUSED
 
 
 @pytest.fixture
@@ -215,8 +229,8 @@ def test_the_key_never_stands_in_for_a_handler(client, agent_calls, action):
     before = everything(client)
     method, path, body = ACTIONS[action]
     response = TestClient(app, headers=AGENT).request(method, path, json=body)
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Please sign in"}
+    assert response.status_code == 403
+    assert response.json() == KEY_REFUSED
     assert everything(client) == before
     assert agent_calls == []
 
@@ -249,10 +263,10 @@ def test_a_key_outside_ascii_is_refused():
 
 def test_the_agents_key_alone_starts_no_round_and_records_no_review(client):
     agent = TestClient(app, headers=AGENT)
-    assert agent.post("/api/rounds").status_code == 401
+    assert agent.post("/api/rounds").status_code == 403
     open_round(client)
     proposal = agent.post(f"/api/improver/rounds/{ROUND}/proposals", json=CHANGE)
     path = f"/api/rounds/{ROUND}/proposals/{proposal.json()['proposal_id']}/decision"
     review = {"decision": "reject", "reason": "Not that."}
-    assert agent.post(path, json=review).status_code == 401
+    assert agent.post(path, json=review).status_code == 403
     assert client.get("/api/rounds").json()[0]["proposals"][0]["status"] == "waiting"

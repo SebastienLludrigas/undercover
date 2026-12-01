@@ -105,7 +105,7 @@ def test_two_sign_offs_at_once_pay_once(client):
     answers = []
 
     def sign():
-        handler = TestClient(app, headers=signed_in_as(DANA) | AGENT)
+        handler = TestClient(app, headers=signed_in_as(DANA))
         together.wait()
         answers.append(sign_off(handler, "CLM-1010").status_code)
 
@@ -235,8 +235,7 @@ def test_a_send_back_needs_a_handler_who_can_sign_off(client, agent_calls):
 
 def test_a_send_back_needs_a_sign_in(client):
     held(client)
-    anonymous = TestClient(app, headers=AGENT)
-    assert send_back(anonymous, "CLM-1010").status_code == 401
+    assert send_back(TestClient(app), "CLM-1010").status_code == 401
 
 
 def test_a_send_back_needs_a_claim_waiting_for_sign_off(client, agent_calls):
@@ -276,7 +275,7 @@ def test_a_sign_off_and_a_send_back_at_once_go_through_once(client):
     answers = {}
 
     def answer(kind, act):
-        handler = TestClient(app, headers=signed_in_as(DANA) | AGENT)
+        handler = TestClient(app, headers=signed_in_as(DANA))
         together.wait()
         answers[kind] = act(handler, "CLM-1010").status_code
 

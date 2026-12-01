@@ -3,7 +3,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.tests.conftest import DANA, MARCUS, PRIYA, decide, signed_in_as
+from backend.tests.conftest import AGENT, DANA, MARCUS, PRIYA, decide, signed_in_as
 from backend.tests.test_runs import running_dispatch
 
 ACTIONS = {
@@ -79,3 +79,34 @@ def test_get_signed_in_handler(client):
 
 def test_get_signed_in_handler_needs_a_sign_in(client):
     assert TestClient(app).get("/api/handlers/me").status_code == 401
+
+
+BOTH = signed_in_as(DANA) | AGENT
+"""A handler's sign-in and the agent's key on one request."""
+
+
+@pytest.mark.usefixtures("held")
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/api/settings"), ("POST", "/api/claims/CLM-1010/sign-off")],
+    ids=["get_settings", "sign_off_claim"],
+)
+def test_the_agents_key_never_stands_in_for_a_handler(client, method, path):
+    response = TestClient(app, headers=BOTH).request(method, path)
+    assert response.status_code == 403
+    assert response.json() == {"detail": "The agent's key can't stand in for a handler"}
+    claim = client.get("/api/claims/CLM-1010").json()
+    assert claim["decision"]["signed_off_by"] is None
+
+
+@pytest.mark.usefixtures("client")
+def test_a_request_with_the_key_is_the_agents_whatever_else_it_carries():
+    headers = signed_in_as(DANA, expires_in=-60) | AGENT
+    response = TestClient(app, headers=headers).get("/api/claims/CLM-1001")
+    assert response.status_code == 200
+
+
+@pytest.mark.usefixtures("client")
+def test_a_handlers_sign_in_alone_reads_the_settings():
+    response = TestClient(app, headers=signed_in_as(DANA)).get("/api/settings")
+    assert response.status_code == 200

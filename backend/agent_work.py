@@ -1,15 +1,13 @@
 """One piece of the agent's work at a time. Each start takes the agent's turn in
 its transaction, stops work the app hasn't heard about for five minutes, and is
 refused while other work is going; then it commits its work and hands it over to
-the agent, undoing it when the agent doesn't take it."""
+the agent with `invocations.hand_over`."""
 
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import Connection, select, update
 
-from backend import agent_service
 from backend.db import all_rows, first_row, now
 from backend.round_state import WORKING, stop
 from backend.tables import agent_work, rounds, runs
@@ -60,17 +58,3 @@ def refuse_while_going(db: Connection) -> None:
     found = first_row(db, select(rounds.c.round_no).where(WORKING))
     if found is not None:
         raise HTTPException(409, f"Round {found['round_no']} is running")
-
-
-def hand_over(
-    db: Connection, ask: Callable[[], object], undo: Callable[[str], object]
-) -> None:
-    """Ask the agent to do the work just committed. When it doesn't take it, undo
-    the work with the handler's answer as the reason, commit, and pass the answer
-    on. An answer that may have come too late leaves the work as it is."""
-    try:
-        ask()
-    except agent_service.NotTaken as error:
-        with db.begin():
-            undo(error.detail)
-        raise

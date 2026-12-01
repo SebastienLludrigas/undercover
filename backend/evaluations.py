@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, Select, insert, select
 
 from backend import agent_service
-from backend.agent_work import hand_over, take_turn
+from backend.agent_work import take_turn
 from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, now
+from backend.invocations import hand_over
 from backend.models import NewEvaluation, OpenEvaluation, StartEvaluation
 from backend.round_state import find_round, move, require_open
 from backend.rounds import COUNTED, NEEDED

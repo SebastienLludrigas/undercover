@@ -7,7 +7,7 @@ from functools import cache
 from typing import Annotated, Any
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
@@ -18,7 +18,9 @@ bearer = HTTPBearer(auto_error=False)
 
 Bearer = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 
-api_key = APIKeyHeader(name="X-API-Key", auto_error=False)
+KEY_HEADER = "X-API-Key"
+
+api_key = APIKeyHeader(name=KEY_HEADER, auto_error=False)
 
 ApiKey = Annotated[str | None, Depends(api_key)]
 
@@ -57,9 +59,14 @@ def email_in(token: str) -> str:
     return claims["email"]
 
 
-def signed_in(db: DB, credentials: Bearer) -> dict[str, Any]:
-    """Return the signed-in handler, or raise a 401. It reads in a transaction of
-    its own, so the action's transaction can begin after it."""
+def signed_in(db: DB, credentials: Bearer, request: Request) -> dict[str, Any]:
+    """Return the signed-in handler, or raise a 401, or a 403 for a request that
+    carries the agent's key, which is the agent's whatever else it carries. It
+    reads in a transaction of its own, so the action's transaction can begin after
+    it. The key is read from the request itself, so a handler's route doesn't
+    offer it in the API's description."""
+    if has_agent_key(request.headers.get(KEY_HEADER)):
+        raise HTTPException(403, "The agent's key can't stand in for a handler")
     if credentials is None:
         raise HTTPException(401, "Please sign in")
     email = email_in(credentials.credentials)
@@ -73,14 +80,16 @@ def signed_in(db: DB, credentials: Bearer) -> dict[str, Any]:
 SignedIn = Annotated[dict[str, Any], Depends(signed_in)]
 
 
-def agent_or_handler(db: DB, key: ApiKey, credentials: Bearer) -> None:
+def agent_or_handler(
+    db: DB, key: ApiKey, credentials: Bearer, request: Request
+) -> None:
     """Let the agent in with its key, and otherwise a signed-in handler, or raise
     a 401 with neither."""
     if has_agent_key(key):
         return
     if credentials is None:
         raise HTTPException(401, "Sign in, or send the agent's API key")
-    signed_in(db, credentials)
+    signed_in(db, credentials, request)
 
 
 def approver(handler: SignedIn) -> dict[str, Any]:

@@ -18,6 +18,7 @@ from backend.tests.conftest import (  # noqa: F401
     AGENT,
     API_KEY,
     DANA,
+    EitherSide,
     agent_api_key,
     agent_client,
     judge_calls,
@@ -304,8 +305,7 @@ def client(tmp_path, monkeypatch):
     """Point the agent at the backend on a freshly seeded temporary database, and
     the backend at the agent's AgentCore app, both in process, each call to the
     app answered once the work it started has ended. The agent's requests carry
-    its key alone; the test's own client is signed in as Dana Whitfield and sends
-    the key too."""
+    its key alone, and the test's own client calls each route from its own side."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     seed(engine())
     monkeypatch.setattr(
@@ -320,4 +320,4 @@ def client(tmp_path, monkeypatch):
             base_url="http://agent", transport=SettlingTransport(entrypoint.app)
         ),
     )
-    return TestClient(app, headers=signed_in_as(DANA) | AGENT)
+    return EitherSide(app)

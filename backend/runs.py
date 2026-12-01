@@ -22,10 +22,11 @@ from sqlalchemy import (
 )
 
 from backend import agent_service
-from backend.agent_work import hand_over, quiet_since, take_turn
+from backend.agent_work import quiet_since, take_turn
 from backend.auth import agent_key, signed_in
 from backend.db import DB, all_rows, first_row, now
 from backend.grades import grade_evaluation
+from backend.invocations import hand_over
 from backend.models import RunClaims, StartDispatch, StopReason
 from backend.round_state import find_round
 from backend.rounds import can_spend

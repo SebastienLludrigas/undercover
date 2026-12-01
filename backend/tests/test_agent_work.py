@@ -12,7 +12,7 @@ from backend import runs as runs_module
 from backend.db import engine
 from backend.main import app
 from backend.tables import configuration_versions, proposals, rounds, run_claims, runs
-from backend.tests.conftest import AGENT, DANA, signed_in_as
+from backend.tests.conftest import DANA, signed_in_as
 from backend.tests.test_agent_service import answering, answers, raising
 from backend.tests.test_rounds import CHANGE, improver
 from backend.tests.test_runs import running_dispatch
@@ -255,7 +255,7 @@ def test_two_dispatches_started_at_once_make_one_run(client, monkeypatch):
     answered = []
 
     def start():
-        handler = TestClient(app, headers=signed_in_as(DANA) | AGENT)
+        handler = TestClient(app, headers=signed_in_as(DANA))
         together.wait()
         answered.append(start_dispatch(handler).status_code)
 
