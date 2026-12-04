@@ -127,6 +127,17 @@ def test_with_model_name_set_the_judge_isnt_called(client, monkeypatch, judge_ca
     assert (found["scores"]["grade"], found["scores"]["judge_cost"]) == (None, 0)
 
 
+def test_with_no_openrouter_key_the_evaluation_finishes_ungraded(
+    client, monkeypatch, judge_calls
+):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    tiny_evaluation_played_out(client, monkeypatch)
+    found = evaluation(client)
+    assert found["status"] == "finished"
+    assert judge_calls == []
+    assert set(graded(found).values()) == {(None, None, None, None)}
+
+
 def test_a_running_evaluation_has_no_grades_yet(client):
     open_evaluation(client, tiny=True)
     found = evaluation(client)

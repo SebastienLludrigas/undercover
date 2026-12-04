@@ -116,7 +116,8 @@ B = jev(2.0, {"0": 0.05, "1": 0.15, "2": 0.6, "3": 0.2}, 0.9, 0.8, 0.0001)
 @pytest.fixture(autouse=True)
 def judge_calls(monkeypatch):
     """Stub Jev's one call so no test reaches it: it keeps each state it is asked
-    about and grades it B. MODEL_NAME is unset, so the judge is called."""
+    about and grades it B. MODEL_NAME is unset and OPENROUTER_API_KEY set, so the
+    judge is called."""
     calls = []
 
     def ask(state):
@@ -125,6 +126,7 @@ def judge_calls(monkeypatch):
 
     monkeypatch.setattr(judge, "ask", ask)
     monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
     return calls
 
 

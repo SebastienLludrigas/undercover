@@ -68,9 +68,10 @@ def state(copy: dict[str, Any]) -> dict[str, Any]:
 
 
 def grade_copy(copy: dict[str, Any]) -> dict[str, Any]:
-    """Grade one copy: not graded with MODEL_NAME set or when the judge can't
-    answer, and an F with no call when the agent didn't decide."""
-    if os.getenv("MODEL_NAME"):
+    """Grade one copy: not graded with MODEL_NAME set, with no OPENROUTER_API_KEY
+    or when the judge can't answer, and an F with no call when the agent didn't
+    decide."""
+    if os.getenv("MODEL_NAME") or not os.getenv("OPENROUTER_API_KEY"):
         return NOT_GRADED
     if copy["decision"] is None:
         return UNDECIDED
